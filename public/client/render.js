@@ -1,5 +1,5 @@
 import { SQRT3, EDGE_CORNERS, pixelToHex } from '/shared/hex.js';
-import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS } from '/shared/rules.js';
+import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, buildError } from '/shared/rules.js';
 
 export const S = 14; // poloměr hexu ve světových jednotkách
 const CORNERS = Array.from({ length: 6 }, (_, k) => {
@@ -60,6 +60,24 @@ export class Renderer {
     const w = this.G.w;
     const c = i % w, r = (i / w) | 0;
     return [S * SQRT3 * (c + 0.5 * (r & 1)) + (S * SQRT3) / 2, S * 1.5 * r + S];
+  }
+
+  cursorIcon(ctx, i, icon, ok, color, now) {
+    const [x, y] = this.center(i);
+    const r = S * (0.72 + (ok ? 0.06 * Math.sin(now / 200) : 0));
+    ctx.globalAlpha = ok ? 0.9 : 0.5;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.strokeStyle = ok ? color : '#ff5a5a';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash(ok ? [] : [3, 2]);
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#000';
+    ctx.fillText(icon, x, y + 1);
+    ctx.globalAlpha = 1;
   }
 
   hexPath(p, x, y, scale = 1) {
@@ -464,6 +482,17 @@ export class Renderer {
       ctx.stroke();
       ctx.fillStyle = '#000';
       ctx.fillText(BUILDINGS[BUILDING_BY_ID[b]].icon, x, y + 1);
+    }
+
+    // ikona „nesená“ kurzorem, přichycená k hexu pod myší: budova ve stavebním režimu, meč/loď při útoku
+    const pl = G.players[G.pid];
+    if (hv >= 0 && G.phase === 'play' && pl) {
+      if (BUILDINGS[G.mode]) {
+        const ok = !buildError(G.mode, hv, G.pid, G.owner, G.building, G.terrain, G.nb, pl.g, pl.c[G.mode]);
+        this.cursorIcon(ctx, hv, BUILDINGS[G.mode].icon, ok, pl.color, now);
+      } else if (G.hoverAct) {
+        this.cursorIcon(ctx, hv, G.hoverAct === 'boat' ? '⛵' : '⚔️', G.hoverAct !== 'bad', pl.color, now);
+      }
     }
 
     // lodě

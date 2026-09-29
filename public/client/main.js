@@ -38,6 +38,7 @@ const G = {
   laterReqs: new Set(), // nabídky aliance odložené tlačítkem „Později“
   myBorder: new Set(),
   preview: null, previewOn: false, // odhad dobytého území pro hex pod myší
+  hoverAct: null, // co udělá klik v režimu útoku: 'attack' | 'boat' | 'bad' (ikona u kurzoru)
   hexesAround(i, r) { return hexesWithin(i, r, this.nb); },
   spawnOk(i) {
     if (i < 0 || this.terrain[i] === T.WATER) return false;
@@ -650,6 +651,8 @@ function tooltipHtml(i) {
   if (G.mode !== 'attack') return h + '<div class="tt-action bad">Stavět můžeš jen na svém území.</div>';
   const rel = relation(q);
   const send = Math.floor(p.tr * G.pct);
+  G.hoverAct = G.myBorder.has(o) && !rel.ally && !rel.truce ? 'attack'
+    : !rel.ally && !rel.truce && p.c.port > 0 && G.coastal[i] ? 'boat' : 'bad';
   if (q && rel.ally) h += '<div class="tt-action bad">Spojenec – útok není možný.</div>';
   else if (q && rel.truce) h += `<div class="tt-action warnc">Příměří ještě ${rel.truce} s.</div>`;
   else if (G.myBorder.has(o)) {
@@ -732,6 +735,7 @@ let mouse = { x: 0, y: 0 };
 function updateTooltip() {
   const tt = $('#tooltip');
   G.previewOn = false; // zapne ho tooltipHtml, pokud je klik útokem po souši
+  G.hoverAct = null; // nastaví ho tooltipHtml
   if (G.hover < 0 || screen !== 'game') return tt.classList.add('hidden');
   tt.innerHTML = tooltipHtml(G.hover);
   tt.classList.remove('hidden');
