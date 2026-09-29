@@ -1,0 +1,897 @@
+import { Net } from './net.js';
+import { Renderer, fmt } from './render.js';
+import { Minimap } from './minimap.js';
+import {
+  T, TERRAIN, BUILDINGS, R, PLAYER_COLORS, SPEEDS, buildCost, hexCost, buildError, fortCovered,
+} from '/shared/rules.js';
+import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const num1 = (n) => (Math.round(n * 10) / 10).toLocaleString('cs-CZ');
+const pctOf = (a, b) => (b ? (a / b) * 100 : 0);
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* soukromé okno */ } },
+};
+
+let token = store.get('hx_token', '');
+if (token.length < 8) {
+  token = Array.from({ length: 24 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+  store.set('hx_token', token);
+}
+const profile = {
+  name: store.get('hx_name', ''),
+  color: store.get('hx_color', PLAYER_COLORS[Math.floor(Math.random() * 8)]),
+};
+
+// ------------------------------------------------------------------ stav hry na klientu
+
+const G = {
+  w: 0, h: 0, terrain: null, nb: null, owner: null, building: null, coastal: null, landTotal: 0,
+  players: [], pid: -1, attacks: [], boats: [], phase: '', time: 0, spawnLeft: 0, settings: {},
+  buildingList: [], hover: -1, mode: 'attack', pct: 0.4, selected: -1, result: null,
+  split: { army: 70, eco: 20, def: 10 },
+  laterReqs: new Set(), // nabídky aliance odložené tlačítkem „Později“
+  myBorder: new Set(),
+  hexesAround(i, r) { return hexesWithin(i, r, this.nb); },
+  spawnOk(i) {
+    if (i < 0 || this.terrain[i] === T.WATER) return false;
+    const o = this.owner[i];
+    if (o >= 0 && o !== this.pid) return false;
+    return !this.players.some((p) => p.id !== this.pid && p.sp >= 0 && hexDist(i, p.sp, this.w) < R.SPAWN_MIN_DIST);
+  },
+};
+let room = null;
+let screen = 'menu';
+
+const renderer = new Renderer($('#map'));
+const minimap = new Minimap($('#minimap'), renderer);
+const net = new Net(onMessage, onStatus);
+
+function me() { return G.players[G.pid]; }
+function relation(q) {
+  const m = me();
+  if (!m || !q) return {};
+  return {
+    ally: m.al?.includes(q.id),
+    theyAsked: m.rq?.includes(q.id),
+    iAsked: q.rq?.includes(m.id),
+    truce: m.tc?.[q.id] || 0,
+  };
+}
+
+// ------------------------------------------------------------------ obrazovky
+
+function showScreen(name) {
+  screen = name;
+  for (const id of ['menu', 'lobby', 'game']) $('#' + id).classList.toggle('hidden', id !== name);
+  if (name !== 'game') $('#tooltip').classList.add('hidden');
+}
+
+function toast(text, kind = 'info') {
+  const box = $('#toasts');
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.textContent = text;
+  box.appendChild(el);
+  while (box.children.length > 4) box.firstChild.remove();
+  setTimeout(() => el.remove(), 3500);
+}
+
+function addLog(html, kind = 'info') {
+  const log = $('#log');
+  const li = document.createElement('li');
+  li.className = kind;
+  li.innerHTML = html;
+  log.appendChild(li);
+  while (log.children.length > 30) log.firstChild.remove();
+  setTimeout(() => li.classList.add('fade'), 15000);
+}
+
+function setHTML(el, html) {
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }
+}
+
+// ------------------------------------------------------------------ menu
+
+function renderSwatches(el, selected, taken = new Set(), onPick) {
+  el.innerHTML = PLAYER_COLORS.slice(0, 12)
+    .map((c) => `<button type="button" class="swatch${c === selected ? ' selected' : ''}${taken.has(c) ? ' taken' : ''}" data-color="${c}" style="background:${c}" title="${c}"></button>`)
+    .join('');
+  el.onclick = (e) => {
+    const c = e.target.dataset?.color;
+    if (c && !taken.has(c)) onPick(c);
+  };
+}
+
+function pickMenuColor(c) {
+  profile.color = c;
+  store.set('hx_color', c);
+  renderSwatches($('#colors'), c, new Set(), pickMenuColor);
+}
+
+function hello(extra) {
+  const name = $('#name').value.trim();
+  if (!name) { $('#name').focus(); return toast('Nejdřív zadej jméno.', 'error'); }
+  profile.name = name;
+  store.set('hx_name', name);
+  net.connect({ t: 'hello', token, name, color: profile.color, ...extra });
+}
+
+$('#name').value = profile.name;
+renderSwatches($('#colors'), profile.color, new Set(), pickMenuColor);
+$('#create').onclick = () => hello({ create: true });
+$('#join').onclick = () => {
+  const code = $('#code').value.trim().toUpperCase();
+  if (code.length !== 4) return toast('Kód místnosti má 4 písmena.', 'error');
+  hello({ room: code });
+};
+$('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#join').click(); });
+$('#name').addEventListener('keydown', (e) => { if (e.key === 'Enter') ($('#code').value ? $('#join') : $('#create')).click(); });
+
+const urlCode = new URLSearchParams(location.search).get('r');
+if (urlCode) {
+  $('#code').value = urlCode.toUpperCase();
+  if (profile.name) hello({ room: urlCode.toUpperCase() });
+  else $('#name').focus();
+}
+
+// ------------------------------------------------------------------ lobby
+
+function isHost() { return room && room.host === room.you; }
+
+function renderLobby() {
+  $('#room-code').textContent = room.code;
+  const meM = room.members.find((m) => m.id === room.you);
+  $('#members').innerHTML = room.members
+    .map((m) => `<li class="${m.connected ? '' : 'off'}"><span class="dot" style="background:${m.color}"></span>
+      <span>${esc(m.name)}${m.id === room.you ? ' <span class="muted">(ty)</span>' : ''}</span>
+      <span style="margin-left:auto">${m.id === room.host ? '👑' : ''}${m.connected ? '' : ' odpojen'}</span></li>`)
+    .join('');
+  const taken = new Set(room.members.filter((m) => m.id !== room.you).map((m) => m.color));
+  renderSwatches($('#lobby-colors'), meM?.color, taken, (c) => {
+    profile.color = c;
+    store.set('hx_color', c);
+    net.send({ t: 'profile', color: c });
+  });
+  const form = $('#settings');
+  for (const el of form.elements) {
+    el.value = String(room.settings[el.name]);
+    el.disabled = !isHost();
+  }
+  $('#host-note').textContent = isHost() ? '' : '(nastavuje hostitel)';
+  const start = $('#start');
+  start.disabled = !isHost();
+  start.textContent = isHost() ? 'Spustit hru' : 'Čeká se na hostitele…';
+}
+
+$('#settings').addEventListener('change', (e) => {
+  const el = e.target;
+  const numeric = ['bots', 'winPct', 'timeLimit', 'spawnTime'].includes(el.name);
+  net.send({ t: 'settings', settings: { [el.name]: numeric ? Number(el.value) : el.value } });
+});
+$('#start').onclick = () => net.send({ t: 'start' });
+$('#leave').onclick = () => {
+  net.disconnect();
+  room = null;
+  history.replaceState(null, '', '/');
+  showScreen('menu');
+};
+$('#copy-link').onclick = async () => {
+  const link = `${location.origin}/?r=${room.code}`;
+  try {
+    await navigator.clipboard.writeText(link);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = link;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+  }
+  toast('Odkaz zkopírován – pošli ho kamarádům.');
+};
+
+// ------------------------------------------------------------------ zprávy ze serveru
+
+function onStatus(s) {
+  if (s === 'offline' && screen !== 'menu') toast('Spojení ztraceno, připojuji znovu…', 'error');
+}
+
+function onMessage(m) {
+  switch (m.t) {
+    case 'error':
+      toast(m.text, 'error');
+      if (m.fatal) {
+        net.disconnect();
+        history.replaceState(null, '', '/');
+        showScreen('menu');
+      }
+      break;
+    case 'room':
+      room = m;
+      net.rejoinAs(m.code);
+      if (new URLSearchParams(location.search).get('r') !== m.code) history.replaceState(null, '', `/?r=${m.code}`);
+      if (!m.inGame) {
+        $('#over').classList.add('hidden');
+        if (screen !== 'lobby') showScreen('lobby');
+      }
+      renderLobby();
+      break;
+    case 'init': onInit(m); break;
+    case 'tick': if (G.owner) applyTick(m, false); break;
+    case 'event':
+      if (m.kind === 'error') toast(m.text, 'error');
+      else {
+        addLog(esc(m.text), m.kind);
+        if (m.kind === 'danger' || (m.kind === 'ally' && !m.text.includes('nabízí'))) toast(m.text, m.kind);
+      }
+      break;
+    case 'chat':
+      addLog(`<span class="who" style="color:${m.color}">${esc(m.name)}:</span> ${esc(m.text)}`, 'chat');
+      break;
+    case 'over':
+      G.result = m;
+      showOver();
+      break;
+  }
+}
+
+function onInit(m) {
+  G.w = m.w; G.h = m.h;
+  G.terrain = Uint8Array.from(m.terrain);
+  G.rivers = m.rivers || [];
+  G.nb = buildNeighbors(m.w, m.h);
+  G.owner = Int16Array.from(m.owner);
+  G.building = Uint8Array.from(m.building);
+  G.coastal = new Uint8Array(m.w * m.h);
+  for (let i = 0; i < G.coastal.length; i++) {
+    if (G.terrain[i] === T.WATER) continue;
+    for (let d = 0; d < 6; d++) {
+      const n = G.nb[i * 6 + d];
+      if (n >= 0 && G.terrain[n] === T.WATER) { G.coastal[i] = 1; break; }
+    }
+  }
+  G.landTotal = m.landTotal;
+  G.pid = m.you;
+  G.settings = m.settings;
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0 }, al: [], rq: [], tc: {}, sp: -1 }));
+  G.result = m.result;
+  G.selected = -1;
+  G.phase = '';
+  G.hover = -1;
+  setMode('attack');
+  rebuildBuildingList();
+  renderer.setMap(G);
+  minimap.setMap(G);
+  G.laterReqs.clear();
+  $('#log').innerHTML = '';
+  $('#over').classList.add('hidden');
+  showScreen('game');
+  applyTick(m.state, true);
+  if (me()) { G.split = { ...me().s }; syncSplitUI(); }
+  if (G.phase === 'play' && me()?.alive) focusMe();
+  if (m.result) showOver();
+  if (G.phase === 'spawn') addLog('Vyber si startovní pozici kliknutím na mapu. Hledej řeky a pláně, hory tě ochrání.', 'big');
+}
+
+function applyTick(m, initial) {
+  const ch = m.ch;
+  for (let k = 0; k < ch.length; k += 2) {
+    G.owner[ch[k]] = ch[k + 1];
+    if (!initial && m.phase !== 'spawn') renderer.flash(ch[k]);
+  }
+  if (ch.length || initial) renderer.ownersDirty = true;
+  if (m.bch.length) {
+    for (let k = 0; k < m.bch.length; k += 2) G.building[m.bch[k]] = m.bch[k + 1];
+    rebuildBuildingList();
+  }
+  const prevReqs = new Set(me()?.rq || []);
+  for (const p of m.pl) Object.assign(G.players[p.id], p);
+  if (!initial && me()?.alive) {
+    for (const id of me().rq) if (!prevReqs.has(id)) notifyAllyRequest(id);
+  }
+  for (const id of G.laterReqs) if (!me()?.rq.includes(id)) G.laterReqs.delete(id);
+  G.attacks = m.at;
+  G.boats = m.bo;
+  renderer.updateBoats(m.bo);
+  const prevPhase = G.phase;
+  G.phase = m.phase;
+  G.time = m.time;
+  G.spawnLeft = m.spawnLeft;
+  if (ch.length || initial) computeBorder();
+  if (prevPhase === 'spawn' && m.phase === 'play' && me()?.alive) {
+    // Po odstartování přiblížíme vlastní území (štítky se přepočítají v nejbližším snímku)
+    requestAnimationFrame(() => requestAnimationFrame(focusMe));
+  }
+  updateHud();
+  if (G.hover >= 0) updateTooltip();
+}
+
+function rebuildBuildingList() {
+  G.buildingList = [];
+  for (let i = 0; i < G.building.length; i++) if (G.building[i]) G.buildingList.push({ i, b: G.building[i] });
+}
+
+function computeBorder() {
+  const s = new Set();
+  const { owner, nb, terrain, pid } = G;
+  for (let i = 0; i < owner.length; i++) {
+    if (owner[i] !== pid) continue;
+    for (let d = 0; d < 6; d++) {
+      const n = nb[i * 6 + d];
+      if (n >= 0 && owner[n] !== pid && terrain[n] !== T.WATER) s.add(owner[n]);
+    }
+  }
+  G.myBorder = s;
+}
+
+function focusMe() {
+  const l = renderer.labels.find((x) => x.o === G.pid);
+  if (l) renderer.focus(l.x, l.y, Math.max(renderer.cam.z, 1.5));
+  else renderer.fit();
+}
+
+// ------------------------------------------------------------------ HUD
+
+function rates(p) {
+  const s = G.split;
+  const tot = s.army + s.eco + s.def || 1;
+  const spd = G.phase === 'play' ? SPEEDS[G.settings.speed] || 1 : 0;
+  const full = G.phase === 'play' && p.tr >= p.mx;
+  return {
+    army: full ? 0 : (p.pr * s.army / tot + p.tr * R.INTEREST) * spd,
+    gold: (p.pr * s.eco / tot) * R.GOLD_RATE * spd,
+    def: (p.pr * s.def / tot) * R.DEF_RATE * spd,
+    full,
+  };
+}
+
+function banner(text, dark = false) {
+  const b = $('#banner');
+  b.classList.toggle('hidden', !text);
+  b.classList.toggle('dark', dark);
+  if (text) b.textContent = text;
+}
+
+function updateHud() {
+  const p = me();
+  const alive = p && p.alive;
+  if (G.phase === 'spawn') banner(p ? `🚩 Klikni na mapu a vyber si start · zbývá ${G.spawnLeft} s` : `Hráči vybírají start · ${G.spawnLeft} s`);
+  else if (G.phase === 'over') banner('Hra skončila', true);
+  else if (!p) banner('👁️ Sleduješ hru jako divák', true);
+  else if (!alive) banner('☠️ Byl jsi vyřazen – sleduješ zbytek hry', true);
+  else banner('');
+
+  for (const id of ['#economy', '#actionbar']) $(id).classList.toggle('hidden', !alive);
+  $('#topbar').classList.toggle('hidden', !p);
+
+  if (p) {
+    const r = rates(p);
+    $('#v-troops').textContent = fmt(p.tr);
+    $('#v-max').textContent = fmt(p.mx);
+    $('#bar-troops').style.width = Math.min(100, pctOf(p.tr, p.mx)) + '%';
+    $('#st-troops').classList.toggle('full', r.full);
+    $('#v-troops-inc').textContent = r.full ? 'PLNÉ – vojáci propadají' : `+${num1(r.army)}/s`;
+    $('#v-gold').textContent = fmt(p.g);
+    $('#v-gold-inc').textContent = `+${num1(r.gold)}/s`;
+    $('#v-def').textContent = `+${p.d} %`;
+    $('#bar-def').style.width = pctOf(p.d, R.DEF_MAX_BONUS * 100) + '%';
+    const land = pctOf(p.l, G.landTotal);
+    $('#v-land').textContent = `${num1(land)} %`;
+    $('#v-land-goal').textContent = ` / ${G.settings.winPct} %`;
+    $('#bar-land').style.width = Math.min(100, pctOf(land, G.settings.winPct)) + '%';
+    $('#v-time').textContent = clock(G.time);
+    $('#v-time-limit').textContent = G.settings.timeLimit ? `limit ${G.settings.timeLimit}:00` : 'bez limitu';
+    $('#v-time-limit').style.color = 'var(--muted)';
+
+    if (alive) {
+      $('#v-prod').textContent = `· ${num1(p.pr * (SPEEDS[G.settings.speed] || 1))} bodů/s`;
+      $('.split[data-key=army] [data-sub]').textContent = r.full ? 'armáda je plná' : `+${num1(r.army)} vojáků/s`;
+      $('.split[data-key=eco] [data-sub]').textContent = `+${num1(r.gold)} zlata/s`;
+      $('.split[data-key=def] [data-sub]').textContent = p.d >= R.DEF_MAX_BONUS * 100 - 0.5
+        ? `opevnění je na maximu (+${p.d} %)` : `opevnění +${p.d} % (max ${R.DEF_MAX_BONUS * 100} %)`;
+      $('#warn-full').classList.toggle('hidden', !r.full);
+
+      for (const type of Object.keys(BUILDINGS)) {
+        const cost = buildCost(type, p.c[type]);
+        $(`[data-cost=${type}]`).textContent = `${cost} 💰`;
+        $(`.mode[data-mode=${type}]`).classList.toggle('cant', p.g < cost);
+      }
+      $('#v-pct').textContent = `${Math.round(G.pct * 100)} %`;
+      $('#v-send').textContent = `= ${fmt(p.tr * G.pct)} vojáků`;
+    }
+  }
+  renderHint();
+  renderSide();
+  renderAllyPopup();
+}
+
+function renderHint() {
+  let h;
+  if (G.phase === 'spawn') h = '<b>Klik</b> na pevninu = start tady. Výběr můžeš měnit až do konce odpočtu.';
+  else if (G.mode === 'attack') h = '<b>Klik</b> na sousední území = útok směrem ke kliknutí · <b>tažení</b> = posun · <b>kolečko</b> = zoom';
+  else { const b = BUILDINGS[G.mode]; h = `<b>Klik</b> na své území = postavit ${b.name.toLowerCase()} · ${b.desc} · <b>Esc</b> = zrušit`; }
+  setHTML($('#hint'), h);
+}
+
+function playerName(o) {
+  return o < 0 ? 'Neutrální země' : esc(G.players[o].name);
+}
+
+function renderSide() {
+  const m = me();
+  const sorted = G.players.slice().sort((a, b) => (b.alive - a.alive) || (b.l - a.l));
+  let rank = 0;
+  setHTML($('#leaderboard'), sorted.map((q) => {
+    const rel = relation(q);
+    const badges = [
+      rel.ally ? '<span class="badge ally">spojenec</span>' : '',
+      rel.truce ? `<span class="badge truce">příměří ${rel.truce}s</span>` : '',
+      rel.theyAsked ? '<span class="badge req">nabídka!</span>' : '',
+      rel.iAsked ? '<span class="badge truce">čeká</span>' : '',
+    ].join('');
+    const cls = [q.id === G.pid ? 'me' : '', q.alive ? '' : 'dead', G.selected === q.id ? 'sel' : ''].join(' ');
+    return `<li class="${cls}" data-act="sel" data-p="${q.id}">
+      <span class="rank">${q.alive ? ++rank : '☠'}</span>
+      <span class="dot" style="background:${q.color}"></span>
+      <span class="nm">${q.bot ? '🤖 ' : ''}${esc(q.name)}${badges}</span>
+      <span class="num">${num1(pctOf(q.l, G.landTotal))} % · ${fmt(q.tr)}</span></li>`;
+  }).join(''));
+
+  // nabídky aliance
+  setHTML($('#requests'), (m?.alive ? m.rq : []).map((id) => {
+    const q = G.players[id];
+    return `<div class="request">🤝 <b style="color:${q.color}">${esc(q.name)}</b> ti nabízí alianci.
+      <div class="row"><button class="btn sm primary" data-act="ally" data-p="${id}">Přijmout</button>
+      <button class="btn sm" data-act="decline" data-p="${id}">Odmítnout</button></div></div>`;
+  }).join(''));
+
+  // detail vybraného hráče
+  const q = G.players[G.selected];
+  if (!q || q.id === G.pid) setHTML($('#diplo'), '');
+  else {
+    const rel = relation(q);
+    let btns = '';
+    if (m?.alive && q.alive) {
+      if (rel.ally) {
+        btns = `<button class="btn sm" data-act="donate" data-k="troops" data-p="${q.id}">🪖 Poslat 25 % vojáků</button>
+          <button class="btn sm" data-act="donate" data-k="gold" data-p="${q.id}">💰 Poslat 25 % zlata</button>
+          <button class="btn sm danger" data-act="unally" data-p="${q.id}">💔 Zrušit alianci</button>`;
+      } else if (rel.theyAsked) {
+        btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">🤝 Přijmout alianci</button>
+          <button class="btn sm" data-act="decline" data-p="${q.id}">Odmítnout</button>`;
+      } else if (rel.iAsked) {
+        btns = '<span class="muted small">Nabídka aliance čeká na odpověď…</span>';
+      } else {
+        btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">🤝 Nabídnout alianci</button>`;
+      }
+    }
+    btns += `<button class="btn sm" data-act="focus" data-p="${q.id}">🎯 Ukázat na mapě</button>`;
+    const dens = q.tr / Math.max(1, q.l);
+    setHTML($('#diplo'), `<div class="diplo-head"><span class="dot" style="background:${q.color}"></span>${q.bot ? '🤖 ' : ''}${esc(q.name)}
+        ${q.alive ? '' : '<span class="muted small">(vyřazen)</span>'}</div>
+      <div class="diplo-stats">
+        <span>Území <b>${num1(pctOf(q.l, G.landTotal))} %</b></span><span>Vojáci <b>${fmt(q.tr)}</b></span>
+        <span>Na hex <b>${num1(dens)}</b></span><span>Opevnění <b>+${q.d} %</b></span>
+        <span>Města <b>${q.c.city}</b></span><span>Pevnosti <b>${q.c.fort}</b> · Přístavy <b>${q.c.port}</b></span>
+      </div>
+      <div class="diplo-btns">${btns}</div>`);
+  }
+
+  // útoky a lodě
+  const rows = [];
+  for (const at of G.attacks) {
+    if (at.a === G.pid) {
+      rows.push(`<li class="out"><span>⚔️</span><span class="grow">→ ${playerName(at.t)}</span><b>${fmt(at.tr)}</b>
+        <button class="x" data-act="cancel" data-id="${at.id}" title="Stáhnout útok (vojáci se vrátí)">✕</button></li>`);
+    } else if (at.t === G.pid) {
+      rows.push(`<li class="in"><span>🛡️</span><span class="grow">← ${playerName(at.a)}</span><b>${fmt(at.tr)}</b></li>`);
+    }
+  }
+  for (const b of G.boats) {
+    if (b.o === G.pid) rows.push(`<li class="out"><span>⛵</span><span class="grow">→ ${playerName(b.t)}</span><b>${fmt(b.tr)}</b></li>`);
+    else if (b.t === G.pid) rows.push(`<li class="in"><span>⛵</span><span class="grow">← ${playerName(b.o)}</span><b>${fmt(b.tr)}</b></li>`);
+  }
+  setHTML($('#attacks'), rows.join('') || '<li class="empty">Žádné útoky</li>');
+}
+
+// ------------------------------------------------------------------ nabídka aliance
+
+let audioCtx = null;
+function chime() {
+  try {
+    audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = audioCtx.currentTime;
+    for (const [k, freq] of [[0, 660], [1, 880], [2, 1175]]) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.value = freq;
+      const t = t0 + k * 0.12;
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(0.12, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + 0.4);
+    }
+  } catch { /* prohlížeč nepovolil zvuk */ }
+}
+
+let titleTimer = null;
+function flashTitle(text) {
+  if (!document.hidden || titleTimer) return;
+  let on = false;
+  titleTimer = setInterval(() => { document.title = (on = !on) ? text : 'Hexovia'; }, 900);
+  const stop = () => {
+    clearInterval(titleTimer);
+    titleTimer = null;
+    document.title = 'Hexovia';
+    removeEventListener('focus', stop);
+  };
+  addEventListener('focus', stop);
+}
+
+function notifyAllyRequest(id) {
+  G.laterReqs.delete(id);
+  chime();
+  flashTitle(`🤝 ${G.players[id].name} nabízí alianci!`);
+}
+
+function renderAllyPopup() {
+  const m = me();
+  const pending = m?.alive && G.phase === 'play' ? m.rq.filter((id) => !G.laterReqs.has(id)) : [];
+  const box = $('#ally-popup');
+  box.classList.toggle('hidden', !pending.length);
+  if (!pending.length) {
+    box._key = null;
+    box.innerHTML = '';
+    return;
+  }
+  const q = G.players[pending[pending.length - 1]];
+  const facts = [
+    `území <b>${num1(pctOf(q.l, G.landTotal))} %</b>`,
+    `vojáci <b>${fmt(q.tr)}</b>`,
+    G.myBorder.has(q.id) ? '<b>tvůj soused</b>' : 'nesousedíte',
+  ].join(' · ');
+  // Kartu stavíme jen při změně nabídek, jinak by se animace otevření spouštěla každý tick
+  const key = pending.join(',');
+  if (box._key === key) {
+    setHTML(box.querySelector('.ally-meta'), facts);
+    return;
+  }
+  box._key = key;
+  const more = pending.length - 1;
+  box.innerHTML = `<div class="ally-card" style="--pc:${q.color}">
+    <div class="ally-icon">🤝</div>
+    <div class="ally-kicker">NABÍDKA ALIANCE</div>
+    <div><div class="ally-title"><span style="color:${q.color}">${q.bot ? '🤖 ' : ''}${esc(q.name)}</span> ti nabízí alianci</div>
+      <div class="ally-meta">${facts}</div></div>
+    <div class="ally-note">Spojenci na sebe nemohou útočit a mohou si posílat vojáky i zlato. Zrušení aliance spustí ${R.TRUCE_S} s příměří.</div>
+    <div class="ally-actions">
+      <button class="btn primary" data-act="ally" data-p="${q.id}">🤝 Přijmout</button>
+      <button class="btn" data-act="decline" data-p="${q.id}">Odmítnout</button>
+      <button class="btn" data-act="later" data-p="${q.id}" title="Nabídka zůstane v panelu hráčů">Později</button>
+    </div>
+    ${more > 0 ? `<div class="ally-more">+ ${more} ${more === 1 ? 'další nabídka' : 'další nabídky'} čeká</div>` : ''}
+  </div>`;
+}
+
+// ------------------------------------------------------------------ tooltip
+
+function tooltipHtml(i) {
+  const t = G.terrain[i];
+  const tr = TERRAIN[t];
+  const p = me();
+  const o = G.owner[i];
+  let h = `<div class="tt-title">${tr.name}</div><div class="tt-row">${tr.desc}</div>`;
+  if (t === T.WATER) return h;
+  h += `<div class="tt-row">Příjem <b>${num1(tr.income)}</b> · Náročnost dobytí <b>×${num1(tr.cost)}</b></div>`;
+  const q = o >= 0 ? G.players[o] : null;
+  h += `<div class="tt-row">Vlastník: ${q ? `<b style="color:${q.color}">${esc(q.name)}</b>${o === G.pid ? ' (ty)' : relation(q).ally ? ' · spojenec' : ''}` : '<b>neobsazeno</b>'}</div>`;
+  const bid = G.building[i];
+  const fort = fortCovered(i, G.owner, G.building, G.nb);
+  if (bid) {
+    const b = Object.values(BUILDINGS).find((x) => x.id === bid);
+    h += `<div class="tt-row">Budova: <b>${b.icon} ${b.name}</b></div>`;
+  } else if (fort) {
+    h += '<div class="tt-row">Chráněno pevností 🏰</div>';
+  }
+
+  if (G.phase === 'spawn') {
+    return h + (p ? `<div class="tt-action ${G.spawnOk(i) ? 'ok">Klik = začít tady' : 'bad">Tady začít nejde – příliš blízko jiného hráče'}</div>` : '');
+  }
+  if (G.phase !== 'play' || !p?.alive) return h;
+
+  if (o === G.pid) {
+    const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort);
+    h += `<div class="tt-cost">Nepřítele stojí dobytí <b>~${fmt(cost)}</b> vojáků</div>`;
+    if (G.mode !== 'attack') {
+      const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode]);
+      const b = BUILDINGS[G.mode];
+      h += err ? `<div class="tt-action bad">${err}</div>`
+        : `<div class="tt-action ok">Klik = postavit ${b.name.toLowerCase()} za ${buildCost(G.mode, p.c[G.mode])} zlata</div>`;
+    }
+    return h;
+  }
+
+  let cost, mods = [];
+  if (!q) cost = hexCost(t, true);
+  else {
+    const dens = q.tr / Math.max(1, q.l);
+    cost = hexCost(t, false, dens, q.d / 100, fort);
+    mods.push(`${num1(dens)} vojáka/hex`);
+    if (q.d) mods.push(`opevnění +${q.d} %`);
+    if (fort) mods.push('pevnost ×2');
+  }
+  if (tr.cost !== 1) mods.unshift(`terén ×${num1(tr.cost)}`);
+  h += `<div class="tt-cost">Cena dobytí: <b>~${fmt(cost)}</b> vojáků/hex${mods.length ? `<div class="tt-row small">${mods.join(' · ')}</div>` : ''}</div>`;
+
+  if (G.mode !== 'attack') return h + '<div class="tt-action bad">Stavět můžeš jen na svém území.</div>';
+  const rel = relation(q);
+  const send = Math.floor(p.tr * G.pct);
+  if (q && rel.ally) h += '<div class="tt-action bad">Spojenec – útok není možný.</div>';
+  else if (q && rel.truce) h += `<div class="tt-action warnc">Příměří ještě ${rel.truce} s.</div>`;
+  else if (G.myBorder.has(o)) h += `<div class="tt-action ok">Klik = útok s ${fmt(send)} vojáky (≈ ${fmt(send / cost)} hexů)</div>`;
+  else if (p.c.port > 0 && G.coastal[i]) h += `<div class="tt-action ok">Klik = vyslat loď s ${fmt(send)} vojáky</div>`;
+  else if (G.coastal[i]) h += '<div class="tt-action bad">Nesousedí s tebou. Postav ⚓ přístav a pošli sem loď.</div>';
+  else h += '<div class="tt-action bad">Nesousedí s tvým územím.</div>';
+  return h;
+}
+
+let mouse = { x: 0, y: 0 };
+function updateTooltip() {
+  const tt = $('#tooltip');
+  if (G.hover < 0 || screen !== 'game') return tt.classList.add('hidden');
+  tt.innerHTML = tooltipHtml(G.hover);
+  tt.classList.remove('hidden');
+  const r = tt.getBoundingClientRect();
+  let x = mouse.x + 18, y = mouse.y + 18;
+  if (x + r.width > innerWidth - 8) x = mouse.x - r.width - 14;
+  if (y + r.height > innerHeight - 8) y = mouse.y - r.height - 14;
+  tt.style.left = x + 'px';
+  tt.style.top = y + 'px';
+}
+
+// ------------------------------------------------------------------ ovládání
+
+function setMode(mode) {
+  G.mode = mode;
+  for (const b of $$('.mode')) b.classList.toggle('active', b.dataset.mode === mode);
+  renderHint();
+  if (G.hover >= 0) updateTooltip();
+}
+
+function setPct(p) {
+  G.pct = Math.max(0.05, Math.min(1, p));
+  $('#pct').value = Math.round(G.pct * 100);
+  updateHud();
+}
+
+function clickHex(i, shift) {
+  if (i < 0 || !me()) return;
+  if (G.phase === 'spawn') return net.send({ t: 'spawn', i });
+  if (G.phase !== 'play' || !me().alive) return;
+  if (G.mode === 'attack') net.send({ t: 'attack', i, pct: G.pct });
+  else {
+    net.send({ t: 'build', b: G.mode, i });
+    if (!shift) setMode('attack');
+  }
+}
+
+const canvas = $('#map');
+const pointers = new Map();
+let drag = null, pinch = null;
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) drag = { x: e.clientX, y: e.clientY, moved: false, button: e.button };
+  else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) };
+    drag = null;
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  mouse = { x: e.clientX, y: e.clientY };
+  const prev = pointers.get(e.pointerId);
+  if (prev) {
+    if (pinch && pointers.size === 2) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      renderer.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d);
+      pinch.d = d;
+      return;
+    }
+    if (drag) {
+      if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
+        drag.moved = true;
+        canvas.classList.add('dragging');
+      }
+      if (drag.moved) renderer.pan(e.clientX - prev.x, e.clientY - prev.y);
+    }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+  G.hover = renderer.hexAt(e.clientX, e.clientY);
+  updateTooltip();
+});
+canvas.addEventListener('pointerup', (e) => {
+  pointers.delete(e.pointerId);
+  canvas.classList.remove('dragging');
+  if (pointers.size < 2) pinch = null;
+  if (drag && !drag.moved) {
+    if (drag.button === 0) clickHex(renderer.hexAt(e.clientX, e.clientY), e.shiftKey);
+    else if (drag.button === 2) setMode('attack');
+  }
+  drag = null;
+});
+canvas.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); drag = null; pinch = null; });
+canvas.addEventListener('pointerleave', () => { if (!pointers.size) { G.hover = -1; updateTooltip(); } });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  renderer.zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0015));
+  G.hover = renderer.hexAt(e.clientX, e.clientY);
+  updateTooltip();
+}, { passive: false });
+
+// Akce v panelech: pointerdown, protože panely se překreslují každý tick
+document.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const p = Number(el.dataset.p);
+  switch (el.dataset.act) {
+    case 'sel': G.selected = G.selected === p ? -1 : p; updateHud(); break;
+    case 'ally': net.send({ t: 'ally', p }); break;
+    case 'decline': net.send({ t: 'decline', p }); break;
+    case 'later': G.laterReqs.add(p); renderAllyPopup(); break;
+    case 'unally': net.send({ t: 'unally', p }); break;
+    case 'donate': net.send({ t: 'donate', p, k: el.dataset.k, pct: 0.25 }); break;
+    case 'cancel': net.send({ t: 'cancel', id: Number(el.dataset.id) }); break;
+    case 'focus': {
+      const l = renderer.labels.find((x) => x.o === p);
+      if (l) renderer.focus(l.x, l.y, Math.max(renderer.cam.z, 1.3));
+      break;
+    }
+  }
+});
+
+for (const b of $$('.mode')) b.onclick = () => setMode(G.mode === b.dataset.mode ? 'attack' : b.dataset.mode);
+$('#pct').addEventListener('input', (e) => setPct(Number(e.target.value) / 100));
+$('#btn-center').onclick = focusMe;
+
+function toggleMinimap() {
+  const off = $('#game').classList.toggle('mm-off');
+  $('#mm-toggle').textContent = off ? '+' : '–';
+  store.set('hx_minimap', off ? 'off' : 'on');
+}
+$('#mm-toggle').onclick = toggleMinimap;
+if (store.get('hx_minimap', 'on') === 'off') toggleMinimap();
+
+// Rozdělení příjmu: posun jednoho posuvníku poměrně upraví ostatní, součet je vždy 100 %
+let splitTimer = null;
+function syncSplitUI() {
+  for (const el of $$('.split')) {
+    const v = G.split[el.dataset.key];
+    el.querySelector('input').value = v;
+    el.querySelector('[data-pct]').textContent = `${v} %`;
+  }
+}
+function sendSplit() {
+  clearTimeout(splitTimer);
+  splitTimer = setTimeout(() => net.send({ t: 'split', ...G.split }), 120);
+}
+function setSplitValue(key, v) {
+  const s = G.split;
+  const others = Object.keys(s).filter((k) => k !== key);
+  const rest = 100 - v;
+  const sumO = others.reduce((a, k) => a + s[k], 0);
+  for (const k of others) s[k] = sumO === 0 ? rest / others.length : (s[k] / sumO) * rest;
+  s[key] = v;
+  for (const k of others) s[k] = Math.round(s[k]);
+  const diff = 100 - (s.army + s.eco + s.def);
+  s[others[0]] += diff;
+  syncSplitUI();
+  sendSplit();
+  updateHud();
+}
+for (const el of $$('.split')) {
+  el.querySelector('input').addEventListener('input', (e) => setSplitValue(el.dataset.key, Number(e.target.value)));
+}
+for (const b of $$('[data-preset]')) {
+  b.onclick = () => {
+    const [army, eco, def] = b.dataset.preset.split(',').map(Number);
+    G.split = { army, eco, def };
+    syncSplitUI();
+    sendSplit();
+    updateHud();
+  };
+}
+
+// Chat
+const chat = $('#chat');
+chat.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter') {
+    const text = chat.value.trim();
+    if (text) net.send({ t: 'chat', text });
+    chat.value = '';
+    chat.blur();
+  } else if (e.key === 'Escape') chat.blur();
+});
+
+// Klávesnice
+addEventListener('keydown', (e) => {
+  if (e.target.matches('input, select, textarea')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'h' || k === '?') return toggleHelp();
+  if (k === 'escape' && !$('#help').classList.contains('hidden')) return toggleHelp(false);
+  if (screen !== 'game') return;
+  if (k === 'enter') { e.preventDefault(); chat.focus(); return; }
+  if (/^[0-9]$/.test(k)) return setPct(k === '0' ? 1 : Number(k) / 10);
+  if (k === 'a' || k === 'escape') return setMode('attack');
+  if (k === 'c') return setMode('city');
+  if (k === 'f') return setMode('fort');
+  if (k === 'p') return setMode('port');
+  if (k === 'm') return toggleMinimap();
+  if (k === ' ') { e.preventDefault(); focusMe(); }
+});
+
+// ------------------------------------------------------------------ nápověda a konec hry
+
+function toggleHelp(force) {
+  const el = $('#help');
+  el.classList.toggle('hidden', force === undefined ? !el.classList.contains('hidden') : !force);
+}
+for (const b of $$('[data-help]')) b.onclick = () => toggleHelp(true);
+for (const modal of $$('.modal')) {
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal || e.target.closest('[data-close]')) modal.classList.add('hidden');
+  });
+}
+$('#terrain-table').innerHTML = TERRAIN.map((t) => `<tr><td><span class="sw" style="background:${t.color}"></span></td>
+  <td><b>${t.name}</b></td><td>${t.cost ? `×${num1(t.cost)}` : '–'}</td><td class="muted">${t.cost ? `příjem ${num1(t.income)}` : 'jen lodí'}</td></tr>`).join('')
+  + '<tr><td></td><td colspan="3" class="muted small">×N = kolikrát dražší je dobytí, příjem = kolik hex vydělává</td></tr>';
+$('#building-list').innerHTML = Object.values(BUILDINGS)
+  .map((b) => `<li><b>${b.icon} ${b.name}</b> (od ${b.baseCost} zlata) – ${b.desc}</li>`).join('')
+  + '<li class="muted">Každá další budova stejného typu je dražší.</li>';
+
+function showOver() {
+  const r = G.result;
+  if (!r) return;
+  const winners = r.winners.map((id) => G.players[id]);
+  const iWon = r.winners.includes(G.pid);
+  $('#over-title').innerHTML = iWon ? '🏆 Vítězství!'
+    : winners.length ? `🏁 Vítěz: ${winners.map((p) => `<span style="color:${p.color}">${esc(p.name)}</span>`).join(', ')}` : '🏁 Konec hry';
+  $('#over-reason').textContent = `${r.reason} Hra trvala ${clock(r.time)}.`;
+  const rows = r.stats.slice().sort((a, b) => (r.winners.includes(b.id) - r.winners.includes(a.id)) || (b.land - a.land) || (b.survived - a.survived));
+  $('#over-table').innerHTML = '<tr><th>Hráč</th><th>Území</th><th>Maximum</th><th>Vyřadil</th><th>Přežil</th></tr>'
+    + rows.map((s) => {
+      const p = G.players[s.id];
+      return `<tr class="${r.winners.includes(s.id) ? 'win' : ''}"><td><span class="dot" style="display:inline-block;background:${p.color};vertical-align:-2px"></span>
+        ${p.bot ? '🤖 ' : ''}${esc(p.name)}</td><td>${num1(pctOf(s.land, G.landTotal))} %</td><td>${num1(pctOf(s.peak, G.landTotal))} %</td>
+        <td>${s.kills}</td><td>${s.alive ? '✔' : clock(s.survived)}</td></tr>`;
+    }).join('');
+  $('#to-lobby').classList.toggle('hidden', !isHost());
+  $('#over-wait').classList.toggle('hidden', isHost());
+  $('#over').classList.remove('hidden');
+}
+$('#to-lobby').onclick = () => net.send({ t: 'lobby' });
+
+// ------------------------------------------------------------------ smyčka vykreslování
+
+function frame() {
+  if (screen === 'game') {
+    renderer.draw();
+    if (!$('#game').classList.contains('mm-off')) minimap.draw();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

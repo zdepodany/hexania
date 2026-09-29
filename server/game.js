@@ -1,0 +1,621 @@
+import {
+  T, TERRAIN, BUILDINGS, BUILDING_BY_ID, R, PLAYER_COLORS, SPEEDS,
+  attackRate, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError,
+} from '../shared/rules.js';
+import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
+import { generateMap } from './map.js';
+import { botThink, botOnAllyRequest } from './bot.js';
+
+export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66] };
+
+const BOT_NAMES = [
+  'Bohemie', 'Morava', 'Slezsko', 'Vikingové', 'Kartágo', 'Byzanc', 'Mongolové', 'Sparta',
+  'Benátky', 'Burgundsko', 'Prusko', 'Uhry', 'Aztékové', 'Kelti', 'Frankové', 'Zlatá horda',
+];
+
+const shuffle = (a) => {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+
+export class Game {
+  /**
+   * @param settings nastavení místnosti
+   * @param humans [{name, color}] – index v poli = id hráče
+   * @param emit (pid | null, msg) => void; null = všem
+   */
+  constructor(settings, humans, emit) {
+    this.settings = settings;
+    this.emit = emit;
+    const [w, h] = MAP_SIZES[settings.mapSize] || MAP_SIZES.medium;
+    this.w = w; this.h = h; this.N = w * h;
+    this.seed = (Math.random() * 2 ** 31) | 0;
+    const map = generateMap({ w, h, type: settings.mapType, seed: this.seed });
+    this.terrain = map.terrain;
+    this.rivers = map.rivers;
+    this.nb = buildNeighbors(w, h);
+    this.owner = new Int16Array(this.N).fill(-1);
+    this.building = new Uint8Array(this.N);
+    this.coastal = new Uint8Array(this.N);
+    this.landTotal = 0;
+    for (let i = 0; i < this.N; i++) {
+      if (this.terrain[i] === T.WATER) continue;
+      this.landTotal++;
+      for (let d = 0; d < 6; d++) {
+        const n = this.nb[i * 6 + d];
+        if (n >= 0 && this.terrain[n] === T.WATER) { this.coastal[i] = 1; break; }
+      }
+    }
+    this.speed = SPEEDS[settings.speed] || 1;
+
+    this.players = [];
+    for (const hu of humans) this.addPlayer(hu.name, hu.color, false);
+    const used = new Set(humans.map((hu) => hu.color));
+    const free = PLAYER_COLORS.filter((c) => !used.has(c));
+    const names = shuffle([...BOT_NAMES]);
+    for (let k = 0; k < settings.bots; k++) {
+      this.addPlayer(names[k % names.length], free[k % free.length] || '#999999', true);
+    }
+
+    this.phase = 'spawn';
+    this.time = 0;
+    this.spawnLeft = settings.spawnTime;
+    this.tickCount = 0;
+    this.attacks = new Map();
+    this.boats = [];
+    this.nextId = 1;
+    this.changes = [];
+    this.bchanges = [];
+    this.result = null;
+
+    for (const p of this.players) if (p.bot) this.randomSpawn(p);
+  }
+
+  addPlayer(name, color, bot) {
+    const id = this.players.length;
+    this.players.push({
+      id, name, color, bot,
+      alive: true, spawn: -1,
+      troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, prod: 0, max: R.BASE_MAX,
+      split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
+      land: 0, incomeSum: 0,
+      counts: { city: 0, fort: 0, port: 0 },
+      allies: new Set(), reqs: new Set(), truce: new Map(),
+      pendingAlly: [], nextThink: 0,
+      peakLand: 0, kills: 0, eliminatedAt: null,
+    });
+  }
+
+  // ---------------------------------------------------------------- stav mapy
+
+  setOwner(i, o) {
+    const old = this.owner[i];
+    if (old === o) return;
+    const inc = TERRAIN[this.terrain[i]].income;
+    if (old >= 0) { const p = this.players[old]; p.land--; p.incomeSum -= inc; }
+    if (o >= 0) {
+      const p = this.players[o];
+      p.land++; p.incomeSum += inc;
+      if (p.land > p.peakLand) p.peakLand = p.land;
+    }
+    const b = this.building[i];
+    if (b) {
+      const type = BUILDING_BY_ID[b];
+      if (old >= 0) this.players[old].counts[type]--;
+      if (o >= 0) this.players[o].counts[type]++;
+      else { this.building[i] = 0; this.bchanges.push(i, 0); }
+    }
+    this.owner[i] = o;
+    this.changes.push(i, o);
+    if (old >= 0 && this.phase === 'play' && this.players[old].land === 0) this.eliminate(old, o);
+  }
+
+  eliminate(pid, by) {
+    const p = this.players[pid];
+    if (!p.alive) return;
+    p.alive = false;
+    p.troops = 0;
+    p.eliminatedAt = this.time;
+    for (const at of [...this.attacks.values()]) if (at.a === pid || at.t === pid) this.endAttack(at, at.a !== pid);
+    this.boats = this.boats.filter((b) => b.o !== pid);
+    for (const q of this.players) { q.allies.delete(pid); q.reqs.delete(pid); }
+    p.allies.clear();
+    if (by >= 0) this.players[by].kills++;
+    const byText = by >= 0 ? ` – dobyl ho ${this.players[by].name}` : '';
+    this.event(null, `☠️ ${p.name} byl vyřazen${byText}.`, 'big');
+  }
+
+  isFort(i) { return fortCovered(i, this.owner, this.building, this.nb); }
+
+  density(p) { return p.troops / Math.max(1, p.land); }
+
+  costOf(i) {
+    const o = this.owner[i];
+    if (o < 0) return hexCost(this.terrain[i], true);
+    const d = this.players[o];
+    return hexCost(this.terrain[i], false, this.density(d), d.def, this.isFort(i));
+  }
+
+  borders(a, t) {
+    const { owner, nb, terrain } = this;
+    for (let i = 0; i < this.N; i++) {
+      if (owner[i] !== a) continue;
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n >= 0 && owner[n] === t && terrain[n] !== T.WATER) return true;
+      }
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- spawn
+
+  spawnTooClose(idx, pid, minD) {
+    for (const q of this.players) {
+      if (q.id === pid || q.spawn < 0) continue;
+      if (hexDist(idx, q.spawn, this.w) < minD) return true;
+    }
+    return false;
+  }
+
+  claimSpawn(p, idx) {
+    if (p.spawn >= 0) for (let i = 0; i < this.N; i++) if (this.owner[i] === p.id) this.setOwner(i, -1);
+    p.spawn = idx;
+    for (const i of hexesWithin(idx, R.SPAWN_RADIUS, this.nb)) {
+      if (this.terrain[i] !== T.WATER && this.owner[i] === -1) this.setOwner(i, p.id);
+    }
+  }
+
+  randomSpawn(p) {
+    for (let tries = 0; tries < 1500; tries++) {
+      const minD = Math.max(3, 14 - Math.floor(tries / 100));
+      const idx = Math.floor(Math.random() * this.N);
+      const t = this.terrain[idx];
+      if (t === T.WATER || t === T.MOUNTAIN || this.owner[idx] !== -1) continue;
+      if (this.spawnTooClose(idx, p.id, minD)) continue;
+      this.claimSpawn(p, idx);
+      return;
+    }
+  }
+
+  chooseSpawn(pid, idx) {
+    if (this.phase !== 'spawn') return;
+    if (idx < 0 || idx >= this.N || this.terrain[idx] === T.WATER) return this.err(pid, 'Vyber pevninu.');
+    const o = this.owner[idx];
+    if (o >= 0 && o !== pid) return this.err(pid, 'Tady už někdo je.');
+    if (this.spawnTooClose(idx, pid, R.SPAWN_MIN_DIST)) return this.err(pid, 'Příliš blízko jiného hráče.');
+    this.claimSpawn(this.players[pid], idx);
+  }
+
+  startPlay() {
+    for (const p of this.players) if (p.spawn < 0) this.randomSpawn(p);
+    this.phase = 'play';
+    for (const p of this.players) if (p.land === 0) this.eliminate(p.id, -1);
+    this.event(null, '⚔️ Hra začala! Rozšiřuj území do neobsazené země.', 'big');
+  }
+
+  // ---------------------------------------------------------------- hlavní smyčka
+
+  tick() {
+    if (this.phase === 'over') return;
+    this.tickCount++;
+    const dt = R.TICK_MS / 1000;
+    if (this.phase === 'spawn') {
+      this.spawnLeft -= dt;
+      if (this.spawnLeft <= 0) this.startPlay();
+    } else {
+      this.time += dt;
+      this.economy(dt * this.speed);
+      for (const at of [...this.attacks.values()]) if (!at.dead) this.processAttack(at);
+      this.moveBoats();
+      for (const p of this.players) if (p.bot && p.alive) botThink(this, p);
+      if (this.tickCount % 4 === 0) this.checkVictory();
+    }
+    this.broadcast();
+  }
+
+  economy(dt) {
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      const P = production(p.incomeSum, p.counts.city, p.counts.port);
+      p.prod = P;
+      const s = p.split;
+      const tot = s.army + s.eco + s.def || 1;
+      p.max = maxTroops(p.land, p.counts.city);
+      if (p.troops < p.max) {
+        p.troops = Math.min(p.max, p.troops + (P * s.army / tot + p.troops * R.INTEREST) * dt);
+      } else {
+        p.troops -= (p.troops - p.max) * 0.03 * dt;
+      }
+      p.gold += (P * s.eco / tot) * R.GOLD_RATE * dt;
+      p.defPts += (P * s.def / tot) * R.DEF_RATE * dt;
+      p.defPts -= p.defPts * R.DEF_DECAY * dt;
+      p.defPts = Math.min(p.defPts, defCap(p.land));
+      p.def = defBonus(p.defPts, p.land);
+    }
+  }
+
+  // ---------------------------------------------------------------- útoky
+
+  launchAttack(pid, idx, pct) {
+    if (this.phase !== 'play') return this.err(pid, 'Hra ještě nezačala.');
+    const p = this.players[pid];
+    if (!p.alive) return;
+    if (!(idx >= 0 && idx < this.N) || this.terrain[idx] === T.WATER) return this.err(pid, 'Na moře zaútočit nejde.');
+    const t = this.owner[idx];
+    if (t === pid) return this.err(pid, 'To je tvoje území.');
+    if (t >= 0) {
+      if (p.allies.has(t)) return this.err(pid, 'To je tvůj spojenec.');
+      const tr = p.truce.get(t);
+      if (tr && tr > this.time) return this.err(pid, `Příměří s tímto hráčem trvá ještě ${Math.ceil(tr - this.time)} s.`);
+    }
+    pct = Math.min(1, Math.max(0.01, Number(pct) || 0.4));
+    const amount = Math.floor(p.troops * pct);
+    if (amount < 1) return this.err(pid, 'Nemáš dost vojáků.');
+    if (!this.borders(pid, t)) return this.launchBoat(pid, idx, amount);
+    p.troops -= amount;
+    this.createAttack(pid, t, amount, idx);
+  }
+
+  createAttack(pid, t, amount, idx) {
+    const p = this.players[pid];
+    if (t >= 0) {
+      for (const at of this.attacks.values()) {
+        if (at.a !== t || at.t !== pid) continue;
+        // střet s protiútokem – armády se navzájem vyruší
+        const m = Math.min(at.troops, amount);
+        at.troops -= m;
+        amount -= m;
+        if (at.troops < 1) this.endAttack(at, false);
+        if (amount < 1) {
+          this.event(pid, `Tvůj útok se střetl s protiútokem hráče ${this.players[t].name}.`, 'info');
+          return;
+        }
+      }
+    }
+    for (const at of this.attacks.values()) {
+      if (at.a === pid && at.t === t) {
+        at.troops += amount;
+        at.target = idx;
+        return;
+      }
+    }
+    const at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, progress: 0.5, dead: false };
+    this.attacks.set(at.id, at);
+    if (t >= 0) this.event(t, `⚠️ ${p.name} na tebe útočí (${Math.floor(amount)} vojáků)!`, 'danger');
+  }
+
+  endAttack(at, returnTroops) {
+    if (at.dead) return;
+    at.dead = true;
+    this.attacks.delete(at.id);
+    if (returnTroops) {
+      const p = this.players[at.a];
+      if (p.alive) p.troops += at.troops;
+    }
+  }
+
+  cancelAttack(pid, id) {
+    const at = this.attacks.get(id);
+    if (at && at.a === pid) this.endAttack(at, true);
+  }
+
+  processAttack(at) {
+    const a = this.players[at.a];
+    const t = at.t;
+    if (!a.alive || (t >= 0 && !this.players[t].alive)) return this.endAttack(at, true);
+    const { owner, terrain, nb, N, w } = this;
+    const front = [];
+    for (let i = 0; i < N; i++) {
+      if (owner[i] !== t || terrain[i] === T.WATER) continue;
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n >= 0 && owner[n] === at.a) { front.push(i); break; }
+      }
+    }
+    if (!front.length) return this.endAttack(at, true);
+
+    at.progress += attackRate(front.length) * this.speed;
+    let n = Math.floor(at.progress);
+    if (n < 1) return;
+    at.progress -= n;
+    n = Math.min(n, front.length);
+
+    // Postupuj směrem k cíli, levnějším terénem přednostně
+    const key = new Map();
+    for (const i of front) key.set(i, hexDist(i, at.target, w) + (TERRAIN[terrain[i]].cost - 1) * 1.5 + Math.random() * 0.8);
+    front.sort((x, y) => key.get(x) - key.get(y));
+
+    const def = t >= 0 ? this.players[t] : null;
+    for (let k = 0; k < n; k++) {
+      const i = front[k];
+      if (owner[i] !== t) continue;
+      const c = this.costOf(i);
+      if (at.troops < c) return this.endAttack(at, true);
+      at.troops -= c;
+      if (def) def.troops = Math.max(0, def.troops - this.density(def) * R.DEF_LOSS);
+      this.setOwner(i, at.a);
+      if (at.dead) return;
+    }
+  }
+
+  // ---------------------------------------------------------------- lodě
+
+  launchBoat(pid, idx, amount) {
+    const p = this.players[pid];
+    const t = this.owner[idx];
+    if (p.counts.port < 1) {
+      return this.err(pid, 'Toto území nesousedí s tvým. Na útok přes moře potřebuješ přístav.');
+    }
+    if (!this.coastal[idx]) return this.err(pid, 'Loď může přistát jen na pobřeží.');
+    if (this.boats.filter((b) => b.o === pid).length >= R.MAX_BOATS) {
+      return this.err(pid, `Najednou můžeš mít na moři nejvýš ${R.MAX_BOATS} lodě.`);
+    }
+    const { N, nb, terrain, owner, building } = this;
+    const goal = new Set();
+    for (let d = 0; d < 6; d++) {
+      const n = nb[idx * 6 + d];
+      if (n >= 0 && terrain[n] === T.WATER) goal.add(n);
+    }
+    // BFS po vodě ze všech vlastních přístavů
+    const prev = new Int32Array(N).fill(-1);
+    const port = new Int32Array(N).fill(-1);
+    const seen = new Uint8Array(N);
+    const queue = [];
+    for (let i = 0; i < N; i++) {
+      if (building[i] !== 3 || owner[i] !== pid) continue;
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n >= 0 && terrain[n] === T.WATER && !seen[n]) { seen[n] = 1; port[n] = i; queue.push(n); }
+      }
+    }
+    let found = -1;
+    for (let k = 0; k < queue.length; k++) {
+      const cur = queue[k];
+      if (goal.has(cur)) { found = cur; break; }
+      for (let d = 0; d < 6; d++) {
+        const n = nb[cur * 6 + d];
+        if (n >= 0 && terrain[n] === T.WATER && !seen[n]) { seen[n] = 1; prev[n] = cur; port[n] = port[cur]; queue.push(n); }
+      }
+    }
+    if (found < 0) return this.err(pid, 'Z tvých přístavů se tam po moři nedostaneš.');
+    const path = [idx];
+    for (let cur = found; cur >= 0; cur = prev[cur]) path.push(cur);
+    path.push(port[found]);
+    path.reverse();
+    p.troops -= amount;
+    this.boats.push({ id: this.nextId++, o: pid, path, pos: 0, troops: amount, target: idx, t });
+    this.event(pid, `⛵ Loď vyplula s ${amount} vojáky (${path.length - 2} hexů plavby).`, 'info');
+    if (t >= 0) this.event(t, `⛵ Lodě hráče ${p.name} míří k tvému pobřeží!`, 'danger');
+  }
+
+  moveBoats() {
+    const keep = [];
+    for (const b of this.boats) {
+      b.pos += R.BOAT_SPEED * this.speed;
+      if (b.pos < b.path.length - 1) { keep.push(b); continue; }
+      this.landBoat(b);
+    }
+    this.boats = keep;
+  }
+
+  landBoat(b) {
+    const p = this.players[b.o];
+    if (!p.alive) return;
+    const i = b.target;
+    const t = this.owner[i];
+    if (t === b.o || (t >= 0 && (p.allies.has(t) || (p.truce.get(t) || 0) > this.time))) {
+      p.troops += b.troops;
+      this.event(b.o, '⛵ Loď se vrátila, cíl už nebyl nepřátelský.', 'info');
+      return;
+    }
+    const c = this.costOf(i);
+    const def = t >= 0 ? this.players[t] : null;
+    if (b.troops < c) {
+      if (def) def.troops = Math.max(0, def.troops - b.troops * 0.5);
+      this.event(b.o, '⛵ Vylodění se nezdařilo – obránci byli příliš silní.', 'error');
+      return;
+    }
+    b.troops -= c;
+    if (def) def.troops = Math.max(0, def.troops - this.density(def) * R.DEF_LOSS);
+    this.setOwner(i, b.o);
+    this.event(b.o, '⛵ Vylodění se podařilo!', 'good');
+    if (b.troops >= 1) this.createAttack(b.o, t, b.troops, i);
+  }
+
+  // ---------------------------------------------------------------- stavby, ekonomika
+
+  buildError(pid, type, i) {
+    const p = this.players[pid];
+    if (!BUILDINGS[type]) return 'Neznámá budova.';
+    return buildError(type, i, pid, this.owner, this.building, this.terrain, this.nb, p.gold, p.counts[type]);
+  }
+
+  build(pid, type, i) {
+    if (this.phase !== 'play') return this.err(pid, 'Stavět můžeš až po začátku hry.');
+    const e = this.buildError(pid, type, i);
+    if (e) return this.err(pid, e);
+    const p = this.players[pid];
+    p.gold -= buildCost(type, p.counts[type]);
+    this.building[i] = BUILDINGS[type].id;
+    p.counts[type]++;
+    this.bchanges.push(i, BUILDINGS[type].id);
+    if (!p.bot) this.event(pid, `${BUILDINGS[type].icon} Postaveno: ${BUILDINGS[type].name}.`, 'good');
+  }
+
+  setSplit(pid, m) {
+    const v = (x) => Math.max(0, Math.min(100, Math.round(Number(x) || 0)));
+    const s = { army: v(m.army), eco: v(m.eco), def: v(m.def) };
+    if (s.army + s.eco + s.def === 0) s.army = 100;
+    this.players[pid].split = s;
+  }
+
+  // ---------------------------------------------------------------- diplomacie
+
+  proposeAlly(a, b) {
+    const pa = this.players[a], pb = this.players[b];
+    if (!pb || a === b || !pa.alive || !pb.alive || pa.allies.has(b)) return;
+    if (pa.reqs.has(b)) return this.formAlliance(a, b);
+    if (pb.reqs.has(a)) return this.err(a, 'Nabídka už byla odeslána.');
+    pb.reqs.add(a);
+    this.event(b, `🤝 ${pa.name} ti nabízí alianci.`, 'ally');
+    this.event(a, `Nabídka aliance odeslána hráči ${pb.name}.`, 'info');
+    if (pb.bot) botOnAllyRequest(this, pb, a);
+  }
+
+  declineAlly(a, b) {
+    const pa = this.players[a];
+    if (!pa.reqs.delete(b)) return;
+    this.event(b, `${pa.name} odmítl tvou nabídku aliance.`, 'info');
+  }
+
+  formAlliance(a, b) {
+    const pa = this.players[a], pb = this.players[b];
+    pa.reqs.delete(b); pb.reqs.delete(a);
+    pa.allies.add(b); pb.allies.add(a);
+    for (const at of [...this.attacks.values()]) {
+      if ((at.a === a && at.t === b) || (at.a === b && at.t === a)) this.endAttack(at, true);
+    }
+    this.event(null, `🤝 ${pa.name} a ${pb.name} uzavřeli alianci.`, 'ally');
+  }
+
+  breakAlly(a, b) {
+    const pa = this.players[a], pb = this.players[b];
+    if (!pb || !pa.allies.has(b)) return;
+    pa.allies.delete(b); pb.allies.delete(a);
+    const until = this.time + R.TRUCE_S;
+    pa.truce.set(b, until); pb.truce.set(a, until);
+    this.event(null, `💔 ${pa.name} zrušil alianci s hráčem ${pb.name}. Příměří ${R.TRUCE_S} s.`, 'danger');
+  }
+
+  donate(a, b, kind, pct) {
+    const pa = this.players[a], pb = this.players[b];
+    if (!pb || !pb.alive || !pa.alive || a === b) return;
+    if (!pa.allies.has(b)) return this.err(a, 'Posílat můžeš jen spojencům.');
+    pct = Math.min(1, Math.max(0.05, Number(pct) || 0.25));
+    if (kind === 'gold') {
+      const amt = Math.floor(pa.gold * pct);
+      if (amt < 1) return;
+      pa.gold -= amt; pb.gold += amt;
+      this.event(b, `💰 ${pa.name} ti poslal ${amt} zlata.`, 'good');
+      this.event(a, `Poslal jsi ${amt} zlata hráči ${pb.name}.`, 'info');
+    } else {
+      const amt = Math.floor(pa.troops * pct);
+      if (amt < 1) return;
+      pa.troops -= amt; pb.troops += amt;
+      this.event(b, `🪖 ${pa.name} ti poslal ${amt} vojáků.`, 'good');
+      this.event(a, `Poslal jsi ${amt} vojáků hráči ${pb.name}.`, 'info');
+    }
+  }
+
+  // ---------------------------------------------------------------- konec hry
+
+  checkVictory() {
+    const alive = this.players.filter((p) => p.alive);
+    const need = (this.settings.winPct / 100) * this.landTotal;
+    const lead = alive.slice().sort((x, y) => y.land - x.land)[0];
+    if (!alive.length) return this.finish([], 'Nikdo nepřežil.');
+    if (lead.land >= need) return this.finish([lead.id], `${lead.name} ovládl ${this.settings.winPct} % pevniny.`);
+    if (alive.length === 1) return this.finish([lead.id], `${lead.name} zůstal jako poslední.`);
+    if (alive.every((p) => alive.every((q) => q === p || p.allies.has(q.id)))) {
+      return this.finish(alive.map((p) => p.id), 'Všichni přeživší jsou spojenci – společné vítězství!');
+    }
+    if (this.settings.timeLimit > 0 && this.time >= this.settings.timeLimit * 60) {
+      return this.finish([lead.id], `Čas vypršel – ${lead.name} má největší území.`);
+    }
+  }
+
+  finish(winners, reason) {
+    this.phase = 'over';
+    this.result = {
+      winners, reason, time: Math.floor(this.time),
+      stats: this.players.map((p) => ({
+        id: p.id, land: p.land, peak: p.peakLand, kills: p.kills, alive: p.alive,
+        survived: Math.floor(p.eliminatedAt ?? this.time),
+      })),
+    };
+    this.emit(null, { t: 'over', ...this.result });
+    this.broadcast();
+  }
+
+  // ---------------------------------------------------------------- komunikace
+
+  command(pid, m) {
+    const p = this.players[pid];
+    if (!p || this.phase === 'over') return;
+    switch (m.t) {
+      case 'spawn': return this.chooseSpawn(pid, m.i | 0);
+      case 'attack': return this.launchAttack(pid, m.i | 0, m.pct);
+      case 'cancel': return this.cancelAttack(pid, m.id | 0);
+      case 'build': return this.build(pid, String(m.b), m.i | 0);
+      case 'split': return this.setSplit(pid, m);
+      case 'ally': return this.proposeAlly(pid, m.p | 0);
+      case 'decline': return this.declineAlly(pid, m.p | 0);
+      case 'unally': return this.breakAlly(pid, m.p | 0);
+      case 'donate': return this.donate(pid, m.p | 0, m.k, m.pct);
+    }
+  }
+
+  err(pid, text) { this.event(pid, text, 'error'); }
+
+  event(pid, text, kind = 'info') {
+    if (pid !== null && this.players[pid]?.bot) return;
+    this.emit(pid, { t: 'event', text, kind });
+  }
+
+  playerState(p) {
+    const truce = {};
+    for (const [q, until] of p.truce) if (until > this.time) truce[q] = Math.ceil(until - this.time);
+    return {
+      id: p.id, alive: p.alive, sp: p.spawn,
+      tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city)), g: Math.floor(p.gold),
+      l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
+      s: p.split, c: p.counts,
+      al: [...p.allies], rq: [...p.reqs], tc: truce,
+    };
+  }
+
+  snapshot(withChanges) {
+    return {
+      t: 'tick',
+      time: Math.floor(this.time),
+      phase: this.phase,
+      spawnLeft: Math.max(0, Math.ceil(this.spawnLeft)),
+      ch: withChanges ? this.changes : [],
+      bch: withChanges ? this.bchanges : [],
+      pl: this.players.map((p) => this.playerState(p)),
+      at: [...this.attacks.values()].map((a) => ({ id: a.id, a: a.a, t: a.t, tr: Math.floor(a.troops), tg: a.target })),
+      bo: this.boats.map((b) => {
+        const k = Math.min(b.path.length - 2, Math.floor(b.pos));
+        return { id: b.id, o: b.o, t: b.t, tr: Math.floor(b.troops), a: b.path[k], b: b.path[k + 1], f: b.pos - k, tg: b.target };
+      }),
+    };
+  }
+
+  broadcast() {
+    const msg = this.snapshot(true);
+    this.changes = [];
+    this.bchanges = [];
+    this.emit(null, msg);
+  }
+
+  initState(pid) {
+    return {
+      t: 'init',
+      you: pid,
+      w: this.w, h: this.h,
+      terrain: Array.from(this.terrain),
+      rivers: this.rivers,
+      owner: Array.from(this.owner),
+      building: Array.from(this.building),
+      players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })),
+      settings: this.settings,
+      landTotal: this.landTotal,
+      state: this.snapshot(false),
+      result: this.result,
+    };
+  }
+}

@@ -1,0 +1,138 @@
+// Pravidla a konstanty sdílené serverem i klientem.
+// Klient z nich počítá odhady v tooltipu, takže vždy odpovídají tomu, co spočítá server.
+
+export const T = { WATER: 0, PLAINS: 1, FOREST: 2, HILLS: 3, MOUNTAIN: 4, DESERT: 5, RIVER: 6 };
+
+// cost = násobitel ceny dobytí, income = příspěvek k produkci
+export const TERRAIN = [
+  { name: 'Moře', cost: 0, income: 0, color: '#2c5f8a', desc: 'Neprůchodné. Přes moře se dostaneš jen lodí z přístavu.' },
+  { name: 'Pláně', cost: 1, income: 1, color: '#a8c66c', desc: 'Snadno se dobývá, dobrý příjem.' },
+  { name: 'Les', cost: 1.5, income: 0.7, color: '#5e9447', desc: 'Dobytí stojí 1,5× víc.' },
+  { name: 'Kopce', cost: 2, income: 0.6, color: '#b89d68', desc: 'Dobytí stojí 2× víc.' },
+  { name: 'Hory', cost: 3, income: 0.25, color: '#8f8781', desc: 'Dobytí stojí 3× víc. Přirozená hradba.' },
+  { name: 'Poušť', cost: 1, income: 0.3, color: '#dccb8e', desc: 'Levná na dobytí, ale skoro nic nevynáší.' },
+  { name: 'Řeka', cost: 1.8, income: 1.6, color: '#74b6c4', desc: 'Úrodná – nejvyšší příjem. Útok přes řeku je dražší.' },
+];
+
+export const BUILDINGS = {
+  city: { id: 1, name: 'Město', icon: '🏘️', baseCost: 150, grow: 0.6, desc: '+6 produkce/s a +300 k maximu vojáků.' },
+  fort: { id: 2, name: 'Pevnost', icon: '🏰', baseCost: 120, grow: 0.4, desc: 'Tvé hexy do vzdálenosti 2 se brání 2× lépe.' },
+  port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 100, grow: 0.5, desc: '+4 produkce/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
+};
+export const BUILDING_BY_ID = [null, 'city', 'fort', 'port'];
+
+export const PLAYER_COLORS = [
+  '#e53935', '#1e63d6', '#fdd835', '#8e24aa', '#fb8c00', '#00bcd4',
+  '#ec407a', '#2e7d32', '#6d4c41', '#eceff1', '#37474f', '#00897b',
+  '#283593', '#c0ca33', '#b39ddb', '#ff8a65', '#4dd0e1', '#ad1457',
+];
+
+export const SPEEDS = { slow: 0.75, normal: 1, fast: 1.35 };
+
+export const R = {
+  TICK_MS: 250,
+
+  // Produkce za sekundu = BASE_PROD + (součet příjmů hexů)^PROD_EXP * PROD_PER_INCOME + města * CITY_PROD + přístavy * PORT_PROD
+  BASE_PROD: 3,
+  PROD_PER_INCOME: 0.6,
+  PROD_EXP: 0.8, // klesající výnosy velkých říší (brzdí sněhovou kouli)
+  CITY_PROD: 6,
+  PORT_PROD: 4,
+
+  // Maximum vojáků
+  BASE_MAX: 150,
+  MAX_PER_HEX: 10,
+  CITY_MAX: 300,
+  INTEREST: 0.0025, // úrok z vojáků za sekundu (odměna za šetření)
+
+  GOLD_RATE: 0.45, // zlato za jednotku produkce
+  DEF_RATE: 1, // body opevnění za jednotku produkce
+  DEF_PER_HEX: 4, // kolik bodů opevnění potřebuje jeden hex na plnou obranu
+  DEF_BASE: 40,
+  DEF_DECAY: 0.005, // opevnění se pomalu rozpadá
+  DEF_MAX_BONUS: 0.8, // max +80 % k ceně útoku na tebe
+
+  // Cena dobytí hexu
+  NEUTRAL_MULT: 4,
+  ATTACK_BASE: 5,
+  DENSITY_MULT: 1.4, // jak moc zdražují útok vojáci obránce (na hex)
+  DEF_LOSS: 0.9, // kolik vojáků (× hustota) obránce ztratí za každý ztracený hex
+  FORT_MULT: 2,
+
+  START_TROOPS: 300,
+  START_GOLD: 120,
+  SPAWN_RADIUS: 2,
+  SPAWN_MIN_DIST: 6,
+
+  BOAT_SPEED: 0.8, // hexů za tick
+  MAX_BOATS: 3,
+  TRUCE_S: 20, // příměří po zrušení aliance
+};
+
+/** Kolik hexů dobude útok za tick podle délky fronty. */
+export function attackRate(frontier) {
+  return 0.25 + Math.sqrt(frontier) * 0.17;
+}
+
+export function buildCost(type, count) {
+  const b = BUILDINGS[type];
+  return Math.round(b.baseCost * (1 + b.grow * count));
+}
+
+/** Cena (ve vojácích) za dobytí jednoho hexu. */
+export function hexCost(terrain, neutral, density = 0, defBonusValue = 0, fort = false) {
+  const tc = TERRAIN[terrain].cost;
+  if (neutral) return tc * R.NEUTRAL_MULT;
+  return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT) * (1 + defBonusValue) * (fort ? R.FORT_MULT : 1);
+}
+
+export function production(incomeSum, cities, ports = 0) {
+  return R.BASE_PROD + Math.pow(Math.max(0, incomeSum), R.PROD_EXP) * R.PROD_PER_INCOME + cities * R.CITY_PROD + ports * R.PORT_PROD;
+}
+
+export function maxTroops(land, cities) {
+  return R.BASE_MAX + land * R.MAX_PER_HEX + cities * R.CITY_MAX;
+}
+
+export function defCap(land) {
+  return land * R.DEF_PER_HEX + R.DEF_BASE;
+}
+
+export function defBonus(defPts, land) {
+  return R.DEF_MAX_BONUS * Math.min(1, defPts / defCap(land));
+}
+
+/** Je hex i chráněný pevností svého vlastníka (do vzdálenosti 2)? */
+export function fortCovered(i, owner, building, nb) {
+  const o = owner[i];
+  if (o < 0) return false;
+  if (building[i] === 2) return true;
+  for (let d = 0; d < 6; d++) {
+    const n = nb[i * 6 + d];
+    if (n < 0) continue;
+    if (building[n] === 2 && owner[n] === o) return true;
+    for (let d2 = 0; d2 < 6; d2++) {
+      const m = nb[n * 6 + d2];
+      if (m >= 0 && building[m] === 2 && owner[m] === o) return true;
+    }
+  }
+  return false;
+}
+
+/** Vrátí text chyby, nebo null, pokud se dá stavět. */
+export function buildError(type, i, pid, owner, building, terrain, nb, gold, count) {
+  if (!BUILDINGS[type]) return 'Neznámá budova.';
+  if (i < 0 || owner[i] !== pid) return 'Stavět můžeš jen na svém území.';
+  if (building[i]) return 'Tady už budova stojí.';
+  let coast = false;
+  for (let d = 0; d < 6; d++) {
+    const n = nb[i * 6 + d];
+    if (n < 0) continue;
+    if (building[n]) return 'Příliš blízko jiné budovy.';
+    if (terrain[n] === T.WATER) coast = true;
+  }
+  if (type === 'port' && !coast) return 'Přístav musí stát na pobřeží.';
+  const cost = buildCost(type, count);
+  if (gold < cost) return `Potřebuješ ${cost} zlata.`;
+  return null;
+}

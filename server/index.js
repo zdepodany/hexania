@@ -1,0 +1,229 @@
+import express from 'express';
+import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { WebSocketServer } from 'ws';
+import { Game, MAP_SIZES } from './game.js';
+import { R, PLAYER_COLORS, SPEEDS } from '../shared/rules.js';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT) || 3000;
+const MAX_MEMBERS = 12;
+
+const app = express();
+app.use(express.static(path.join(root, '../public')));
+app.use('/shared', express.static(path.join(root, '../shared')));
+app.get('/health', (_req, res) => res.send('ok'));
+
+const server = createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+// ------------------------------------------------------------------ nastavení
+
+const DEFAULT_SETTINGS = {
+  mapSize: 'medium', mapType: 'continents', bots: 5, botLevel: 'normal',
+  speed: 'normal', winPct: 60, timeLimit: 25, spawnTime: 20,
+};
+const CHOICES = {
+  mapSize: Object.keys(MAP_SIZES),
+  mapType: ['continents', 'pangea', 'islands'],
+  botLevel: ['easy', 'normal', 'hard'],
+  speed: Object.keys(SPEEDS),
+};
+const clampInt = (v, lo, hi, def) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+};
+
+function sanitizeSettings(input, prev) {
+  const s = { ...prev };
+  for (const [k, list] of Object.entries(CHOICES)) if (list.includes(input[k])) s[k] = input[k];
+  if ('bots' in input) s.bots = clampInt(input.bots, 0, 12, prev.bots);
+  if ('winPct' in input) s.winPct = clampInt(input.winPct, 30, 90, prev.winPct);
+  if ('timeLimit' in input) s.timeLimit = clampInt(input.timeLimit, 0, 90, prev.timeLimit);
+  if ('spawnTime' in input) s.spawnTime = clampInt(input.spawnTime, 10, 60, prev.spawnTime);
+  return s;
+}
+
+const cleanName = (n) => String(n || '').replace(/[<>]/g, '').trim().slice(0, 16) || 'Hráč';
+
+// ------------------------------------------------------------------ místnosti
+
+const rooms = new Map();
+let nextPubId = 1;
+
+function newCode() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  let code;
+  do code = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join('');
+  while (rooms.has(code));
+  return code;
+}
+
+class Room {
+  constructor(code) {
+    this.code = code;
+    this.members = [];
+    this.hostId = null;
+    this.settings = { ...DEFAULT_SETTINGS };
+    this.game = null;
+    this.timer = null;
+    this.cleanup = null;
+  }
+
+  send(m, msg) {
+    if (m.ws && m.ws.readyState === 1) m.ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+
+  broadcast(msg) {
+    const s = JSON.stringify(msg);
+    for (const m of this.members) this.send(m, s);
+  }
+
+  freeColor(want, except) {
+    const taken = new Set(this.members.filter((m) => m !== except).map((m) => m.color));
+    if (PLAYER_COLORS.includes(want) && !taken.has(want)) return want;
+    return PLAYER_COLORS.find((c) => !taken.has(c)) || PLAYER_COLORS[0];
+  }
+
+  broadcastRoom() {
+    const base = {
+      t: 'room',
+      code: this.code,
+      settings: this.settings,
+      inGame: !!this.game,
+      host: this.hostId,
+      members: this.members.map((m) => ({ id: m.pubId, name: m.name, color: m.color, connected: m.connected, playing: m.pid >= 0 })),
+    };
+    for (const m of this.members) this.send(m, { ...base, you: m.pubId });
+  }
+
+  emit(pid, msg) {
+    if (pid === null) this.broadcast(msg);
+    else for (const m of this.members) if (m.pid === pid) this.send(m, msg);
+  }
+
+  start() {
+    const humans = this.members.filter((m) => m.connected);
+    for (const m of this.members) m.pid = -1;
+    humans.forEach((m, i) => { m.pid = i; });
+    this.game = new Game(this.settings, humans.map((m) => ({ name: m.name, color: m.color })), (pid, msg) => this.emit(pid, msg));
+    for (const m of this.members) this.send(m, this.game.initState(m.pid));
+    this.timer = setInterval(() => this.game.tick(), R.TICK_MS);
+    this.broadcastRoom();
+  }
+
+  backToLobby() {
+    clearInterval(this.timer);
+    this.timer = null;
+    this.game = null;
+    for (const m of this.members) m.pid = -1;
+    this.broadcastRoom();
+  }
+
+  onLeave(member) {
+    if (this.hostId === member.pubId) {
+      const next = this.members.find((m) => m.connected);
+      if (next) this.hostId = next.pubId;
+    }
+    // V lobby odpojené hráče rovnou odebereme, ve hře zůstávají (mohou se vrátit)
+    if (!this.game) this.members = this.members.filter((m) => m.connected);
+    if (!this.members.some((m) => m.connected)) {
+      this.cleanup = setTimeout(() => {
+        clearInterval(this.timer);
+        rooms.delete(this.code);
+      }, 5 * 60 * 1000);
+    }
+    this.broadcastRoom();
+  }
+}
+
+// ------------------------------------------------------------------ spojení
+
+wss.on('connection', (ws) => {
+  let room = null;
+  let member = null;
+  const reply = (msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
+
+  ws.on('message', (data) => {
+    let m;
+    try { m = JSON.parse(data); } catch { return; }
+    if (!m || typeof m.t !== 'string') return;
+
+    if (m.t === 'hello') {
+      if (member) return;
+      const token = String(m.token || '').slice(0, 64);
+      if (token.length < 8) return reply({ t: 'error', text: 'Neplatné připojení.' });
+      if (m.create) {
+        room = new Room(newCode());
+        rooms.set(room.code, room);
+      } else {
+        room = rooms.get(String(m.room || '').toUpperCase().trim());
+        if (!room) return reply({ t: 'error', text: 'Místnost s tímto kódem neexistuje.', fatal: true });
+      }
+      clearTimeout(room.cleanup);
+      member = room.members.find((x) => x.token === token);
+      if (member) {
+        if (member.ws && member.ws !== ws) member.ws.close();
+        member.ws = ws;
+        member.connected = true;
+      } else {
+        if (room.members.length >= MAX_MEMBERS) return reply({ t: 'error', text: 'Místnost je plná.', fatal: true });
+        member = { token, pubId: nextPubId++, name: cleanName(m.name), color: null, ws, connected: true, pid: -1 };
+        member.color = room.freeColor(m.color, member);
+        room.members.push(member);
+      }
+      if (!room.hostId || !room.members.some((x) => x.pubId === room.hostId && x.connected)) room.hostId = member.pubId;
+      room.broadcastRoom();
+      if (room.game) room.send(member, room.game.initState(member.pid));
+      return;
+    }
+
+    if (!member || !room) return;
+    const isHost = room.hostId === member.pubId;
+
+    switch (m.t) {
+      case 'profile':
+        if (room.game) return;
+        member.name = cleanName(m.name ?? member.name);
+        member.color = room.freeColor(m.color ?? member.color, member);
+        return room.broadcastRoom();
+      case 'settings':
+        if (!isHost || room.game) return;
+        room.settings = sanitizeSettings(m.settings || {}, room.settings);
+        return room.broadcastRoom();
+      case 'start':
+        if (!isHost || room.game) return;
+        return room.start();
+      case 'lobby':
+        if (!isHost || !room.game) return;
+        return room.backToLobby();
+      case 'chat': {
+        const text = String(m.text || '').replace(/[<>]/g, '').trim().slice(0, 200);
+        if (text) room.broadcast({ t: 'chat', name: member.name, color: member.color, text });
+        return;
+      }
+      default:
+        if (room.game && member.pid >= 0) room.game.command(member.pid, m);
+    }
+  });
+
+  ws.on('close', () => {
+    if (member && member.ws === ws) {
+      member.connected = false;
+      member.ws = null;
+      room.onLeave(member);
+    }
+  });
+});
+
+server.listen(PORT, () => {
+  console.log(`\n  Hexovia běží na http://localhost:${PORT}`);
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family === 'IPv4' && !a.internal) console.log(`  V místní síti:   http://${a.address}:${PORT}`);
+    }
+  }
+  console.log('');
+});

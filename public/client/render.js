@@ -1,0 +1,495 @@
+import { SQRT3, EDGE_CORNERS, pixelToHex } from '/shared/hex.js';
+import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS } from '/shared/rules.js';
+
+export const S = 14; // poloměr hexu ve světových jednotkách
+const CORNERS = Array.from({ length: 6 }, (_, k) => {
+  const a = (Math.PI / 180) * (60 * k - 30);
+  return [S * Math.cos(a), S * Math.sin(a)];
+});
+const FLASH_MS = 700;
+const BOAT_LERP_MS = 250;
+
+// ------------------------------------------------------------------ barvy
+
+function rgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function shade(hex, f) {
+  const [r, g, b] = rgb(hex);
+  const c = (v) => Math.max(0, Math.min(255, Math.round(f >= 1 ? v + (255 - v) * (f - 1) : v * f)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+function rgba(hex, a) {
+  const [r, g, b] = rgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+function mix(h1, h2, t) {
+  const a = rgb(h1), b = rgb(h2);
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',')})`;
+}
+const hash = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
+
+export class Renderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.cam = { x: 0, y: 0, z: 1 };
+    this.G = null;
+    this.flashes = new Map(); // i -> čas
+    this.ownersDirty = true;
+    this.labels = [];
+    this.ownersVersion = 0;
+    this.boatPos = new Map();
+    this.resize();
+    addEventListener('resize', () => this.resize());
+  }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    this.dpr = dpr;
+    this.vw = innerWidth;
+    this.vh = innerHeight;
+    this.canvas.width = Math.round(this.vw * dpr);
+    this.canvas.height = Math.round(this.vh * dpr);
+    this.canvas.style.width = this.vw + 'px';
+    this.canvas.style.height = this.vh + 'px';
+  }
+
+  center(i) {
+    const w = this.G.w;
+    const c = i % w, r = (i / w) | 0;
+    return [S * SQRT3 * (c + 0.5 * (r & 1)) + (S * SQRT3) / 2, S * 1.5 * r + S];
+  }
+
+  hexPath(p, x, y, scale = 1) {
+    p.moveTo(x + CORNERS[0][0] * scale, y + CORNERS[0][1] * scale);
+    for (let k = 1; k < 6; k++) p.lineTo(x + CORNERS[k][0] * scale, y + CORNERS[k][1] * scale);
+    p.closePath();
+  }
+
+  // ------------------------------------------------------------------ mapa
+
+  setMap(G) {
+    this.G = G;
+    this.worldW = S * SQRT3 * (G.w + 0.5);
+    this.worldH = S * 1.5 * (G.h - 1) + 2 * S;
+    this.res = Math.min(2, 4096 / this.worldW, 4096 / this.worldH);
+    this.terrainLayer = this.makeLayer();
+    this.ownerLayer = this.makeLayer();
+    this.flashes.clear();
+    this.boatPos.clear();
+    this.drawTerrain();
+    this.ownersDirty = true;
+    this.fit();
+  }
+
+  makeLayer() {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(this.worldW * this.res);
+    c.height = Math.ceil(this.worldH * this.res);
+    return c;
+  }
+
+  drawTerrain() {
+    const G = this.G;
+    const { w, h, terrain, nb } = G;
+    const N = w * h;
+    const ctx = this.terrainLayer.getContext('2d');
+    ctx.setTransform(this.res, 0, 0, this.res, 0, 0);
+
+    // hloubka vody = vzdálenost od pevniny
+    const depth = new Uint8Array(N).fill(255);
+    let frontier = [];
+    for (let i = 0; i < N; i++) if (terrain[i] !== T.WATER) { depth[i] = 0; frontier.push(i); }
+    for (let dval = 1; dval <= 6 && frontier.length; dval++) {
+      const next = [];
+      for (const i of frontier) {
+        for (let d = 0; d < 6; d++) {
+          const n = nb[i * 6 + d];
+          if (n >= 0 && depth[n] === 255) { depth[n] = dval; next.push(n); }
+        }
+      }
+      frontier = next;
+    }
+
+    ctx.fillStyle = '#1b4468';
+    ctx.fillRect(0, 0, this.worldW, this.worldH);
+
+    for (let i = 0; i < N; i++) {
+      const [x, y] = this.center(i);
+      const t = terrain[i];
+      const j = hash(i);
+      let color;
+      if (t === T.WATER) color = mix('#4a90bf', '#1b4468', Math.min(1, (Math.min(depth[i], 6) - 1) / 5));
+      else if (t === T.RIVER) color = shade(TERRAIN[T.PLAINS].color, 1.04 + j * 0.05);
+      else color = shade(TERRAIN[t].color, 0.93 + j * 0.12);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      this.hexPath(ctx, x, y, 1.03);
+      ctx.fill();
+    }
+
+    // jemná mřížka na pevnině
+    ctx.strokeStyle = 'rgba(0,0,0,0.07)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) {
+      if (terrain[i] === T.WATER) continue;
+      const [x, y] = this.center(i);
+      this.hexPath(ctx, x, y, 1);
+    }
+    ctx.stroke();
+
+    // řeky – lomené čáry po skutečném toku, ústí končí na hraně moře
+    ctx.strokeStyle = TERRAIN[T.RIVER].color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = S * 0.42;
+    ctx.beginPath();
+    for (const path of G.rivers) {
+      path.forEach((i, k) => {
+        let [x, y] = this.center(i);
+        if (k === path.length - 1 && terrain[i] === T.WATER) {
+          const [px, py] = this.center(path[k - 1]);
+          x = (x + px) / 2; y = (y + py) / 2;
+        }
+        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+    }
+    ctx.stroke();
+
+    // dekorace terénu
+    for (let i = 0; i < N; i++) {
+      const t = terrain[i];
+      const [x, y] = this.center(i);
+      const j = hash(i), j2 = hash(i + 7919);
+      if (t === T.FOREST) {
+        ctx.fillStyle = '#3d6e2e';
+        for (const [dx, dy] of [[-0.35, 0.15], [0.3, 0.25], [-0.02, -0.3]]) {
+          ctx.beginPath();
+          ctx.arc(x + dx * S + (j - 0.5) * 3, y + dy * S + (j2 - 0.5) * 3, S * 0.24, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (t === T.MOUNTAIN) {
+        const peak = (px, py, s) => {
+          ctx.fillStyle = '#6d6661';
+          ctx.beginPath();
+          ctx.moveTo(px - s, py + s * 0.7);
+          ctx.lineTo(px, py - s * 0.8);
+          ctx.lineTo(px + s, py + s * 0.7);
+          ctx.fill();
+          ctx.fillStyle = '#f2f2f2';
+          ctx.beginPath();
+          ctx.moveTo(px - s * 0.33, py - s * 0.23);
+          ctx.lineTo(px, py - s * 0.8);
+          ctx.lineTo(px + s * 0.33, py - s * 0.23);
+          ctx.fill();
+        };
+        peak(x - S * 0.2, y + S * 0.05, S * 0.55);
+        peak(x + S * 0.35, y + S * 0.2, S * 0.38);
+      } else if (t === T.HILLS) {
+        ctx.strokeStyle = '#8c7548';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(x - S * 0.25, y + S * 0.25, S * 0.3, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.moveTo(x + S * 0.52, y + S * 0.05);
+        ctx.arc(x + S * 0.28, y + S * 0.05, S * 0.25, Math.PI * 1.9, Math.PI * 1.1, true);
+        ctx.stroke();
+      } else if (t === T.DESERT) {
+        ctx.fillStyle = '#c2ad6e';
+        for (let k = 0; k < 3; k++) {
+          ctx.beginPath();
+          ctx.arc(x + (hash(i * 3 + k) - 0.5) * S, y + (hash(i * 5 + k) - 0.5) * S, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // pobřeží
+    ctx.strokeStyle = 'rgba(245,235,200,0.55)';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    for (let i = 0; i < N; i++) {
+      if (terrain[i] === T.WATER) continue;
+      const [x, y] = this.center(i);
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n < 0 || terrain[n] !== T.WATER) continue;
+        const [a, b] = EDGE_CORNERS[d];
+        ctx.moveTo(x + CORNERS[a][0], y + CORNERS[a][1]);
+        ctx.lineTo(x + CORNERS[b][0], y + CORNERS[b][1]);
+      }
+    }
+    ctx.stroke();
+  }
+
+  redrawOwners() {
+    const G = this.G;
+    const { w, h, owner, nb, players } = G;
+    const N = w * h;
+    const ctx = this.ownerLayer.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.ownerLayer.width, this.ownerLayer.height);
+    ctx.setTransform(this.res, 0, 0, this.res, 0, 0);
+
+    const fills = new Map(), borders = new Map();
+    const sums = new Map();
+    for (let i = 0; i < N; i++) {
+      const o = owner[i];
+      if (o < 0) continue;
+      const [x, y] = this.center(i);
+      let f = fills.get(o);
+      if (!f) { f = new Path2D(); fills.set(o, f); borders.set(o, new Path2D()); sums.set(o, [0, 0, 0]); }
+      this.hexPath(f, x, y, 1.02);
+      const s = sums.get(o);
+      s[0] += x; s[1] += y; s[2]++;
+      const b = borders.get(o);
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n >= 0 && owner[n] === o) continue;
+        const [ca, cb] = EDGE_CORNERS[d];
+        b.moveTo(x + CORNERS[ca][0], y + CORNERS[ca][1]);
+        b.lineTo(x + CORNERS[cb][0], y + CORNERS[cb][1]);
+      }
+    }
+    for (const [o, f] of fills) {
+      ctx.fillStyle = rgba(players[o].color, 0.52);
+      ctx.fill(f);
+    }
+    ctx.lineCap = 'round';
+    for (const [o, b] of borders) {
+      ctx.strokeStyle = shade(players[o].color, 0.55);
+      ctx.lineWidth = 2.4;
+      ctx.stroke(b);
+      if (o === G.pid) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke(b);
+      }
+    }
+
+    // pozice jmen: vlastní hex nejblíže těžišti území
+    const best = new Map();
+    for (const [o, s] of sums) best.set(o, { cx: s[0] / s[2], cy: s[1] / s[2], d: Infinity, x: 0, y: 0, n: s[2] });
+    for (let i = 0; i < N; i++) {
+      const o = owner[i];
+      if (o < 0) continue;
+      const b = best.get(o);
+      const [x, y] = this.center(i);
+      const d = (x - b.cx) ** 2 + (y - b.cy) ** 2;
+      if (d < b.d) { b.d = d; b.x = x; b.y = y; }
+    }
+    this.labels = [...best].map(([o, b]) => ({ o, x: b.x, y: b.y, n: b.n }));
+    this.ownersVersion++;
+  }
+
+  flash(i) {
+    this.flashes.set(i, performance.now());
+  }
+
+  updateBoats(boats) {
+    const now = performance.now();
+    const next = new Map();
+    for (const b of boats) {
+      const [ax, ay] = this.center(b.a);
+      const [bx, by] = this.center(b.b);
+      const f = Math.min(1, b.f);
+      const to = [ax + (bx - ax) * f, ay + (by - ay) * f];
+      const prev = this.boatPos.get(b.id);
+      const from = prev ? this.currentBoat(prev, now) : to;
+      next.set(b.id, { from, to, t0: now, dir: bx - ax });
+    }
+    this.boatPos = next;
+  }
+
+  currentBoat(bp, now) {
+    const k = Math.min(1, (now - bp.t0) / BOAT_LERP_MS);
+    return [bp.from[0] + (bp.to[0] - bp.from[0]) * k, bp.from[1] + (bp.to[1] - bp.from[1]) * k];
+  }
+
+  // ------------------------------------------------------------------ kamera
+
+  fit() {
+    const z = Math.min(this.vw / this.worldW, this.vh / this.worldH) * 0.92;
+    this.cam.z = z;
+    this.cam.x = this.worldW / 2 - this.vw / 2 / z;
+    this.cam.y = this.worldH / 2 - this.vh / 2 / z;
+  }
+
+  focus(x, y, z) {
+    if (z) this.cam.z = z;
+    this.cam.x = x - this.vw / 2 / this.cam.z;
+    this.cam.y = y - this.vh / 2 / this.cam.z;
+    this.clamp();
+  }
+
+  screenToWorld(sx, sy) {
+    return [sx / this.cam.z + this.cam.x, sy / this.cam.z + this.cam.y];
+  }
+
+  hexAt(sx, sy) {
+    if (!this.G) return -1;
+    const [x, y] = this.screenToWorld(sx, sy);
+    return pixelToHex(x, y, this.G.w, this.G.h, S);
+  }
+
+  zoomAt(sx, sy, factor) {
+    const [wx, wy] = this.screenToWorld(sx, sy);
+    const minZ = Math.min(this.vw / this.worldW, this.vh / this.worldH) * 0.5;
+    this.cam.z = Math.max(minZ, Math.min(6, this.cam.z * factor));
+    this.cam.x = wx - sx / this.cam.z;
+    this.cam.y = wy - sy / this.cam.z;
+    this.clamp();
+  }
+
+  pan(dx, dy) {
+    this.cam.x -= dx / this.cam.z;
+    this.cam.y -= dy / this.cam.z;
+    this.clamp();
+  }
+
+  clamp() {
+    const vw = this.vw / this.cam.z, vh = this.vh / this.cam.z;
+    this.cam.x = Math.max(-vw * 0.6, Math.min(this.worldW - vw * 0.4, this.cam.x));
+    this.cam.y = Math.max(-vh * 0.6, Math.min(this.worldH - vh * 0.4, this.cam.y));
+  }
+
+  // ------------------------------------------------------------------ vykreslení snímku
+
+  draw() {
+    const ctx = this.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = '#132f4a';
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    const G = this.G;
+    if (!G) return;
+    if (this.ownersDirty) { this.redrawOwners(); this.ownersDirty = false; }
+
+    const now = performance.now();
+    const z = this.cam.z * this.dpr;
+    ctx.setTransform(z, 0, 0, z, -this.cam.x * z, -this.cam.y * z);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.terrainLayer, 0, 0, this.worldW, this.worldH);
+    ctx.drawImage(this.ownerLayer, 0, 0, this.worldW, this.worldH);
+
+    // záblesky čerstvě dobytých hexů
+    if (this.flashes.size) {
+      for (const [i, t] of this.flashes) {
+        const age = now - t;
+        if (age > FLASH_MS) { this.flashes.delete(i); continue; }
+        const [x, y] = this.center(i);
+        ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - age / FLASH_MS)})`;
+        ctx.beginPath();
+        this.hexPath(ctx, x, y, 1);
+        ctx.fill();
+      }
+    }
+
+    // náhled: dosah pevnosti / spawnu
+    const hv = G.hover;
+    if (hv >= 0) {
+      let area = null, color = 'rgba(255,255,255,0.9)';
+      if (G.phase === 'spawn') { area = G.hexesAround(hv, 2); color = G.spawnOk(hv) ? 'rgba(255,255,255,0.95)' : 'rgba(255,90,90,0.95)'; }
+      else if (G.mode === 'fort') area = G.hexesAround(hv, 2);
+      else if (G.building[hv] === BUILDINGS.fort.id) area = G.hexesAround(hv, 2);
+      if (area) {
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        ctx.beginPath();
+        for (const i of area) { const [x, y] = this.center(i); this.hexPath(ctx, x, y, 0.98); }
+        ctx.fill();
+      }
+      const [x, y] = this.center(hv);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2 / this.cam.z;
+      ctx.beginPath();
+      this.hexPath(ctx, x, y, 1);
+      ctx.stroke();
+    }
+
+    // cíle mých útoků
+    const pulse = 0.5 + 0.5 * Math.sin(now / 220);
+    for (const at of G.attacks) {
+      if (at.a !== G.pid) continue;
+      const [x, y] = this.center(at.tg);
+      ctx.strokeStyle = `rgba(255,255,255,${0.5 + 0.4 * pulse})`;
+      ctx.lineWidth = 2 / this.cam.z + 0.5;
+      ctx.beginPath();
+      ctx.arc(x, y, S * (0.55 + 0.2 * pulse), 0, Math.PI * 2);
+      ctx.moveTo(x - S * 1.1, y); ctx.lineTo(x - S * 0.4, y);
+      ctx.moveTo(x + S * 0.4, y); ctx.lineTo(x + S * 1.1, y);
+      ctx.moveTo(x, y - S * 1.1); ctx.lineTo(x, y - S * 0.4);
+      ctx.moveTo(x, y + S * 0.4); ctx.lineTo(x, y + S * 1.1);
+      ctx.stroke();
+    }
+
+    // budovy
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `${S * 0.95}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    for (const { i, b } of G.buildingList) {
+      const [x, y] = this.center(i);
+      const o = G.owner[i];
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.strokeStyle = o >= 0 ? G.players[o].color : '#888';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(x, y, S * 0.72, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#000';
+      ctx.fillText(BUILDINGS[BUILDING_BY_ID[b]].icon, x, y + 1);
+    }
+
+    // lodě
+    for (const b of G.boats) {
+      const bp = this.boatPos.get(b.id);
+      if (!bp) continue;
+      const [x, y] = this.currentBoat(bp, now);
+      const color = G.players[b.o].color;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = shade(color, 0.7);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-S * 0.8, 0); ctx.lineTo(S * 0.8, 0); ctx.lineTo(S * 0.5, S * 0.45); ctx.lineTo(-S * 0.5, S * 0.45);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, -S * 0.95); ctx.lineTo(S * 0.55 * (bp.dir >= 0 ? 1 : -1), -S * 0.1); ctx.lineTo(0, -S * 0.1);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+      this.text(ctx, fmt(b.tr), x, y - S * 1.35, S * 0.75, '#fff');
+    }
+
+    // jména a vojáci
+    for (const l of this.labels) {
+      const p = G.players[l.o];
+      if (!p) continue;
+      const fs = Math.max(S * 0.55, Math.min(S * 3.2, Math.sqrt(l.n) * S * 0.24));
+      if (fs * this.cam.z < 8) continue;
+      this.text(ctx, p.name, l.x, l.y - fs * 0.35, fs, '#fff', 700);
+      this.text(ctx, fmt(p.tr ?? 0), l.x, l.y + fs * 0.62, fs * 0.72, '#fff', 500);
+    }
+  }
+
+  text(ctx, str, x, y, size, color, weight = 500) {
+    ctx.font = `${weight} ${size}px Rubik, system-ui, sans-serif`;
+    ctx.lineWidth = Math.max(2, size * 0.18);
+    ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+    ctx.lineJoin = 'round';
+    ctx.strokeText(str, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(str, x, y);
+  }
+}
+
+export function fmt(n) {
+  n = Math.floor(n);
+  if (n >= 100000) return Math.round(n / 1000) + 'k';
+  if (n >= 10000) return (n / 1000).toFixed(1).replace('.', ',') + 'k';
+  return String(n);
+}

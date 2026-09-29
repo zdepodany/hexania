@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Hexovia is a multiplayer browser strategy game inspired by Territorial.io, but slower (target match length is 15–25 min on a medium map), with a clearer UI and more strategic depth (terrain, buildings, diplomacy, income split). All UI text, comments and in-game messages are in **Czech**; keep new strings in Czech.
+
+## Commands
+
+```bash
+npm install
+npm start                                 # server + static client on http://localhost:3000 (PORT env overrides)
+npm run dev                               # same with node --watch auto-restart
+npm test                                  # headless bot-only match: prints land share per minute, game length, max tick time
+node scripts/simulate.js 8 large hard     # args: [bots] [small|medium|large] [easy|normal|hard]
+```
+
+There is no build step, bundler, linter or unit-test framework. Use `node --check <file>` to syntax-check both server and client modules. Balance changes should be validated by running `scripts/simulate.js` several times, because the length of a match varies a lot between runs.
+
+## Architecture
+
+**Server-authoritative simulation.** `server/game.js` (`Game` class) owns all state and runs at 4 ticks/s (`R.TICK_MS`). Clients only send intents (`attack`, `build`, `spawn`, `split`, `ally`, `decline`, `unally`, `donate`, `cancel`) and render what the server broadcasts. After each tick the server sends one `tick` message to everyone. It carries changes since the last tick (`ch` = flat `[hexIndex, owner, …]`, `bch` = building changes) plus the full compact state of every player, attack and boat. `init` carries the full map and state; it is sent on game start and on reconnect.
+
+**Shared rules are the single source of truth.** `shared/rules.js` contains every balance constant (`R`) and formula (`hexCost`, `production`, `maxTroops`, `defBonus`, `buildError`, `fortCovered`, `attackRate`). The server imports it via relative path; the client imports the same file as `/shared/rules.js`, served by Express. The client uses these functions to show exact cost and hex-count estimates in tooltips, so a formula change automatically updates the UI. Never duplicate game math in client code.
+
+**Hex grid.** Hexes are pointy-top in odd-r offset layout, and a hex is addressed by a single integer `i = row * w + col`. Neighbours come from a precomputed `nb` Int32Array (`nb[i*6+d]`, -1 means off-map), built by `buildNeighbors` in `shared/hex.js`. The edge between a hex and its neighbour in direction `d` lies between the corners in `EDGE_CORNERS[d]`. Ownership is an `Int16Array` where -1 means neutral; water is decided by terrain, not by owner.
+
+**Core mechanics (in `game.js`):**
+- Each player has one troop pool. An attack moves a percentage of that pool into an attack object aimed at a *target owner* (a player id or -1 for neutral) and a *target hex*.
+- Every tick `processAttack` recomputes the front: target-owned hexes adjacent to the attacker. It conquers `attackRate(front)` hexes, ordered by distance to the target hex plus a terrain-cost weight. Each hex costs `costOf(i)` troops.
+- An attack ends and returns its remaining troops when it runs out of troops or front.
+- If two players attack each other, the attacks cancel out at creation (`createAttack`).
+- `setOwner` is the only way to change ownership. It maintains `land`, `incomeSum` and building counts, and triggers elimination.
+- Boats: `launchBoat` runs a BFS over water from the player's ports. On landing, the boat captures the landing hex and becomes a normal attack.
+
+**Rooms and networking (`server/index.js`).**
+- Rooms have 4-letter codes and hold members identified by a client-generated token stored in localStorage.
+- Reconnecting with the same token reattaches the member to the running game, and the server re-sends `init`.
+- `member.pid` maps a room member to a game player id; -1 means spectator.
+- The game talks back through the `emit(pid | null, msg)` callback (`null` broadcasts to everyone). Events for bots are dropped.
+
+**Bots (`server/bot.js`)** run in-process inside `Game.tick` and call the same public methods as humans, e.g. `launchAttack`, `build`, `proposeAlly`. Human alliance offers to a bot are answered with a delay through `pendingAlly`.
+
+**Client (`public/client/`, vanilla ES modules, no framework):**
+- `main.js` holds the client state object `G`, the menu/lobby/HUD, input handling and tooltips.
+- `render.js`:
+  - Terrain is drawn once to an offscreen canvas.
+  - The owner overlay (fills, borders, name-label positions) is redrawn to a second offscreen canvas only when `ownersDirty` is set.
+  - Each frame composites both layers and then draws flashes, buildings, boats, labels and hover previews.
+  - `ownersVersion` increments on each owner redraw; `minimap.js` uses it to know when to rebuild its base image.
+- HUD panels are re-rendered every tick. Use `setHTML` (string-diffed) to avoid needless DOM churn.
+  - Buttons inside tick-refreshed panels use a delegated `pointerdown` handler on `[data-act]` elements. A `click` would be lost when the element gets replaced between mousedown and mouseup.
+  - Anything with a CSS entry animation must not be rebuilt every tick. `renderAllyPopup` keys its rebuild on the set of pending requests and updates only the live numbers.
+
+## Deployment notes (from README)
+
+The game keeps all state in process memory, so it needs a single long-running Node process with WebSocket support (e.g. Render, Railway, Fly.io; start command `npm start`). For quick play over the internet, run `npx cloudflared tunnel --url http://localhost:3000`.

@@ -1,0 +1,142 @@
+import { T } from '../shared/rules.js';
+import { buildNeighbors } from '../shared/hex.js';
+
+export function mulberry32(seed) {
+  let a = seed | 0;
+  return function () {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function valueLayer(rng, maxX, maxY, cell) {
+  const gw = Math.ceil(maxX / cell) + 2;
+  const gh = Math.ceil(maxY / cell) + 2;
+  const g = new Float32Array(gw * gh);
+  for (let i = 0; i < g.length; i++) g[i] = rng();
+  return (x, y) => {
+    const fx = x / cell, fy = y / cell;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    let tx = fx - x0, ty = fy - y0;
+    tx = tx * tx * (3 - 2 * tx);
+    ty = ty * ty * (3 - 2 * ty);
+    const a = g[y0 * gw + x0], b = g[y0 * gw + x0 + 1];
+    const c = g[(y0 + 1) * gw + x0], d = g[(y0 + 1) * gw + x0 + 1];
+    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+  };
+}
+
+function fbm(rng, maxX, maxY, cell, octaves) {
+  const layers = [];
+  for (let o = 0; o < octaves; o++) layers.push(valueLayer(rng, maxX, maxY, Math.max(0.8, cell / 2 ** o)));
+  return (x, y) => {
+    let s = 0, amp = 1, tot = 0;
+    for (const l of layers) { s += l(x, y) * amp; tot += amp; amp *= 0.5; }
+    return s / tot;
+  };
+}
+
+function quantile(values, q) {
+  const s = Float32Array.from(values).sort();
+  return s[Math.min(s.length - 1, Math.max(0, Math.floor(s.length * q)))];
+}
+
+const TYPES = {
+  continents: { land: 0.5, cellDiv: 4, fall: 0.9 },
+  pangea: { land: 0.56, cellDiv: 3, fall: 1.8 },
+  islands: { land: 0.4, cellDiv: 7, fall: 0.5 },
+};
+
+/** Vygeneruje terén (Uint8Array hodnot T.*) a toky řek (pole indexů od pramene k ústí). */
+export function generateMap({ w, h, type = 'continents', seed = 1 }) {
+  const cfg = TYPES[type] || TYPES.continents;
+  const rng = mulberry32(seed);
+  const N = w * h;
+  const nb = buildNeighbors(w, h);
+  const maxX = w + 1, maxY = h * 0.866 + 1;
+  const elev = fbm(rng, maxX, maxY, w / cfg.cellDiv, 5);
+  const moist = fbm(rng, maxX, maxY, w / 5, 4);
+
+  const e = new Float32Array(N), m = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const c = i % w, r = (i / w) | 0;
+    const x = c + 0.5 * (r & 1), y = r * 0.866;
+    const nx = (x / maxX) * 2 - 1, ny = (y / maxY) * 2 - 1;
+    const d = Math.max(Math.abs(nx), Math.abs(ny)) * 0.6 + Math.hypot(nx, ny) * 0.4;
+    e[i] = elev(x, y) - cfg.fall * d * d * 0.35;
+    m[i] = moist(x, y);
+    if (c === 0 || r === 0 || c === w - 1 || r === h - 1) e[i] = -1;
+  }
+
+  const terrain = new Uint8Array(N);
+  const seaLevel = quantile(e, 1 - cfg.land);
+  const landE = [], landM = [];
+  for (let i = 0; i < N; i++) if (e[i] >= seaLevel) { landE.push(e[i]); landM.push(m[i]); }
+  const mountainLevel = quantile(landE, 0.92);
+  const hillLevel = quantile(landE, 0.8);
+  const forestLevel = quantile(landM, 0.7);
+  const desertLevel = quantile(landM, 0.1);
+
+  for (let i = 0; i < N; i++) {
+    if (e[i] < seaLevel) terrain[i] = T.WATER;
+    else if (e[i] >= mountainLevel) terrain[i] = T.MOUNTAIN;
+    else if (e[i] >= hillLevel) terrain[i] = T.HILLS;
+    else if (m[i] >= forestLevel) terrain[i] = T.FOREST;
+    else if (m[i] <= desertLevel) terrain[i] = T.DESERT;
+    else terrain[i] = T.PLAINS;
+  }
+
+  // Odstraň miniaturní jezera a ostrůvky
+  const label = new Int32Array(N).fill(-1);
+  for (let i = 0; i < N; i++) {
+    if (label[i] >= 0) continue;
+    const water = terrain[i] === T.WATER;
+    const comp = [i];
+    label[i] = i;
+    for (let k = 0; k < comp.length; k++) {
+      const cur = comp[k];
+      for (let d = 0; d < 6; d++) {
+        const n = nb[cur * 6 + d];
+        if (n >= 0 && label[n] < 0 && (terrain[n] === T.WATER) === water) { label[n] = i; comp.push(n); }
+      }
+    }
+    if (water && comp.length < 5) for (const j of comp) terrain[j] = T.PLAINS;
+    else if (!water && comp.length < 5) for (const j of comp) terrain[j] = T.WATER;
+  }
+
+  // Řeky: z hor tečou do nejnižšího souseda, dokud nedorazí k moři
+  const riverCount = Math.round(N / 450);
+  const rivers = [];
+  for (let k = 0; k < riverCount; k++) {
+    let start = -1;
+    for (let t = 0; t < 80; t++) {
+      const i = Math.floor(rng() * N);
+      if (terrain[i] === T.MOUNTAIN || terrain[i] === T.HILLS) { start = i; break; }
+    }
+    if (start < 0) continue;
+    const path = [];
+    const visited = new Set([start]);
+    let cur = start, reachedSea = false, mouth = -1;
+    for (let step = 0; step < 90; step++) {
+      let best = -1, bestE = Infinity;
+      for (let d = 0; d < 6; d++) {
+        const n = nb[cur * 6 + d];
+        if (n < 0 || visited.has(n)) continue;
+        if (terrain[n] === T.WATER || terrain[n] === T.RIVER) { reachedSea = true; mouth = n; break; }
+        if (e[n] < bestE) { bestE = e[n]; best = n; }
+      }
+      if (reachedSea || best < 0) break;
+      visited.add(best);
+      path.push(best);
+      cur = best;
+    }
+    if (path.length < 4) continue;
+    for (const i of path) terrain[i] = T.RIVER;
+    if (mouth >= 0) path.push(mouth);
+    rivers.push(path);
+  }
+
+  return { terrain, rivers };
+}
