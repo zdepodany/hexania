@@ -1,6 +1,6 @@
 import {
   T, TERRAIN, BUILDINGS, BUILDING_BY_ID, R, PLAYER_COLORS, SPEEDS,
-  attackRate, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError,
+  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -327,7 +327,7 @@ export class Game {
 
     // Postupuj směrem k cíli, levnějším terénem přednostně
     const key = new Map();
-    for (const i of front) key.set(i, hexDist(i, at.target, w) + (TERRAIN[terrain[i]].cost - 1) * 1.5 + Math.random() * 0.8);
+    for (const i of front) key.set(i, frontPriority(hexDist(i, at.target, w), terrain[i]) + Math.random() * 0.8);
     front.sort((x, y) => key.get(x) - key.get(y));
 
     const def = t >= 0 ? this.players[t] : null;

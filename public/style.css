@@ -107,6 +107,7 @@ select:disabled { opacity: 0.7; }
 /* ------------------------------------------------------------ hra */
 #game { position: fixed; inset: 0; }
 #map { position: absolute; inset: 0; display: block; cursor: crosshair; touch-action: none; }
+#map.over-target { cursor: pointer; }
 #map.dragging { cursor: grabbing; }
 .panel {
   position: absolute; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);

@@ -69,6 +69,11 @@ export const R = {
   TRUCE_S: 20, // příměří po zrušení aliance
 };
 
+/** Pořadí dobývání hexů na frontě: nižší = dřív. Útok míří k cíli a upřednostňuje levný terén. */
+export function frontPriority(dist, terrain) {
+  return dist + (TERRAIN[terrain].cost - 1) * 1.5;
+}
+
 /** Kolik hexů dobude útok za tick podle délky fronty. */
 export function attackRate(frontier) {
   return 0.25 + Math.sqrt(frontier) * 0.17;

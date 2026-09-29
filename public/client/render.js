@@ -334,6 +334,21 @@ export class Renderer {
     return pixelToHex(x, y, this.G.w, this.G.h, S);
   }
 
+  // můj útok, jehož zaměřovač leží pod kurzorem (nejbližší), jinak null
+  attackAt(sx, sy) {
+    if (!this.G) return null;
+    const [wx, wy] = this.screenToWorld(sx, sy);
+    const r = Math.max(S * 1.1, 12 / this.cam.z);
+    let best = null, bd = r * r;
+    for (const at of this.G.attacks) {
+      if (at.a !== this.G.pid) continue;
+      const [x, y] = this.center(at.tg);
+      const d = (x - wx) ** 2 + (y - wy) ** 2;
+      if (d <= bd) { bd = d; best = at; }
+    }
+    return best;
+  }
+
   zoomAt(sx, sy, factor) {
     const [wx, wy] = this.screenToWorld(sx, sy);
     const minZ = Math.min(this.vw / this.worldW, this.vh / this.worldH) * 0.5;
@@ -386,8 +401,17 @@ export class Renderer {
       }
     }
 
-    // náhled: dosah pevnosti / spawnu
+    // náhled: odhad území, které útok dobude
     const hv = G.hover;
+    if (hv >= 0 && G.previewOn && G.preview?.hexes.length) {
+      const me = G.players[G.pid];
+      ctx.fillStyle = rgba(me.color, 0.3 + 0.12 * Math.sin(now / 260));
+      ctx.beginPath();
+      for (const i of G.preview.hexes) { const [x, y] = this.center(i); this.hexPath(ctx, x, y, 0.98); }
+      ctx.fill();
+    }
+
+    // náhled: dosah pevnosti / spawnu
     if (hv >= 0) {
       let area = null, color = 'rgba(255,255,255,0.9)';
       if (G.phase === 'spawn') { area = G.hexesAround(hv, 2); color = G.spawnOk(hv) ? 'rgba(255,255,255,0.95)' : 'rgba(255,90,90,0.95)'; }
@@ -412,7 +436,8 @@ export class Renderer {
     for (const at of G.attacks) {
       if (at.a !== G.pid) continue;
       const [x, y] = this.center(at.tg);
-      ctx.strokeStyle = `rgba(255,255,255,${0.5 + 0.4 * pulse})`;
+      const hot = at.id === G.hoverAttack;
+      ctx.strokeStyle = hot ? '#ff6b6b' : `rgba(255,255,255,${0.5 + 0.4 * pulse})`;
       ctx.lineWidth = 2 / this.cam.z + 0.5;
       ctx.beginPath();
       ctx.arc(x, y, S * (0.55 + 0.2 * pulse), 0, Math.PI * 2);
