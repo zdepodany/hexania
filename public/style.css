@@ -164,6 +164,32 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 }
 #game.mm-off #side { max-height: calc(100vh - 110px); }
 
+/* varování o útocích mimo výhled */
+#alert-layer { position: absolute; inset: 0; pointer-events: none; z-index: 12; overflow: hidden; }
+.atk-arrow {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: none; background: none;
+  pointer-events: none; cursor: pointer; animation: aaIn 0.35s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.atk-arrow > * { pointer-events: auto; }
+.aa-dir {
+  position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 45, 45, 0.95) 0 55%, rgba(255, 45, 45, 0) 56%);
+  box-shadow: 0 0 0 2px var(--pc), 0 0 18px rgba(255, 40, 40, 0.8);
+}
+.aa-dir::after {
+  content: ''; position: absolute; left: 44px; top: 50%; transform: translate(-6px, -50%);
+  border: 9px solid transparent; border-left: 13px solid #ff3b3b; filter: drop-shadow(0 0 4px rgba(255, 40, 40, 0.9));
+}
+.aa-ic { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); font-size: 20px; line-height: 1; }
+.aa-n {
+  position: absolute; left: 0; top: 26px; transform: translateX(-50%); font-size: 11px; font-weight: 700; color: #fff;
+  background: rgba(120, 0, 0, 0.85); padding: 1px 6px; border-radius: 999px; white-space: nowrap;
+}
+.aa-n:empty { display: none; }
+.atk-arrow.hot .aa-dir { animation: aaPulse 0.5s ease-in-out infinite alternate; }
+@keyframes aaIn { from { opacity: 0; scale: 2.2; } }
+@keyframes aaPulse { to { box-shadow: 0 0 0 2px var(--pc), 0 0 34px 8px rgba(255, 40, 40, 0.95); } }
+
 /* minimapa */
 #minimap-wrap { right: 10px; bottom: 60px; padding: 6px; }
 .mm-head { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted);
@@ -215,6 +241,11 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 .leaderboard .rank { color: var(--muted); font-size: 12px; text-align: right; }
 .leaderboard .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .leaderboard .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.lb-wrap { position: relative; }
+.lb-links { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.lb-links path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
+.lb-links .mine path { stroke-width: 2.5; opacity: 1; }
+.lb-links circle { stroke: var(--panel-solid); stroke-width: 1.5; }
 .badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; margin-left: 4px; vertical-align: 1px; }
 .badge.ally { background: rgba(79, 195, 247, 0.2); color: var(--ally); }
 .badge.truce { background: rgba(243, 194, 107, 0.18); color: var(--accent-2); }

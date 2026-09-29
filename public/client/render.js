@@ -8,6 +8,8 @@ const CORNERS = Array.from({ length: 6 }, (_, k) => {
 });
 const FLASH_MS = 700;
 const BOAT_LERP_MS = 250;
+const ALERT_MS = 3500; // jak dlouho varování o útoku přetrvá po poslední ztrátě
+const ALERT_MERGE = S * 22; // ztráty blíž než tohle se slévají do jednoho varování
 
 // ------------------------------------------------------------------ barvy
 
@@ -41,6 +43,8 @@ export class Renderer {
     this.labels = [];
     this.ownersVersion = 0;
     this.boatPos = new Map();
+    this.alerts = []; // varování o útocích na mě: { id, key, o, kind, x, y, t0, tHit, tLast }
+    this.alertSeq = 0;
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -96,6 +100,7 @@ export class Renderer {
     this.terrainLayer = this.makeLayer();
     this.ownerLayer = this.makeLayer();
     this.flashes.clear();
+    this.alerts = [];
     this.boatPos.clear();
     this.drawTerrain();
     this.ownersDirty = true;
@@ -306,6 +311,33 @@ export class Renderer {
     this.flashes.set(i, performance.now());
   }
 
+  // Nahlásí útok na mě ve světových souřadnicích. Blízká varování téhož útočníka se slévají.
+  // `hit` = skutečná ztráta (rozsvítí výrazný záblesk), jinak jen udržuje varování naživu.
+  alert(x, y, o, kind, key = null, hit = true) {
+    const now = performance.now();
+    let a = key ? this.alerts.find((q) => q.key === key)
+      : this.alerts.find((q) => !q.key && q.o === o && Math.hypot(q.x - x, q.y - y) < ALERT_MERGE);
+    if (!a) {
+      a = { id: ++this.alertSeq, key, o, kind, x, y, t0: now, tHit: now, tLast: now };
+      this.alerts.push(a);
+      return a;
+    }
+    a.x += (x - a.x) * 0.25;
+    a.y += (y - a.y) * 0.25;
+    a.tLast = now;
+    if (hit) a.tHit = now;
+    return a;
+  }
+
+  toScreen(x, y) {
+    return [(x - this.cam.x) * this.cam.z, (y - this.cam.y) * this.cam.z];
+  }
+
+  onScreen(x, y, margin = 0) {
+    const [sx, sy] = this.toScreen(x, y);
+    return sx >= margin && sy >= margin && sx <= this.vw - margin && sy <= this.vh - margin;
+  }
+
   updateBoats(boats) {
     const now = performance.now();
     const next = new Map();
@@ -400,6 +432,7 @@ export class Renderer {
     if (this.ownersDirty) { this.redrawOwners(); this.ownersDirty = false; }
 
     const now = performance.now();
+    if (this.alerts.length) this.alerts = this.alerts.filter((a) => now - a.tLast < ALERT_MS);
     const z = this.cam.z * this.dpr;
     ctx.setTransform(z, 0, 0, z, -this.cam.x * z, -this.cam.y * z);
     ctx.imageSmoothingEnabled = true;
@@ -527,6 +560,55 @@ export class Renderer {
       if (fs * this.cam.z < 8) continue;
       this.text(ctx, p.name, l.x, l.y - fs * 0.35, fs, '#fff', 700);
       this.text(ctx, fmt(p.tr ?? 0), l.x, l.y + fs * 0.62, fs * 0.72, '#fff', 500);
+    }
+
+    if (this.alerts.length) this.drawAlerts(ctx, now);
+  }
+
+  // Varování o útocích: na mapě rudé vlny, mimo výhled rudá záře na okraji obrazovky
+  // ve směru útoku (šipky ke kliknutí kreslí HTML vrstva v main.js).
+  drawAlerts(ctx, now) {
+    for (const a of this.alerts) {
+      if (!this.onScreen(a.x, a.y)) continue;
+      const fade = Math.max(0, 1 - (now - a.tHit) / ALERT_MS);
+      ctx.lineWidth = 3 / this.cam.z;
+      for (let k = 0; k < 2; k++) {
+        const ph = ((now - a.t0) / 1100 + k / 2) % 1;
+        ctx.strokeStyle = `rgba(255,50,50,${(1 - ph) * (0.35 + 0.65 * fade)})`;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, (14 + 70 * ph) / this.cam.z, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const cx = this.vw / 2, cy = this.vh / 2;
+    for (const a of this.alerts) {
+      if (this.onScreen(a.x, a.y)) continue;
+      const [sx, sy] = this.toScreen(a.x, a.y);
+      // průsečík paprsku ze středu obrazovky s okrajem
+      const dx = sx - cx, dy = sy - cy;
+      const t = Math.min(Math.abs(cx / (dx || 1e-6)), Math.abs(cy / (dy || 1e-6)));
+      const ex = cx + dx * t, ey = cy + dy * t;
+      const since = now - a.tHit;
+      const burst = Math.max(0, 1 - (now - a.t0) / 650); // první rychlý záblesk
+      const hot = Math.max(0, 1 - since / 1400);
+      const pulse = 0.5 + 0.5 * Math.sin(now / 130);
+      const alpha = Math.min(0.85, 0.12 + 0.35 * hot * (0.6 + 0.4 * pulse) + 0.6 * burst);
+      const r = 140 + 220 * burst + 60 * hot;
+      const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, r);
+      g.addColorStop(0, `rgba(255,30,30,${alpha})`);
+      g.addColorStop(1, 'rgba(255,30,30,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(ex - r, ey - r, r * 2, r * 2);
+    }
+    // nové varování: krátce zrudne celý okraj obrazovky
+    const burst = Math.max(0, ...this.alerts.map((a) => 1 - (now - a.t0) / 450));
+    if (burst > 0) {
+      const w = 26 + 30 * burst;
+      ctx.strokeStyle = `rgba(255,40,40,${0.55 * burst})`;
+      ctx.lineWidth = w;
+      ctx.strokeRect(w / 2, w / 2, this.vw - w, this.vh - w);
     }
   }
 

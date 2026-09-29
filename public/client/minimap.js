@@ -93,6 +93,32 @@ export class Minimap {
       ctx.fill();
     }
 
+    // útoky na mě: pulzující rudé vlny, při nové ztrátě zrudne rámeček
+    const now = performance.now();
+    const dpr = this.canvas.width / CSS_W;
+    let hot = 0;
+    for (const a of this.r.alerts) {
+      const x = a.x * k, y = a.y * k;
+      for (let j = 0; j < 2; j++) {
+        const ph = ((now - a.t0) / 900 + j / 2) % 1;
+        ctx.strokeStyle = `rgba(255,50,50,${1 - ph})`;
+        ctx.lineWidth = 2 * dpr;
+        ctx.beginPath();
+        ctx.arc(x, y, (3 + 13 * ph) * dpr, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.fillStyle = Math.sin(now / 110) > 0 ? '#ff3b3b' : '#fff';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      hot = Math.max(hot, 1 - (now - a.tHit) / 800);
+    }
+    if (hot > 0) {
+      ctx.strokeStyle = `rgba(255,40,40,${hot})`;
+      ctx.lineWidth = 4 * dpr;
+      ctx.strokeRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+
     // výřez kamery
     const { cam, vw, vh } = this.r;
     ctx.strokeStyle = 'rgba(255,255,255,0.95)';

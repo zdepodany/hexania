@@ -134,6 +134,7 @@
   <!-- ============================================================ HRA -->
   <section id="game" class="hidden">
     <canvas id="map"></canvas>
+    <div id="alert-layer"></div>
 
     <header id="topbar">
       <div class="stat" id="st-troops" title="Vojáci: používáš je k útokům i k obraně. Čím víc vojáků na hex máš, tím dražší je na tebe útočit.">
@@ -196,7 +197,7 @@
     <aside id="side" class="panel">
       <div id="requests"></div>
       <h4>Hráči</h4>
-      <ul id="leaderboard" class="leaderboard"></ul>
+      <div class="lb-wrap"><svg id="lb-links" class="lb-links"></svg><ul id="leaderboard" class="leaderboard"></ul></div>
       <div id="diplo"></div>
       <h4 class="mt">Probíhající útoky</h4>
       <ul id="attacks" class="attacks"></ul>

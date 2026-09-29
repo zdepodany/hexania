@@ -290,9 +290,16 @@ function onInit(m) {
 
 function applyTick(m, initial) {
   const ch = m.ch;
+  const watch = !initial && m.phase === 'play' && G.pid >= 0;
   for (let k = 0; k < ch.length; k += 2) {
-    G.owner[ch[k]] = ch[k + 1];
-    if (!initial && m.phase !== 'spawn') renderer.flash(ch[k]);
+    const i = ch[k], o = ch[k + 1];
+    // ztracený hex → varování o útoku (na minimapě a u okraje obrazovky)
+    if (watch && G.owner[i] === G.pid && o >= 0 && o !== G.pid) {
+      const [x, y] = renderer.center(i);
+      renderer.alert(x, y, o, 'land');
+    }
+    G.owner[i] = o;
+    if (!initial && m.phase !== 'spawn') renderer.flash(i);
   }
   if (ch.length || initial) renderer.ownersDirty = true;
   if (m.bch.length) {
@@ -308,6 +315,15 @@ function applyTick(m, initial) {
   G.attacks = m.at;
   G.boats = m.bo;
   renderer.updateBoats(m.bo);
+  // lodě mířící na mé území hlásíme už během plavby, v místě přistání
+  if (watch) {
+    for (const b of m.bo) {
+      if (b.t !== G.pid) continue;
+      const [x, y] = renderer.center(b.tg);
+      const key = 'b' + b.id;
+      renderer.alert(x, y, b.o, 'boat', key, !renderer.alerts.some((a) => a.key === key));
+    }
+  }
   const prevPhase = G.phase;
   G.phase = m.phase;
   G.paused = !!m.paused;
@@ -435,6 +451,50 @@ function playerName(o) {
   return o < 0 ? 'Neutrální země' : esc(G.players[o].name);
 }
 
+// Aliance v seznamu hráčů: každý spojenecký pár spojí oblouk v levém okraji.
+// Oblouky se rozdělí do drah tak, aby se nepřekrývaly; navazující páry (A–B, B–C)
+// sdílí dráhu a vytvoří jednu souvislou závorku.
+const LANE_W = 7;
+function renderAllyLinks(sorted) {
+  const ul = $('#leaderboard'), svg = $('#lb-links');
+  const row = new Map(sorted.map((q, k) => [q.id, k]));
+  const edges = [];
+  for (const q of sorted) {
+    if (!q.alive) continue;
+    for (const id of q.al || []) {
+      if (id <= q.id || !G.players[id]?.alive) continue;
+      const a = row.get(q.id), b = row.get(id);
+      edges.push({ lo: Math.min(a, b), hi: Math.max(a, b) });
+    }
+  }
+  edges.sort((x, y) => (x.hi - x.lo) - (y.hi - y.lo) || x.lo - y.lo);
+  const lanes = [];
+  for (const e of edges) {
+    let l = 0;
+    while (lanes[l]?.some((f) => e.lo < f.hi && f.lo < e.hi)) l++;
+    (lanes[l] ||= []).push(e);
+    e.lane = l;
+  }
+  const gutter = lanes.length ? 6 + lanes.length * LANE_W : 0;
+  ul.style.paddingLeft = gutter + 'px';
+  const lis = ul.children;
+  const y = (k) => Math.round(lis[k].offsetTop + lis[k].offsetHeight / 2);
+  const xEnd = gutter + 4;
+  let h = '';
+  for (const e of edges) {
+    const qa = sorted[e.lo], qb = sorted[e.hi];
+    const x = gutter - 4 - e.lane * LANE_W, y1 = y(e.lo), y2 = y(e.hi), r = Math.min(5, (y2 - y1) / 2);
+    const gid = `lg${qa.id}-${qb.id}`;
+    const mine = qa.id === G.pid || qb.id === G.pid;
+    h += `<g class="${mine ? 'mine' : ''}"><title>${esc(qa.name)} ⇄ ${esc(qb.name)}</title>
+      <linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" y1="${y1}" x2="0" y2="${y2}">
+        <stop offset="0" stop-color="${qa.color}"/><stop offset="1" stop-color="${qb.color}"/></linearGradient>
+      <path stroke="url(#${gid})" d="M${xEnd} ${y1}H${x + r}Q${x} ${y1} ${x} ${y1 + r}V${y2 - r}Q${x} ${y2} ${x + r} ${y2}H${xEnd}"/>
+      <circle cx="${xEnd}" cy="${y1}" r="3" fill="${qa.color}"/><circle cx="${xEnd}" cy="${y2}" r="3" fill="${qb.color}"/></g>`;
+  }
+  setHTML(svg, h);
+}
+
 function renderSide() {
   const m = me();
   const sorted = G.players.slice().sort((a, b) => (b.alive - a.alive) || (b.l - a.l));
@@ -454,6 +514,7 @@ function renderSide() {
       <span class="nm">${q.bot ? '🤖 ' : ''}${esc(q.name)}${badges}</span>
       <span class="num">${num1(pctOf(q.l, G.landTotal))} % · ${fmt(q.tr)}</span></li>`;
   }).join(''));
+  renderAllyLinks(sorted);
 
   // nabídky aliance
   setHTML($('#requests'), (m?.alive ? m.rq : []).map((id) => {
@@ -1031,9 +1092,52 @@ $('#to-lobby').onclick = () => net.send({ t: 'lobby' });
 
 // ------------------------------------------------------------------ smyčka vykreslování
 
+// Šipky u okraje obrazovky ukazující na útoky mimo výhled; klik na šipku přesune pohled.
+const alertLayer = $('#alert-layer');
+const alertEls = new Map(); // id varování -> element
+alertLayer.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('[data-alert]');
+  const a = el && renderer.alerts.find((q) => q.id === Number(el.dataset.alert));
+  if (a) { e.preventDefault(); renderer.focus(a.x, a.y, Math.max(renderer.cam.z, 1.5)); }
+});
+function renderAlertArrows() {
+  const now = performance.now();
+  const seen = new Set();
+  const M = 34; // odsazení šipek od okraje
+  const cx = renderer.vw / 2, cy = renderer.vh / 2;
+  for (const a of renderer.alerts) {
+    if (renderer.onScreen(a.x, a.y, 20)) continue;
+    seen.add(a.id);
+    let el = alertEls.get(a.id);
+    const q = G.players[a.o];
+    if (!el) {
+      el = document.createElement('button');
+      el.className = 'atk-arrow';
+      el.dataset.alert = a.id;
+      el.innerHTML = `<span class="aa-dir"></span><span class="aa-ic">${a.kind === 'boat' ? '⛵' : '⚔️'}</span><span class="aa-n"></span>`;
+      el.title = `${a.kind === 'boat' ? 'Vylodění' : 'Útok'}: ${q?.name ?? ''} – klikni pro přesun pohledu`;
+      el.style.setProperty('--pc', q?.color ?? '#fff');
+      alertLayer.appendChild(el);
+      alertEls.set(a.id, el);
+    }
+    const [sx, sy] = renderer.toScreen(a.x, a.y);
+    const dx = sx - cx, dy = sy - cy;
+    const t = Math.min(Math.abs((cx - M) / (dx || 1e-6)), Math.abs((cy - M) / (dy || 1e-6)));
+    el.style.transform = `translate(${cx + dx * t}px, ${cy + dy * t}px)`;
+    el.firstChild.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+    el.classList.toggle('hot', now - a.tHit < 1400);
+    const troops = a.kind === 'boat'
+      ? G.boats.find((b) => 'b' + b.id === a.key)?.tr
+      : G.attacks.filter((at) => at.a === a.o && at.t === G.pid).reduce((sum, at) => sum + at.tr, 0);
+    setHTML(el.lastChild, troops ? fmt(troops) : '');
+  }
+  for (const [id, el] of alertEls) if (!seen.has(id)) { el.remove(); alertEls.delete(id); }
+}
+
 function frame() {
   if (screen === 'game') {
     renderer.draw();
+    renderAlertArrows();
     if (!$('#game').classList.contains('mm-off')) minimap.draw();
   }
   requestAnimationFrame(frame);
