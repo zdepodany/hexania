@@ -1,5 +1,5 @@
 import { SQRT3, EDGE_CORNERS, pixelToHex } from '/shared/hex.js';
-import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, buildError } from '/shared/rules.js';
+import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, buildError, hexCost, fortCovered } from '/shared/rules.js';
 
 export const S = 14; // poloměr hexu ve světových jednotkách
 const CORNERS = Array.from({ length: 6 }, (_, k) => {
@@ -30,6 +30,12 @@ function mix(h1, h2, t) {
   const a = rgb(h1), b = rgb(h2);
   return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',')})`;
 }
+// síla na hranici: log2(poměr sil) → barva; pořadí od „soused je mnohem silnější“ po „já jsem mnohem silnější“
+const FRONT_COLORS = ['#ff3b30', '#ff9500', '#ffd60a', '#a3e635', '#22c55e'];
+const FRONT_STEPS = [-1, -0.35, 0.35, 1];
+const FRONT_GLOW = 2.2; // šířka záře v poloměrech hexu (polovina míří dovnitř mého území)
+const FRONT_ALPHA = 0.8;
+
 const hash = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
 
 export class Renderer {
@@ -45,6 +51,15 @@ export class Renderer {
     this.boatPos = new Map();
     this.alerts = []; // varování o útocích na mě: { id, key, o, kind, x, y, t0, tHit, tLast }
     this.alertSeq = 0;
+    this.frontOn = true;
+    this.frontEdges = null; // moje hranice s hráči: { i, n, d }; null = přepočítat
+    this.frontMask = null; // Path2D mého území, ořezává záři
+    this.frontLayer = null; // malá vrstva s rozmazanou září
+    this.frontDirty = true; // přebarvit (vojáci se mění každý tick)
+    this.frontEmpty = true;
+    this.pocketsDirty = true; // přestavět obrysy odříznutých kapes
+    this.pocketCut = null; // Path2D všech odříznutých hexů
+    this.sieges = []; // obklíčené kapsy: { pk, path, x, y }
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -102,6 +117,9 @@ export class Renderer {
     this.flashes.clear();
     this.alerts = [];
     this.boatPos.clear();
+    this.frontEdges = this.frontLayer = null;
+    this.frontDirty = true;
+    this.pocketsDirty = true;
     this.drawTerrain();
     this.ownersDirty = true;
     this.fit();
@@ -305,6 +323,153 @@ export class Renderer {
     }
     this.labels = [...best].map(([o, b]) => ({ o, x: b.x, y: b.y, n: b.n }));
     this.ownersVersion++;
+    this.frontEdges = null;
+  }
+
+  // ------------------------------------------------------------------ síla na hranici
+
+  /** Hrany mezi mými hexy a hexy jiných hráčů a maska mého území; mění se jen se změnou vlastníků. */
+  collectFrontEdges() {
+    const { owner, nb, pid } = this.G;
+    const edges = [];
+    const mask = new Path2D();
+    if (pid >= 0) {
+      for (let i = 0; i < owner.length; i++) {
+        if (owner[i] !== pid) continue;
+        const [x, y] = this.center(i);
+        this.hexPath(mask, x, y, 1.02);
+        for (let d = 0; d < 6; d++) {
+          const n = nb[i * 6 + d];
+          if (n >= 0 && owner[n] >= 0 && owner[n] !== pid) edges.push({ i, n, d });
+        }
+      }
+    }
+    this.frontEdges = edges;
+    this.frontMask = mask;
+  }
+
+  /**
+   * Obarví každou hranu podle poměru „kolik jeho hexů dobudu já“ ku „kolik mých dobude on“.
+   * Obojí počítá hexCost ze sdílených pravidel, takže zahrnuje terén, hustotu vojáků, opevnění i pevnosti.
+   * Hrany se tlustě vykreslí do malé vrstvy, rozmažou a ořízne je moje území → záře od hranice dovnitř.
+   */
+  buildFront() {
+    this.frontDirty = false;
+    const G = this.G;
+    if (!this.frontLayer) {
+      this.frontRes = Math.min(0.4, 1400 / this.worldW, 1400 / this.worldH);
+      this.frontLayer = document.createElement('canvas');
+      this.frontLayer.width = Math.ceil(this.worldW * this.frontRes);
+      this.frontLayer.height = Math.ceil(this.worldH * this.frontRes);
+    }
+    const ctx = this.frontLayer.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.frontLayer.width, this.frontLayer.height);
+    const me = G.players[G.pid];
+    this.frontEmpty = true;
+    if (!me?.alive || G.phase !== 'play') return;
+    if (!this.frontEdges) this.collectFrontEdges();
+    const { owner, terrain, building, nb } = G;
+    const costOn = (i, q) => hexCost(terrain[i], false, q.tr / Math.max(1, q.l), q.d / 100, fortCovered(i, owner, building, nb), G.cut[i] === 1);
+    const paths = FRONT_COLORS.map(() => new Path2D());
+    for (const { i, n, d } of this.frontEdges) {
+      const q = G.players[owner[n]];
+      if (!q?.alive || me.al?.includes(q.id)) continue;
+      // já na něj: me.tr / cena jeho hexu; on na mě: q.tr / cena mého hexu
+      const mine = me.tr * costOn(i, me), theirs = q.tr * costOn(n, q);
+      const lr = theirs <= 0 ? 9 : mine <= 0 ? -9 : Math.log2(mine / theirs);
+      let k = 0;
+      while (k < FRONT_STEPS.length && lr > FRONT_STEPS[k]) k++;
+      const [x, y] = this.center(i);
+      const [ca, cb] = EDGE_CORNERS[d];
+      paths[k].moveTo(x + CORNERS[ca][0], y + CORNERS[ca][1]);
+      paths[k].lineTo(x + CORNERS[cb][0], y + CORNERS[cb][1]);
+      this.frontEmpty = false;
+    }
+    if (this.frontEmpty) return;
+    const fr = this.frontRes;
+    ctx.setTransform(fr, 0, 0, fr, 0, 0);
+    ctx.filter = `blur(${Math.max(1, S * FRONT_GLOW * 0.45 * fr).toFixed(1)}px)`;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = S * FRONT_GLOW;
+    paths.forEach((p, k) => { ctx.strokeStyle = FRONT_COLORS[k]; ctx.stroke(p); });
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = '#000';
+    ctx.fill(this.frontMask);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  drawFront(ctx) {
+    if (!this.frontOn) return;
+    if (this.frontDirty || !this.frontLayer) this.buildFront();
+    if (this.frontEmpty) return;
+    ctx.globalAlpha = FRONT_ALPHA;
+    ctx.drawImage(this.frontLayer, 0, 0, this.worldW, this.worldH);
+    ctx.globalAlpha = 1;
+  }
+
+  // ------------------------------------------------------------------ odříznuté a obklíčené kapsy
+
+  buildPockets() {
+    this.pocketsDirty = false;
+    this.pocketCut = new Path2D();
+    this.sieges = [];
+    for (const pk of this.G.pockets) {
+      const path = pk.to >= 0 ? new Path2D() : null;
+      let sx = 0, sy = 0;
+      for (const i of pk.h) {
+        const [x, y] = this.center(i);
+        this.hexPath(this.pocketCut, x, y, 1);
+        if (path) this.hexPath(path, x, y, 1);
+        sx += x; sy += y;
+      }
+      if (path) {
+        // odpočet na hexu kapsy nejblíže jejímu těžišti
+        const cx = sx / pk.h.length, cy = sy / pk.h.length;
+        let bx = cx, by = cy, bd = Infinity;
+        for (const i of pk.h) {
+          const [x, y] = this.center(i);
+          const d = (x - cx) ** 2 + (y - cy) ** 2;
+          if (d < bd) { bd = d; bx = x; by = y; }
+        }
+        this.sieges.push({ pk, path, x: bx, y: by });
+      }
+    }
+  }
+
+  /** Odříznuté území je šrafované, obklíčené kapsy blikají a ukazují odpočet do kapitulace. */
+  drawPockets(ctx, now) {
+    if (this.pocketsDirty) this.buildPockets();
+    if (!this.G.pockets.length) return;
+    if (!this.hatch) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 8;
+      const h = c.getContext('2d');
+      h.strokeStyle = 'rgba(0,0,0,0.38)';
+      h.lineWidth = 2;
+      h.beginPath();
+      h.moveTo(-2, 10); h.lineTo(10, -2);
+      h.moveTo(-2, 2); h.lineTo(2, -2);
+      h.moveTo(6, 10); h.lineTo(10, 6);
+      h.stroke();
+      this.hatch = ctx.createPattern(c, 'repeat');
+    }
+    ctx.fillStyle = this.hatch;
+    ctx.fill(this.pocketCut);
+    const blink = 0.5 + 0.5 * Math.sin(now / 180);
+    for (const s of this.sieges) {
+      ctx.fillStyle = `rgba(255,40,40,${0.12 + 0.28 * blink})`;
+      ctx.fill(s.path);
+      ctx.strokeStyle = `rgba(255,80,80,${0.5 + 0.5 * blink})`;
+      ctx.lineWidth = 2 / this.cam.z + 0.5;
+      ctx.stroke(s.path);
+    }
+    for (const s of this.sieges) {
+      const left = Math.max(0, Math.ceil(s.pk.end - this.G.time));
+      this.text(ctx, `⛓️ ${left} s`, s.x, s.y, Math.max(S * 0.8, 11 / this.cam.z), '#ffd6d6', 700);
+    }
   }
 
   flash(i) {
@@ -438,6 +603,8 @@ export class Renderer {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.terrainLayer, 0, 0, this.worldW, this.worldH);
     ctx.drawImage(this.ownerLayer, 0, 0, this.worldW, this.worldH);
+    this.drawFront(ctx);
+    this.drawPockets(ctx, now);
 
     // záblesky čerstvě dobytých hexů
     if (this.flashes.size) {
@@ -517,6 +684,25 @@ export class Renderer {
       ctx.fillText(BUILDINGS[BUILDING_BY_ID[b]].icon, x, y + 1);
     }
 
+    // hlavní města
+    ctx.font = `${S * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    for (const p of G.players) {
+      if (!p.alive || p.cap == null || p.cap < 0 || G.owner[p.cap] !== p.id) continue;
+      let [x, y] = this.center(p.cap);
+      const small = G.building[p.cap] > 0; // na hexu stojí budova → korunka menší, vedle ní
+      if (small) { x += S * 0.62; y -= S * 0.62; ctx.font = `${S * 0.55}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; }
+      ctx.fillStyle = shade(p.color, 0.55);
+      ctx.strokeStyle = '#ffd54a';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(x, y, S * (small ? 0.42 : 0.7), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#000';
+      ctx.fillText('👑', x, y + 1);
+      if (small) ctx.font = `${S * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    }
+
     // ikona „nesená“ kurzorem, přichycená k hexu pod myší: budova ve stavebním režimu, meč/loď při útoku
     const pl = G.players[G.pid];
     if (hv >= 0 && G.phase === 'play' && pl) {
@@ -558,8 +744,14 @@ export class Renderer {
       if (!p) continue;
       const fs = Math.max(S * 0.55, Math.min(S * 3.2, Math.sqrt(l.n) * S * 0.24));
       if (fs * this.cam.z < 8) continue;
-      this.text(ctx, p.name, l.x, l.y - fs * 0.35, fs, '#fff', 700);
-      this.text(ctx, fmt(p.tr ?? 0), l.x, l.y + fs * 0.62, fs * 0.72, '#fff', 500);
+      // štítek na hlavním městě by zakryl korunku → posunout pod ni
+      let ly = l.y;
+      if (p.cap >= 0 && G.owner[p.cap] === p.id) {
+        const [cx, cy] = this.center(p.cap);
+        if (Math.hypot(cx - l.x, cy - l.y) < fs * 1.2) { ly = cy + S * 0.8 + fs * 0.75; }
+      }
+      this.text(ctx, p.name, l.x, ly - fs * 0.35, fs, '#fff', 700);
+      this.text(ctx, fmt(p.tr ?? 0), l.x, ly + fs * 0.62, fs * 0.72, '#fff', 500);
     }
 
     if (this.alerts.length) this.drawAlerts(ctx, now);

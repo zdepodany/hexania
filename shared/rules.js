@@ -67,6 +67,14 @@ export const R = {
   BOAT_SPEED: 0.8, // hexů za tick
   MAX_BOATS: 3,
   TRUCE_S: 20, // příměří po zrušení aliance
+
+  // Hlavní město a zásobování
+  CAPITAL_LOSS_S: 60, // jak dlouho trvá postih po ztrátě hlavního města
+  CAPITAL_LOSS_PROD: 0.5, // násobitel produkce během postihu
+  CAPITAL_DEF_LOSS: 0.6, // jaká část bodů opevnění se při ztrátě hlavního města rozpadne
+  SIEGE_S: 10, // odpočet, než se obklíčená kapsa vzdá…
+  SIEGE_PER_HEX_S: 0.4, // …plus tolik za každý její hex
+  SIEGE_MAX_S: 45,
 };
 
 /** Pořadí dobývání hexů na frontě: nižší = dřív. Útok míří k cíli a upřednostňuje levný terén. */
@@ -84,11 +92,16 @@ export function buildCost(type, count) {
   return Math.round(b.baseCost * (1 + b.grow * count));
 }
 
-/** Cena (ve vojácích) za dobytí jednoho hexu. */
-export function hexCost(terrain, neutral, density = 0, defBonusValue = 0, fort = false) {
+/** Cena (ve vojácích) za dobytí jednoho hexu. Odříznutý hex (bez zásobování) nemá bonus opevnění. */
+export function hexCost(terrain, neutral, density = 0, defBonusValue = 0, fort = false, cut = false) {
   const tc = TERRAIN[terrain].cost;
   if (neutral) return tc * R.NEUTRAL_MULT;
-  return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT) * (1 + defBonusValue) * (fort ? R.FORT_MULT : 1);
+  return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT) * (1 + (cut ? 0 : defBonusValue)) * (fort ? R.FORT_MULT : 1);
+}
+
+/** Za kolik sekund se obklíčená kapsa o `size` hexech vzdá. */
+export function siegeTime(size) {
+  return Math.min(R.SIEGE_MAX_S, R.SIEGE_S + size * R.SIEGE_PER_HEX_S);
 }
 
 export function production(incomeSum, cities, ports = 0) {

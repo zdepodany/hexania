@@ -10,17 +10,19 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 
 ## Strategická hloubka
 
-### S1. Obklíčení a zásobování
+### S1. Obklíčení a zásobování ✅ hotovo
 - Území, které není spojené s hlavním městem (odříznutá kapsa), nepřispívá do produkce a nemá bonus opevnění.
 - Po odpočtu (pár sekund, kapsa bliká) se kapsa vzdá tomu, kdo ji obklíčil.
 - Odměňuje průlomy přes úzká místa a odříznutí části soupeře.
 - Technicky: BFS od hlavního města, přepočet max. 1× za sekundu nebo jen při změně vlastníka hraničního hexu.
 - Rizika: výkon na velké mapě, srozumitelnost pro nováčky (proto odpočet a vizuální varování).
+- Implementace: `Game.updateSupply` (BFS od hlavního města, nejvýš 1× za s a jen po změně vlastníků). Odříznuté hexy nevynášejí (ani města/přístavy v nich) a `hexCost` jim nepočítá opevnění. Kapsa s přístavem je zásobovaná po moři, pokud přístav má i hlavní území. Obklíčená = sousedí jen s nepřáteli (ne s neutrální zemí ani spojencem); pobřežní kapsu hráče s přístavem obklíčit nelze (aby fungovala vylodění). Vzdá se hráči s nejdelší společnou hranicí po `siegeTime` (10 s + 0,4 s/hex, max 45 s). Klient: šrafování odříznutých hexů, blikání a odpočet u obklíčených, varování v panelu hospodářství.
 
-### S2. Hlavní město
+### S2. Hlavní město ✅ hotovo
 - Spawn hex = hlavní město.
 - Při ztrátě dočasný postih (např. −50 % produkce) a rozpad opevnění.
 - Dává útokům jasný cíl, slouží jako zdroj zásobování pro S1, brání pomalému „drolení“ velké říše.
+- Implementace: korunka na mapě; po ztrátě 60 s produkce ×0,5, rozpad 60 % bodů opevnění a nové hlavní město na nejhlubším hexu největší souvislé části území (přednostně město). Boti o hlavních městech zatím nevědí.
 
 ### S3. Opevnění vázané na hranici
 - Dnes `defBonus` platí globálně na celé území.
@@ -38,9 +40,10 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 
 ## Přehlednost
 
-### P1. Síla na hranici
+### P1. Síla na hranici ✅ hotovo
 - Úseky hranice obarvené podle poměru sil se sousedem: červená = soused je silnější, zelená = já.
 - Velký přínos pro rozhodování, skoro žádné nové UI.
+- Implementace: poměr `můj_počet_vojáků × cena mého hexu` / `jeho_počet_vojáků × cena jeho hexu` (sdílené `hexCost`, takže zahrnuje terén, opevnění i pevnosti), 5 barevných pásem, vykresleno jako rozmazaná záře (malá offscreen vrstva, `ctx.filter` blur) oříznutá na mé území. Spojenci se nebarví. Přepínač klávesou B.
 
 ### P2. Verdikt v tooltipu nad nepřítelem
 - Nad existující odhad (`estimateConquest`) přidat lidskou větu, např. „S 50 % vojáků dobudeš ~40 hexů, pak útok vyčerpáš.“

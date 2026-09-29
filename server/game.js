@@ -1,6 +1,6 @@
 import {
   T, TERRAIN, BUILDINGS, BUILDING_BY_ID, R, PLAYER_COLORS, SPEEDS,
-  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError,
+  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError, siegeTime,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -40,6 +40,10 @@ export class Game {
     this.owner = new Int16Array(this.N).fill(-1);
     this.building = new Uint8Array(this.N);
     this.coastal = new Uint8Array(this.N);
+    this.cut = new Uint8Array(this.N); // 1 = hex odříznutý od hlavního města svého vlastníka
+    this.pockets = []; // odříznuté kapsy: { o, hexes, to, end } (to/end jen u obklíčených)
+    this.supplyDirty = true;
+    this.pocketsDirty = true; // poslat klientům nový seznam kapes
     this.landTotal = 0;
     for (let i = 0; i < this.N; i++) {
       if (this.terrain[i] === T.WATER) continue;
@@ -79,10 +83,11 @@ export class Game {
     const id = this.players.length;
     this.players.push({
       id, name, color, bot,
-      alive: true, spawn: -1,
+      alive: true, spawn: -1, capital: -1, capLostUntil: 0,
       troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
+      cutIncome: 0, cutCounts: { city: 0, port: 0 }, // příjem a budovy v odříznutých kapsách
       counts: { city: 0, fort: 0, port: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
       pendingAlly: [], nextThink: 0,
@@ -111,7 +116,173 @@ export class Game {
     }
     this.owner[i] = o;
     this.changes.push(i, o);
-    if (old >= 0 && this.phase === 'play' && this.players[old].land === 0) this.eliminate(old, o);
+    this.supplyDirty = true;
+    if (old < 0 || this.phase !== 'play') return;
+    const po = this.players[old];
+    if (po.land === 0) this.eliminate(old, o);
+    else if (po.capital === i) this.loseCapital(po, o);
+  }
+
+  // ---------------------------------------------------------------- hlavní město a zásobování
+
+  loseCapital(p, by) {
+    p.capLostUntil = this.time + R.CAPITAL_LOSS_S;
+    p.defPts *= 1 - R.CAPITAL_DEF_LOSS;
+    p.def = defBonus(p.defPts, p.land);
+    p.capital = this.pickCapital(p);
+    const byName = by >= 0 ? this.players[by].name : 'neznámý';
+    this.event(null, `👑 ${byName} dobyl hlavní město hráče ${p.name}!`, 'big');
+    this.event(p.id, `👑 Ztratil jsi hlavní město! Produkce je ${R.CAPITAL_LOSS_S} s poloviční a opevnění se rozpadlo. Nové hlavní město je uprostřed tvého největšího území.`, 'danger');
+  }
+
+  /** Nové hlavní město: hex nejdál od okraje v největší souvislé části území, přednostně město. */
+  pickCapital(p) {
+    const { N, owner, nb, building } = this;
+    const comp = new Int32Array(N).fill(-1);
+    const queue = new Int32Array(N);
+    let best = -1, bestSize = 0;
+    for (let s = 0; s < N; s++) {
+      if (owner[s] !== p.id || comp[s] >= 0) continue;
+      let qh = 0, qt = 0;
+      queue[qt++] = s; comp[s] = s;
+      while (qh < qt) {
+        const i = queue[qh++];
+        for (let d = 0; d < 6; d++) {
+          const n = nb[i * 6 + d];
+          if (n >= 0 && owner[n] === p.id && comp[n] < 0) { comp[n] = s; queue[qt++] = n; }
+        }
+      }
+      if (qt > bestSize) { bestSize = qt; best = s; }
+    }
+    if (best < 0) return -1;
+    // hloubka = BFS od okrajových hexů komponenty dovnitř
+    const depth = new Int32Array(N).fill(-1);
+    let qh = 0, qt = 0;
+    for (let i = 0; i < N; i++) {
+      if (comp[i] !== best) continue;
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n < 0 || owner[n] !== p.id) { depth[i] = 0; queue[qt++] = i; break; }
+      }
+    }
+    while (qh < qt) {
+      const i = queue[qh++];
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n >= 0 && comp[n] === best && depth[n] < 0) { depth[n] = depth[i] + 1; queue[qt++] = n; }
+      }
+    }
+    let cap = best, score = -1;
+    for (let i = 0; i < N; i++) {
+      if (comp[i] !== best) continue;
+      const sc = depth[i] + (building[i] === BUILDINGS.city.id ? 0.5 : 0);
+      if (sc > score) { score = sc; cap = i; }
+    }
+    return cap;
+  }
+
+  /**
+   * Přepočítá zásobování: BFS od hlavního města po vlastním území. Co nedosáhne, jsou odříznuté kapsy –
+   * nevynášejí a nemají bonus opevnění. Kapsa s přístavem je zásobovaná po moři, pokud přístav má i hlavní území.
+   * Kapsa, která sousedí jen s nepřáteli (ne s neutrální zemí ani spojencem), je obklíčená a po odpočtu se vzdá
+   * tomu, kdo s ní má nejdelší hranici. Pobřežní kapsu hráče s přístavem nelze obklíčit (vylodění).
+   */
+  updateSupply() {
+    this.supplyDirty = false;
+    const { N, owner, nb, terrain, building, players, cut } = this;
+    const seen = new Uint8Array(N);
+    const queue = new Int32Array(N);
+    const mainPort = new Uint8Array(players.length);
+    for (const p of players) {
+      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.port = 0;
+      const c = p.capital;
+      if (!p.alive || c < 0 || owner[c] !== p.id) continue;
+      let qh = 0, qt = 0;
+      queue[qt++] = c; seen[c] = 1;
+      while (qh < qt) {
+        const i = queue[qh++];
+        if (building[i] === BUILDINGS.port.id) mainPort[p.id] = 1;
+        for (let d = 0; d < 6; d++) {
+          const n = nb[i * 6 + d];
+          if (n >= 0 && !seen[n] && owner[n] === p.id) { seen[n] = 1; queue[qt++] = n; }
+        }
+      }
+    }
+
+    const prev = new Map(); // hex -> obklíčená kapsa z minula (kvůli zachování odpočtu)
+    for (const pk of this.pockets) if (pk.to >= 0) for (const i of pk.hexes) prev.set(i, pk);
+    cut.fill(0);
+    const pockets = [];
+    for (let s = 0; s < N; s++) {
+      const o = owner[s];
+      if (o < 0 || seen[s]) continue;
+      const p = players[o];
+      const hexes = [];
+      const contact = new Map();
+      let port = false, coast = false, open = false;
+      let qh = 0, qt = 0;
+      queue[qt++] = s; seen[s] = 1;
+      while (qh < qt) {
+        const i = queue[qh++];
+        hexes.push(i);
+        if (building[i] === BUILDINGS.port.id) port = true;
+        if (this.coastal[i]) coast = true;
+        for (let d = 0; d < 6; d++) {
+          const n = nb[i * 6 + d];
+          if (n < 0 || terrain[n] === T.WATER) continue;
+          const no = owner[n];
+          if (no === o) { if (!seen[n]) { seen[n] = 1; queue[qt++] = n; } continue; }
+          if (no < 0 || p.allies.has(no)) open = true;
+          else contact.set(no, (contact.get(no) || 0) + 1);
+        }
+      }
+      if (port && mainPort[o]) continue; // zásobování po moři
+      let to = -1, end = 0;
+      if (!open && contact.size && !(coast && p.counts.port > 0)) {
+        let most = 0;
+        for (const [q, k] of contact) if (k > most) { most = k; to = q; }
+        const inherit = hexes.map((i) => prev.get(i)).find((pk) => pk && pk.o === o && pk.to === to);
+        end = inherit ? inherit.end : this.time + siegeTime(hexes.length);
+        if (!inherit && hexes.length >= 3) { // drobné kapsy dobírá běžná fronta, nehlásíme je
+          const secs = Math.ceil(end - this.time);
+          this.event(o, `⛓️ ${hexes.length} tvých hexů obklíčil ${players[to].name}! Pokud je do ${secs} s nespojíš s hlavním městem, vzdají se.`, 'danger');
+          this.event(to, `⛓️ Obklíčil jsi ${hexes.length} hexů hráče ${p.name}. Vzdají se za ${secs} s.`, 'good');
+        }
+      }
+      for (const i of hexes) {
+        cut[i] = 1;
+        p.cutIncome += TERRAIN[terrain[i]].income;
+        if (building[i] === BUILDINGS.city.id) p.cutCounts.city++;
+        else if (building[i] === BUILDINGS.port.id) p.cutCounts.port++;
+      }
+      pockets.push({ o, hexes, to, end });
+    }
+    const key = (list) => list.map((pk) => `${pk.o}:${pk.to}:${pk.end}:${pk.hexes.join(',')}`).join('|');
+    if (key(pockets) !== key(this.pockets)) this.pocketsDirty = true;
+    this.pockets = pockets;
+  }
+
+  /** Obklíčené kapsy, kterým vypršel odpočet, se vzdají obkličovateli. */
+  resolveSieges() {
+    if (!this.pockets.some((pk) => pk.to >= 0 && pk.end <= this.time)) return;
+    if (this.supplyDirty) this.updateSupply(); // kapsu mezitím mohl někdo osvobodit
+    for (const pk of this.pockets) {
+      if (pk.to < 0 || pk.end > this.time) continue;
+      const p = this.players[pk.o], q = this.players[pk.to];
+      if (!p.alive || !q.alive || p.allies.has(q.id)) continue;
+      let n = 0;
+      for (const i of pk.hexes) {
+        if (!p.alive) break;
+        if (this.owner[i] !== p.id) continue;
+        p.troops = Math.max(0, p.troops - this.density(p) * R.DEF_LOSS); // posádka kapsy padne do zajetí
+        this.setOwner(i, q.id);
+        n++;
+      }
+      if (!n) continue;
+      this.event(p.id, `🏳️ Obklíčených ${n} hexů se vzdalo hráči ${q.name}.`, 'danger');
+      this.event(q.id, `🏳️ Obklíčených ${n} hexů hráče ${p.name} se ti vzdalo.`, 'good');
+    }
+    this.updateSupply();
   }
 
   eliminate(pid, by) {
@@ -137,7 +308,7 @@ export class Game {
     const o = this.owner[i];
     if (o < 0) return hexCost(this.terrain[i], true);
     const d = this.players[o];
-    return hexCost(this.terrain[i], false, this.density(d), d.def, this.isFort(i));
+    return hexCost(this.terrain[i], false, this.density(d), d.def, this.isFort(i), this.cut[i] === 1);
   }
 
   borders(a, t) {
@@ -165,6 +336,7 @@ export class Game {
   claimSpawn(p, idx) {
     if (p.spawn >= 0) for (let i = 0; i < this.N; i++) if (this.owner[i] === p.id) this.setOwner(i, -1);
     p.spawn = idx;
+    p.capital = idx;
     for (const i of hexesWithin(idx, R.SPAWN_RADIUS, this.nb)) {
       if (this.terrain[i] !== T.WATER && this.owner[i] === -1) this.setOwner(i, p.id);
     }
@@ -209,6 +381,8 @@ export class Game {
       if (this.spawnLeft <= 0) this.startPlay();
     } else {
       this.time += dt;
+      if (this.supplyDirty && this.tickCount % 4 === 0) this.updateSupply();
+      this.resolveSieges();
       this.economy(dt * this.speed);
       for (const at of [...this.attacks.values()]) if (!at.dead) this.processAttack(at);
       this.moveBoats();
@@ -221,7 +395,8 @@ export class Game {
   economy(dt) {
     for (const p of this.players) {
       if (!p.alive) continue;
-      const P = production(p.incomeSum, p.counts.city, p.counts.port);
+      const penalty = p.capLostUntil > this.time ? R.CAPITAL_LOSS_PROD : 1;
+      const P = penalty * production(p.incomeSum - p.cutIncome, p.counts.city - p.cutCounts.city, p.counts.port - p.cutCounts.port);
       p.prod = P;
       const s = p.split;
       const tot = s.army + s.eco + s.def || 1;
@@ -582,7 +757,8 @@ export class Game {
     const truce = {};
     for (const [q, until] of p.truce) if (until > this.time) truce[q] = Math.ceil(until - this.time);
     return {
-      id: p.id, alive: p.alive, sp: p.spawn,
+      id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital,
+      cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
       tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city)), g: Math.floor(p.gold),
       l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
       s: p.split, c: p.counts,
@@ -599,6 +775,8 @@ export class Game {
       spawnLeft: Math.max(0, Math.ceil(this.spawnLeft)),
       ch: withChanges ? this.changes : [],
       bch: withChanges ? this.bchanges : [],
+      // kapsy jen při změně (a vždy v init): [{ o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }]
+      pk: !withChanges || this.pocketsDirty ? this.pockets.map((pk) => ({ o: pk.o, h: pk.hexes, to: pk.to, end: pk.end })) : undefined,
       pl: this.players.map((p) => this.playerState(p)),
       at: [...this.attacks.values()].map((a) => ({ id: a.id, a: a.a, t: a.t, tr: Math.floor(a.troops), tg: a.target })),
       bo: this.boats.map((b) => {
@@ -610,6 +788,7 @@ export class Game {
 
   broadcast() {
     const msg = this.snapshot(true);
+    this.pocketsDirty = false;
     this.changes = [];
     this.bchanges = [];
     this.emit(null, msg);

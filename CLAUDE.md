@@ -31,7 +31,8 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 - Every tick `processAttack` recomputes the front: target-owned hexes adjacent to the attacker. It conquers `attackRate(front)` hexes, ordered by distance to the target hex plus a terrain-cost weight. Each hex costs `costOf(i)` troops.
 - An attack ends and returns its remaining troops when it runs out of troops or front.
 - If two players attack each other, the attacks cancel out at creation (`createAttack`).
-- `setOwner` is the only way to change ownership. It maintains `land`, `incomeSum` and building counts, and triggers elimination.
+- `setOwner` is the only way to change ownership. It maintains `land`, `incomeSum` and building counts, triggers elimination and capital loss (`loseCapital`), and marks supply dirty.
+- Supply: `updateSupply` (≤ 1×/s) BFSes from each player's capital; unreached own hexes form pockets (`this.pockets`, `this.cut`). Cut hexes give no income and no def bonus (`hexCost(..., cut)`); encircled pockets surrender after `siegeTime` in `resolveSieges`. Pockets go to clients as `pk` only when they change.
 - Boats: `launchBoat` runs a BFS over water from the player's ports. On landing, the boat captures the landing hex and becomes a normal attack.
 
 **Rooms and networking (`server/index.js`).**

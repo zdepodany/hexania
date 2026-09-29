@@ -31,7 +31,8 @@ const profile = {
 // ------------------------------------------------------------------ stav hry na klientu
 
 const G = {
-  w: 0, h: 0, terrain: null, nb: null, owner: null, building: null, coastal: null, landTotal: 0,
+  w: 0, h: 0, terrain: null, nb: null, owner: null, building: null, coastal: null, cut: null, landTotal: 0,
+  pockets: [], // odříznuté kapsy ze serveru: { o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }
   players: [], pid: -1, attacks: [], boats: [], phase: '', paused: false, canPause: false, time: 0, spawnLeft: 0, settings: {},
   buildingList: [], hover: -1, hoverAttack: -1, mode: 'attack', pct: 0.4, selected: -1, result: null,
   split: { army: 70, eco: 20, def: 10 },
@@ -253,6 +254,8 @@ function onInit(m) {
   G.nb = buildNeighbors(m.w, m.h);
   G.owner = Int16Array.from(m.owner);
   G.building = Uint8Array.from(m.building);
+  G.cut = new Uint8Array(m.w * m.h);
+  G.pockets = [];
   G.coastal = new Uint8Array(m.w * m.h);
   for (let i = 0; i < G.coastal.length; i++) {
     if (G.terrain[i] === T.WATER) continue;
@@ -265,7 +268,7 @@ function onInit(m) {
   G.pid = m.you;
   G.settings = m.settings;
   G.canPause = m.canPause;
-  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0 }, al: [], rq: [], tc: {}, sp: -1 }));
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0 }, al: [], rq: [], tc: {}, sp: -1, cap: -1, cl: 0 }));
   G.result = m.result;
   G.selected = -1;
   G.phase = '';
@@ -306,6 +309,12 @@ function applyTick(m, initial) {
     for (let k = 0; k < m.bch.length; k += 2) G.building[m.bch[k]] = m.bch[k + 1];
     rebuildBuildingList();
   }
+  if (m.pk) {
+    G.pockets = m.pk;
+    G.cut.fill(0);
+    for (const pk of m.pk) for (const i of pk.h) G.cut[i] = 1;
+    renderer.pocketsDirty = true;
+  }
   const prevReqs = new Set(me()?.rq || []);
   for (const p of m.pl) Object.assign(G.players[p.id], p);
   if (!initial && me()?.alive) {
@@ -314,6 +323,7 @@ function applyTick(m, initial) {
   for (const id of G.laterReqs) if (!me()?.rq.includes(id)) G.laterReqs.delete(id);
   G.attacks = m.at;
   G.boats = m.bo;
+  renderer.frontDirty = true; // vojáci i opevnění se mění každý tick → přebarvit hranici
   renderer.updateBoats(m.bo);
   // lodě mířící na mé území hlásíme už během plavby, v místě přistání
   if (watch) {
@@ -423,6 +433,21 @@ function updateHud() {
       $('.split[data-key=def] [data-sub]').textContent = p.d >= R.DEF_MAX_BONUS * 100 - 0.5
         ? `opevnění je na maximu (+${p.d} %)` : `opevnění +${p.d} % (max ${R.DEF_MAX_BONUS * 100} %)`;
       $('#warn-full').classList.toggle('hidden', !r.full);
+      const wc = $('#warn-capital');
+      wc.classList.toggle('hidden', !p.cl);
+      if (p.cl) wc.textContent = `👑 Ztratil jsi hlavní město – produkce je ještě ${p.cl} s poloviční.`;
+      let cutN = 0, siege = null;
+      for (const pk of G.pockets) {
+        if (pk.o !== G.pid) continue;
+        cutN += pk.h.length;
+        if (pk.to >= 0 && (!siege || pk.end < siege.end)) siege = pk;
+      }
+      const wcut = $('#warn-cut');
+      wcut.classList.toggle('hidden', !cutN);
+      if (cutN) {
+        wcut.textContent = `⛓️ ${cutN} hexů je odříznutých od hlavního města – nevynášejí a nemají opevnění.`
+          + (siege ? ` Obklíčenou kapsu (${siege.h.length} hexů) převezme ${G.players[siege.to].name} za ${Math.max(0, Math.ceil(siege.end - G.time))} s!` : '');
+      }
 
       for (const type of Object.keys(BUILDINGS)) {
         const cost = buildCost(type, p.c[type]);
@@ -675,6 +700,13 @@ function tooltipHtml(i) {
   } else if (fort) {
     h += '<div class="tt-row">Chráněno pevností 🏰</div>';
   }
+  if (q && q.cap === i) h += '<div class="tt-row">👑 <b>Hlavní město</b> – jeho ztráta na 60 s sníží produkci na polovinu</div>';
+  const cut = G.cut[i] === 1;
+  if (cut) {
+    const pk = G.pockets.find((x) => x.h.includes(i));
+    h += '<div class="tt-row warnc">⛓️ Odříznuto od hlavního města – nevynáší, bez opevnění</div>';
+    if (pk && pk.to >= 0) h += `<div class="tt-row warnc">Obklíčeno hráčem ${esc(G.players[pk.to].name)} – vzdá se za ${Math.max(0, Math.ceil(pk.end - G.time))} s</div>`;
+  }
 
   if (G.phase === 'spawn') {
     return h + (p ? `<div class="tt-action ${G.spawnOk(i) ? 'ok">Klik = začít tady' : 'bad">Tady začít nejde – příliš blízko jiného hráče'}</div>` : '');
@@ -684,7 +716,7 @@ function tooltipHtml(i) {
   if (hat) return h + `<div class="tt-action warnc">Klik na zaměřovač = zrušit útok (vrátí se ${fmt(hat.tr)} vojáků)</div>`;
 
   if (o === G.pid) {
-    const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort);
+    const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort, cut);
     h += `<div class="tt-cost">Nepřítele stojí dobytí <b>~${fmt(cost)}</b> vojáků</div>`;
     if (G.mode !== 'attack') {
       const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode]);
@@ -701,9 +733,10 @@ function tooltipHtml(i) {
     mods.push(`neutrální území ×${R.NEUTRAL_MULT}`);
   } else {
     const dens = q.tr / Math.max(1, q.l);
-    cost = hexCost(t, false, dens, q.d / 100, fort);
+    cost = hexCost(t, false, dens, q.d / 100, fort, cut);
     mods.push(`${num1(dens)} vojáka/hex`);
-    if (q.d) mods.push(`opevnění +${q.d} %`);
+    if (q.d && !cut) mods.push(`opevnění +${q.d} %`);
+    if (cut) mods.push('odříznuto – bez opevnění');
     if (fort) mods.push('pevnost ×2');
   }
   if (tr.cost !== 1) mods.unshift(`terén ×${num1(tr.cost)}`);
@@ -772,7 +805,7 @@ function estimateConquest(o, tg, troops) {
   while (heap.length) {
     const i = pop()[1];
     const cost = q
-      ? hexCost(terrain[i], false, defTr / Math.max(1, defLand), q.d / 100, fortCovered(i, owner, G.building, nb))
+      ? hexCost(terrain[i], false, defTr / Math.max(1, defLand), q.d / 100, fortCovered(i, owner, G.building, nb), G.cut[i] === 1)
       : hexCost(terrain[i], true);
     if (troops < cost) break;
     troops -= cost;
@@ -932,6 +965,13 @@ function toggleMinimap() {
 $('#mm-toggle').onclick = toggleMinimap;
 if (store.get('hx_minimap', 'on') === 'off') toggleMinimap();
 
+function toggleFront() {
+  renderer.frontOn = !renderer.frontOn;
+  store.set('hx_front', renderer.frontOn ? 'on' : 'off');
+  toast(renderer.frontOn ? 'Síla na hranici: zapnuto' : 'Síla na hranici: vypnuto');
+}
+renderer.frontOn = store.get('hx_front', 'on') !== 'off';
+
 // Rozdělení příjmu: posun jednoho posuvníku poměrně upraví ostatní, součet je vždy 100 %
 let splitTimer = null;
 function syncSplitUI() {
@@ -1005,6 +1045,7 @@ addEventListener('keydown', (e) => {
   if (k === 'f') return setMode('fort');
   if (k === 'p') return setMode('port');
   if (k === 'm') return toggleMinimap();
+  if (k === 'b') return toggleFront();
   if (k === ' ') { e.preventDefault(); focusMe(); }
 });
 
