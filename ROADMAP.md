@@ -1,0 +1,66 @@
+# Roadmapa
+
+Všechno níže jsou zatím **návrhy** k diskusi, nic z toho není schválené ani rozpracované.
+Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
+
+## Doporučené pořadí
+
+1. Obklíčení a zásobování + hlavní město (S1, S2) – největší posun ke strategii: mění, *kam* útočit, ne jen *kolik*.
+2. Obarvení hranic podle síly (P1) – aby byly nové situace čitelné.
+
+## Strategická hloubka
+
+### S1. Obklíčení a zásobování
+- Území, které není spojené s hlavním městem (odříznutá kapsa), nepřispívá do produkce a nemá bonus opevnění.
+- Po odpočtu (pár sekund, kapsa bliká) se kapsa vzdá tomu, kdo ji obklíčil.
+- Odměňuje průlomy přes úzká místa a odříznutí části soupeře.
+- Technicky: BFS od hlavního města, přepočet max. 1× za sekundu nebo jen při změně vlastníka hraničního hexu.
+- Rizika: výkon na velké mapě, srozumitelnost pro nováčky (proto odpočet a vizuální varování).
+
+### S2. Hlavní město
+- Spawn hex = hlavní město.
+- Při ztrátě dočasný postih (např. −50 % produkce) a rozpad opevnění.
+- Dává útokům jasný cíl, slouží jako zdroj zásobování pro S1, brání pomalému „drolení“ velké říše.
+
+### S3. Opevnění vázané na hranici
+- Dnes `defBonus` platí globálně na celé území.
+- Návrh: body opevnění se rozpočítávají jen mezi hexy na hranici s hráči (ne s neutrální zemí).
+- Kratší fronta = silnější obrana; vyplatí se kompaktní tvar a hranice za horami. Bez mikromanagementu.
+
+### S4. Zajímavá místa na mapě
+- Speciální hexy generované s mapou: zlatý důl (+zlato), svatyně (+% k maximu vojáků), průsmyk apod.
+- Vytvoří jasné sporné body a přirozené cíle expanze.
+
+### S5. Víc možností, za co utratit zlato
+- Zlato má dnes jen jedno využití (budovy), pozdě ve hře nejspíš přebývá.
+- Nápady na jednorázové akce: mobilizace (zlato → vojáci za nevýhodný kurz), průzkum (odhalí vojáky soupeře), vylepšení budov.
+- Pozor na přibývání tlačítek v UI.
+
+## Přehlednost
+
+### P1. Síla na hranici
+- Úseky hranice obarvené podle poměru sil se sousedem: červená = soused je silnější, zelená = já.
+- Velký přínos pro rozhodování, skoro žádné nové UI.
+
+### P2. Verdikt v tooltipu nad nepřítelem
+- Nad existující odhad (`estimateConquest`) přidat lidskou větu, např. „S 50 % vojáků dobudeš ~40 hexů, pak útok vyčerpáš.“
+
+### P3. Přepínatelné vrstvy mapy
+- Klávesou přepínat: mapa příjmů, dosah pevností, cena terénu.
+- Zapadá do existujících offscreen vrstev v `render.js`.
+
+### P4. Graf na konci hry
+- Vývoj území a produkce všech hráčů v čase.
+- Levné a hráči uvidí, kde prohráli.
+
+## Drobná vylepšení
+
+### D1. Klávesové zkratky
+- 1–9 pro procento útoku, Q/W/E pro budovy.
+
+### D2. Pakt o neútočení
+- Lehčí stupeň diplomacie než aliance.
+- Viditelná „pověst“: postih nebo označení za zrušení aliance a okamžitý útok.
+
+### D3. Povahy botů
+- Agresor, budovatel, diplomat – aby se hry proti botům víc lišily.
