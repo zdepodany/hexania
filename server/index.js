@@ -39,7 +39,7 @@ const clampInt = (v, lo, hi, def) => {
 function sanitizeSettings(input, prev) {
   const s = { ...prev };
   for (const [k, list] of Object.entries(CHOICES)) if (list.includes(input[k])) s[k] = input[k];
-  if ('bots' in input) s.bots = clampInt(input.bots, 0, 12, prev.bots);
+  if ('bots' in input) s.bots = clampInt(input.bots, 0, 16, prev.bots);
   if ('winPct' in input) s.winPct = clampInt(input.winPct, 30, 90, prev.winPct);
   if ('timeLimit' in input) s.timeLimit = clampInt(input.timeLimit, 0, 90, prev.timeLimit);
   if ('spawnTime' in input) s.spawnTime = clampInt(input.spawnTime, 10, 60, prev.spawnTime);
@@ -123,12 +123,19 @@ class Room {
   }
 
   onLeave(member) {
+    // Hráč hrající sám proti botům po odpojení nepřijde o hru
+    if (this.game && member.pid >= 0) this.game.setPaused(true);
     if (this.hostId === member.pubId) {
       const next = this.members.find((m) => m.connected);
       if (next) this.hostId = next.pubId;
     }
     // V lobby odpojené hráče rovnou odebereme, ve hře zůstávají (mohou se vrátit)
     if (!this.game) this.members = this.members.filter((m) => m.connected);
+    if (!this.members.length) {
+      clearInterval(this.timer);
+      rooms.delete(this.code);
+      return;
+    }
     if (!this.members.some((m) => m.connected)) {
       this.cleanup = setTimeout(() => {
         clearInterval(this.timer);
@@ -199,6 +206,20 @@ wss.on('connection', (ws) => {
       case 'lobby':
         if (!isHost || !room.game) return;
         return room.backToLobby();
+      case 'pause':
+        if (room.game && member.pid >= 0) room.game.setPaused(m.on);
+        return;
+      case 'leave': {
+        // Odchod natrvalo: člen z místnosti zmizí, jeho země ve hře zůstane bez vládce
+        const left = member;
+        room.members = room.members.filter((x) => x !== left);
+        left.connected = false;
+        left.ws = null;
+        member = null;
+        room.onLeave(left);
+        room = null;
+        return;
+      }
       case 'chat': {
         const text = String(m.text || '').replace(/[<>]/g, '').trim().slice(0, 200);
         if (text) room.broadcast({ t: 'chat', name: member.name, color: member.color, text });

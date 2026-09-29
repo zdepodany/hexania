@@ -64,6 +64,7 @@
                 <option value="small">Malá (~1 000 hexů)</option>
                 <option value="medium">Střední (~1 900 hexů)</option>
                 <option value="large">Velká (~3 300 hexů)</option>
+                <option value="huge">Obrovská (~5 600 hexů)</option>
               </select>
             </label>
             <label>Typ mapy
@@ -76,7 +77,7 @@
             <label>Počet botů
               <select name="bots">
                 <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
-                <option>5</option><option>6</option><option>8</option><option>10</option><option>12</option>
+                <option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option>
               </select>
             </label>
             <label>Obtížnost botů
@@ -239,10 +240,29 @@
     <div class="corner-btns">
       <button class="icon-btn" id="btn-center" title="Zaměřit na mé území (Mezerník)">🎯</button>
       <button class="icon-btn" data-help title="Nápověda (H)">?</button>
+      <button class="icon-btn" id="btn-menu" title="Menu (Esc)">☰</button>
     </div>
 
     <div id="tooltip" class="tooltip hidden"></div>
   </section>
+
+  <!-- ============================================================ MENU VE HŘE -->
+  <div id="game-menu" class="modal hidden">
+    <div class="card modal-card game-menu">
+      <h2 id="gm-title">Menu</h2>
+      <p id="gm-note" class="muted small"></p>
+      <button class="btn primary big" data-close>▶ Pokračovat</button>
+      <button class="btn" data-help>❓ Nápověda</button>
+      <button class="btn danger" id="gm-leave">🚪 Opustit hru</button>
+      <div id="gm-confirm" class="gm-confirm hidden">
+        <p class="small" id="gm-confirm-text"></p>
+        <div class="row">
+          <button class="btn sm" id="gm-confirm-no">Zůstat</button>
+          <button class="btn sm primary" id="gm-confirm-yes">Opustit</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- ============================================================ NÁPOVĚDA -->
   <div id="help" class="modal hidden">
@@ -285,6 +305,7 @@
             <li><kbd>1</kbd>–<kbd>0</kbd> síla útoku, <kbd>Mezerník</kbd> zaměřit na sebe</li>
             <li><kbd>M</kbd> minimapa – klik nebo tažení v ní posune pohled</li>
             <li><kbd>Esc</kbd> / pravé tlačítko = zpět na útok, <kbd>Enter</kbd> chat</li>
+            <li><kbd>Esc</kbd> v režimu útoku nebo ☰ = menu (při hře jen s boty se hra pozastaví)</li>
           </ul>
         </section>
       </div>

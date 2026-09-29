@@ -32,7 +32,7 @@ const profile = {
 
 const G = {
   w: 0, h: 0, terrain: null, nb: null, owner: null, building: null, coastal: null, landTotal: 0,
-  players: [], pid: -1, attacks: [], boats: [], phase: '', time: 0, spawnLeft: 0, settings: {},
+  players: [], pid: -1, attacks: [], boats: [], phase: '', paused: false, canPause: false, time: 0, spawnLeft: 0, settings: {},
   buildingList: [], hover: -1, mode: 'attack', pct: 0.4, selected: -1, result: null,
   split: { army: 70, eco: 20, def: 10 },
   laterReqs: new Set(), // nabídky aliance odložené tlačítkem „Později“
@@ -175,12 +175,15 @@ $('#settings').addEventListener('change', (e) => {
   net.send({ t: 'settings', settings: { [el.name]: numeric ? Number(el.value) : el.value } });
 });
 $('#start').onclick = () => net.send({ t: 'start' });
-$('#leave').onclick = () => {
+function leaveRoom() {
+  net.send({ t: 'leave' });
   net.disconnect();
   room = null;
   history.replaceState(null, '', '/');
+  for (const id of ['#game-menu', '#over', '#help']) $(id).classList.add('hidden');
   showScreen('menu');
-};
+}
+$('#leave').onclick = leaveRoom;
 $('#copy-link').onclick = async () => {
   const link = `${location.origin}/?r=${room.code}`;
   try {
@@ -259,6 +262,7 @@ function onInit(m) {
   G.landTotal = m.landTotal;
   G.pid = m.you;
   G.settings = m.settings;
+  G.canPause = m.canPause;
   G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0 }, al: [], rq: [], tc: {}, sp: -1 }));
   G.result = m.result;
   G.selected = -1;
@@ -271,8 +275,11 @@ function onInit(m) {
   G.laterReqs.clear();
   $('#log').innerHTML = '';
   $('#over').classList.add('hidden');
+  $('#game-menu').classList.add('hidden');
   showScreen('game');
   applyTick(m.state, true);
+  // Pozastavenou hru (např. po odpojení) nabídneme rovnou k pokračování
+  if (G.paused && me()) openMenu();
   if (me()) { G.split = { ...me().s }; syncSplitUI(); }
   if (G.phase === 'play' && me()?.alive) focusMe();
   if (m.result) showOver();
@@ -301,6 +308,7 @@ function applyTick(m, initial) {
   renderer.updateBoats(m.bo);
   const prevPhase = G.phase;
   G.phase = m.phase;
+  G.paused = !!m.paused;
   G.time = m.time;
   G.spawnLeft = m.spawnLeft;
   if (ch.length || initial) computeBorder();
@@ -361,7 +369,8 @@ function banner(text, dark = false) {
 function updateHud() {
   const p = me();
   const alive = p && p.alive;
-  if (G.phase === 'spawn') banner(p ? `🚩 Klikni na mapu a vyber si start · zbývá ${G.spawnLeft} s` : `Hráči vybírají start · ${G.spawnLeft} s`);
+  if (G.paused) banner('⏸️ Hra je pozastavena', true);
+  else if (G.phase === 'spawn') banner(p ? `🚩 Klikni na mapu a vyber si start · zbývá ${G.spawnLeft} s` : `Hráči vybírají start · ${G.spawnLeft} s`);
   else if (G.phase === 'over') banner('Hra skončila', true);
   else if (!p) banner('👁️ Sleduješ hru jako divák', true);
   else if (!alive) banner('☠️ Byl jsi vyřazen – sleduješ zbytek hry', true);
@@ -409,6 +418,7 @@ function updateHud() {
   renderHint();
   renderSide();
   renderAllyPopup();
+  if (menuOpen()) renderMenu();
 }
 
 function renderHint() {
@@ -834,9 +844,16 @@ addEventListener('keydown', (e) => {
   if (k === 'h' || k === '?') return toggleHelp();
   if (k === 'escape' && !$('#help').classList.contains('hidden')) return toggleHelp(false);
   if (screen !== 'game') return;
+  if (k === 'escape') {
+    if (menuOpen()) return closeMenu();
+    if (!$('#over').classList.contains('hidden')) return $('#over').classList.add('hidden');
+    if (G.mode !== 'attack') return setMode('attack');
+    return openMenu();
+  }
+  if (menuOpen()) return;
   if (k === 'enter') { e.preventDefault(); chat.focus(); return; }
   if (/^[0-9]$/.test(k)) return setPct(k === '0' ? 1 : Number(k) / 10);
-  if (k === 'a' || k === 'escape') return setMode('attack');
+  if (k === 'a') return setMode('attack');
   if (k === 'c') return setMode('city');
   if (k === 'f') return setMode('fort');
   if (k === 'p') return setMode('port');
@@ -853,9 +870,50 @@ function toggleHelp(force) {
 for (const b of $$('[data-help]')) b.onclick = () => toggleHelp(true);
 for (const modal of $$('.modal')) {
   modal.addEventListener('click', (e) => {
-    if (e.target === modal || e.target.closest('[data-close]')) modal.classList.add('hidden');
+    if (e.target !== modal && !e.target.closest('[data-close]')) return;
+    if (modal.id === 'game-menu') closeMenu();
+    else modal.classList.add('hidden');
   });
 }
+
+// ------------------------------------------------------------------ menu ve hře (Esc)
+
+function menuOpen() { return !$('#game-menu').classList.contains('hidden'); }
+
+function renderMenu() {
+  const pausable = G.canPause && me() && G.phase !== 'over';
+  $('#gm-title').textContent = G.paused ? '⏸️ Pauza' : 'Menu';
+  $('#gm-note').textContent = G.phase === 'over' ? 'Hra skončila.'
+    : !me() ? 'Sleduješ hru jako divák.'
+    : pausable ? 'Hra je pozastavena, dokud nebudeš pokračovat.'
+    : 'Hra běží dál – hraješ s dalšími lidmi.';
+}
+
+function openMenu() {
+  $('#tooltip').classList.add('hidden');
+  $('#gm-confirm').classList.add('hidden');
+  if (G.canPause && me() && G.phase !== 'over') net.send({ t: 'pause', on: true });
+  $('#game-menu').classList.remove('hidden');
+  renderMenu();
+}
+
+function closeMenu() {
+  $('#game-menu').classList.add('hidden');
+  // Posíláme i bez potvrzené pauzy – menu mohlo zavřít dřív, než přišla odpověď
+  if (G.canPause && me()) net.send({ t: 'pause', on: false });
+}
+
+$('#btn-menu').onclick = openMenu;
+$('#gm-leave').onclick = () => {
+  // Divák ani hráč po konci hry nic neztrácí, ostatní se musí potvrdit
+  if (!me()?.alive || G.phase === 'over') return leaveRoom();
+  $('#gm-confirm-text').textContent = G.canPause
+    ? 'Rozehraná hra skončí a nepůjde se k ní vrátit.'
+    : 'Tvoje říše zůstane bez vládce. Do hry se už vrátíš jen jako divák.';
+  $('#gm-confirm').classList.remove('hidden');
+};
+$('#gm-confirm-no').onclick = () => $('#gm-confirm').classList.add('hidden');
+$('#gm-confirm-yes').onclick = leaveRoom;
 $('#terrain-table').innerHTML = TERRAIN.map((t) => `<tr><td><span class="sw" style="background:${t.color}"></span></td>
   <td><b>${t.name}</b></td><td>${t.cost ? `×${num1(t.cost)}` : '–'}</td><td class="muted">${t.cost ? `příjem ${num1(t.income)}` : 'jen lodí'}</td></tr>`).join('')
   + '<tr><td></td><td colspan="3" class="muted small">×N = kolikrát dražší je dobytí, příjem = kolik hex vydělává</td></tr>';

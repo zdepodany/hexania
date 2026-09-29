@@ -6,7 +6,7 @@ import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
 import { botThink, botOnAllyRequest } from './bot.js';
 
-export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66] };
+export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86] };
 
 const BOT_NAMES = [
   'Bohemie', 'Morava', 'Slezsko', 'Vikingové', 'Kartágo', 'Byzanc', 'Mongolové', 'Sparta',
@@ -61,6 +61,7 @@ export class Game {
     }
 
     this.phase = 'spawn';
+    this.paused = false;
     this.time = 0;
     this.spawnLeft = settings.spawnTime;
     this.tickCount = 0;
@@ -200,7 +201,7 @@ export class Game {
   // ---------------------------------------------------------------- hlavní smyčka
 
   tick() {
-    if (this.phase === 'over') return;
+    if (this.phase === 'over' || this.paused) return;
     this.tickCount++;
     const dt = R.TICK_MS / 1000;
     if (this.phase === 'spawn') {
@@ -541,11 +542,22 @@ export class Game {
     this.broadcast();
   }
 
+  /** Pauza je povolená jen ve hře jediného člověka proti botům. */
+  get canPause() {
+    return this.phase !== 'over' && this.players.filter((p) => !p.bot).length === 1;
+  }
+
+  setPaused(on) {
+    if (!this.canPause || this.paused === !!on) return;
+    this.paused = !!on;
+    this.broadcast();
+  }
+
   // ---------------------------------------------------------------- komunikace
 
   command(pid, m) {
     const p = this.players[pid];
-    if (!p || this.phase === 'over') return;
+    if (!p || this.phase === 'over' || this.paused) return;
     switch (m.t) {
       case 'spawn': return this.chooseSpawn(pid, m.i | 0);
       case 'attack': return this.launchAttack(pid, m.i | 0, m.pct);
@@ -583,6 +595,7 @@ export class Game {
       t: 'tick',
       time: Math.floor(this.time),
       phase: this.phase,
+      paused: this.paused,
       spawnLeft: Math.max(0, Math.ceil(this.spawnLeft)),
       ch: withChanges ? this.changes : [],
       bch: withChanges ? this.bchanges : [],
@@ -613,6 +626,7 @@ export class Game {
       building: Array.from(this.building),
       players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })),
       settings: this.settings,
+      canPause: this.canPause,
       landTotal: this.landTotal,
       state: this.snapshot(false),
       result: this.result,

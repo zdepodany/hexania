@@ -321,6 +321,14 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 .terrain-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); }
 .terrain-table .sw { width: 16px; height: 16px; border-radius: 4px; display: inline-block; vertical-align: -3px; }
 
+.game-menu { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.game-menu h2 { margin: 0; }
+.game-menu p { margin: 0 0 6px; }
+.gm-confirm { border-top: 1px solid var(--border); padding-top: 10px; }
+.gm-confirm p { margin: 0 0 10px; }
+.gm-confirm .row { display: flex; gap: 8px; }
+.gm-confirm .btn { flex: 1; }
+
 .over { max-width: 560px; width: 100%; text-align: center; }
 .over-title { font-size: 30px; font-weight: 800; }
 .over-table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 14px; }

@@ -13,7 +13,7 @@ npm install
 npm start                                 # server + static client on http://localhost:3000 (PORT env overrides)
 npm run dev                               # same with node --watch auto-restart
 npm test                                  # headless bot-only match: prints land share per minute, game length, max tick time
-node scripts/simulate.js 8 large hard     # args: [bots] [small|medium|large] [easy|normal|hard]
+node scripts/simulate.js 8 large hard     # args: [bots] [small|medium|large|huge] [easy|normal|hard]
 ```
 
 There is no build step, bundler, linter or unit-test framework. Use `node --check <file>` to syntax-check both server and client modules. Balance changes should be validated by running `scripts/simulate.js` several times, because the length of a match varies a lot between runs.
