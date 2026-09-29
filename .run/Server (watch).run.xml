@@ -1,0 +1,8 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Server (watch)" type="NodeJSConfigurationType" node-parameters="--watch" path-to-js-file="server/index.js" working-dir="$PROJECT_DIR$">
+    <envs>
+      <env name="PORT" value="3000" />
+    </envs>
+    <method v="2" />
+  </configuration>
+</component>
