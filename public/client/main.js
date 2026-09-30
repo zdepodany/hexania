@@ -1025,8 +1025,21 @@ chat.addEventListener('keydown', (e) => {
 });
 
 // Klávesnice
+// Posun mapy WASD / šipkami – podle fyzické klávesy (e.code), aby fungoval i na QWERTZ.
+const PAN_KEYS = {
+  KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
+  KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
+};
+const panHeld = new Set();
+addEventListener('keyup', (e) => panHeld.delete(e.code));
+addEventListener('blur', () => panHeld.clear());
 addEventListener('keydown', (e) => {
   if (e.target.matches('input, select, textarea')) return;
+  if (PAN_KEYS[e.code] && screen === 'game' && !menuOpen() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    panHeld.add(e.code);
+    return;
+  }
   const k = e.key.toLowerCase();
   if (k === 'h' || k === '?') return toggleHelp();
   if (k === 'escape' && !$('#help').classList.contains('hidden')) return toggleHelp(false);
@@ -1040,7 +1053,7 @@ addEventListener('keydown', (e) => {
   if (menuOpen()) return;
   if (k === 'enter') { e.preventDefault(); chat.focus(); return; }
   if (/^[0-9]$/.test(k)) return setPct(k === '0' ? 1 : Number(k) / 10);
-  if (k === 'a') return setMode('attack');
+  if (k === 'q') return setMode('attack');
   if (k === 'c') return setMode('city');
   if (k === 'f') return setMode('fort');
   if (k === 'p') return setMode('port');
@@ -1175,12 +1188,32 @@ function renderAlertArrows() {
   for (const [id, el] of alertEls) if (!seen.has(id)) { el.remove(); alertEls.delete(id); }
 }
 
-function frame() {
+const PAN_SPEED = 900; // px obrazovky za sekundu, Shift = dvojnásobek
+let lastFrame = performance.now();
+function keyPan(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (!panHeld.size) return;
+  if (menuOpen() || document.activeElement?.matches('input, select, textarea')) return panHeld.clear();
+  let dx = 0, dy = 0;
+  for (const c of panHeld) { dx += PAN_KEYS[c][0]; dy += PAN_KEYS[c][1]; }
+  const len = Math.hypot(dx, dy);
+  if (!len) return;
+  const v = PAN_SPEED * (keyShift ? 2 : 1) * dt / len;
+  renderer.pan(-dx * v, -dy * v);
+}
+let keyShift = false;
+addEventListener('keydown', (e) => { keyShift = e.shiftKey; });
+addEventListener('keyup', (e) => { keyShift = e.shiftKey; });
+
+function frame(now) {
   if (screen === 'game') {
+    keyPan(now);
     renderer.draw();
     renderAlertArrows();
     if (!$('#game').classList.contains('mm-off')) minimap.draw();
   }
+  else lastFrame = now;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
