@@ -1,5 +1,5 @@
 import {
-  T, TERRAIN, BUILDINGS, BUILDING_BY_ID, R, PLAYER_COLORS, SPEEDS,
+  T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS,
   attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError, siegeTime,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
@@ -36,6 +36,9 @@ export class Game {
     const map = generateMap({ w, h, type: settings.mapType, seed: this.seed });
     this.terrain = map.terrain;
     this.rivers = map.rivers;
+    this.site = map.site; // zajímavá místa (SITES.*.id, 0 = nic)
+    this.siteHexes = [];
+    for (let i = 0; i < this.N; i++) if (this.site[i]) this.siteHexes.push(i);
     this.nb = buildNeighbors(w, h);
     this.owner = new Int16Array(this.N).fill(-1);
     this.building = new Uint8Array(this.N);
@@ -87,8 +90,9 @@ export class Game {
       troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
-      cutIncome: 0, cutCounts: { city: 0, port: 0 }, // příjem a budovy v odříznutých kapsách
+      cutIncome: 0, cutCounts: { city: 0, port: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
       counts: { city: 0, fort: 0, port: 0 },
+      sites: { mine: 0, shrine: 0, pass: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
       pendingAlly: [], nextThink: 0,
       peakLand: 0, kills: 0, eliminatedAt: null,
@@ -113,6 +117,17 @@ export class Game {
       if (old >= 0) this.players[old].counts[type]--;
       if (o >= 0) this.players[o].counts[type]++;
       else { this.building[i] = 0; this.bchanges.push(i, 0); }
+    }
+    const st = this.site[i];
+    if (st) {
+      const type = SITE_BY_ID[st];
+      if (old >= 0) this.players[old].sites[type]--;
+      if (o >= 0) this.players[o].sites[type]++;
+      if (this.phase === 'play') {
+        const { icon, name } = SITES[type];
+        if (o >= 0) this.event(o, `${icon} Ovládl jsi: ${name}.`, 'good');
+        if (old >= 0) this.event(old, `${icon} Přišel jsi o: ${name}.`, 'danger');
+      }
     }
     this.owner[i] = o;
     this.changes.push(i, o);
@@ -194,7 +209,7 @@ export class Game {
     const queue = new Int32Array(N);
     const mainPort = new Uint8Array(players.length);
     for (const p of players) {
-      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.port = 0;
+      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.port = 0; p.cutCounts.mine = 0;
       const c = p.capital;
       if (!p.alive || c < 0 || owner[c] !== p.id) continue;
       let qh = 0, qt = 0;
@@ -254,6 +269,7 @@ export class Game {
         p.cutIncome += TERRAIN[terrain[i]].income;
         if (building[i] === BUILDINGS.city.id) p.cutCounts.city++;
         else if (building[i] === BUILDINGS.port.id) p.cutCounts.port++;
+        if (this.site[i] === SITES.mine.id) p.cutCounts.mine++;
       }
       pockets.push({ o, hexes, to, end });
     }
@@ -300,7 +316,10 @@ export class Game {
     this.event(null, `☠️ ${p.name} byl vyřazen${byText}.`, 'big');
   }
 
-  isFort(i) { return fortCovered(i, this.owner, this.building, this.nb); }
+  isFort(i) { return fortCovered(i, this.owner, this.building, this.nb, this.site); }
+
+  /** Doly spojené s hlavním městem (odříznuté kapsy se přepočítávají se zpožděním, proto max). */
+  activeMines(p) { return Math.max(0, p.sites.mine - p.cutCounts.mine); }
 
   density(p) { return p.troops / Math.max(1, p.land); }
 
@@ -400,13 +419,13 @@ export class Game {
       p.prod = P;
       const s = p.split;
       const tot = s.army + s.eco + s.def || 1;
-      p.max = maxTroops(p.land, p.counts.city);
+      p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
       if (p.troops < p.max) {
         p.troops = Math.min(p.max, p.troops + (P * s.army / tot + p.troops * R.INTEREST) * dt);
       } else {
         p.troops -= (p.troops - p.max) * 0.03 * dt;
       }
-      p.gold += (P * s.eco / tot) * R.GOLD_RATE * dt;
+      p.gold += ((P * s.eco / tot) * R.GOLD_RATE + this.activeMines(p) * R.MINE_GOLD) * dt;
       p.defPts += (P * s.def / tot) * R.DEF_RATE * dt;
       p.defPts -= p.defPts * R.DEF_DECAY * dt;
       p.defPts = Math.min(p.defPts, defCap(p.land));
@@ -607,7 +626,7 @@ export class Game {
   buildError(pid, type, i) {
     const p = this.players[pid];
     if (!BUILDINGS[type]) return 'Neznámá budova.';
-    return buildError(type, i, pid, this.owner, this.building, this.terrain, this.nb, p.gold, p.counts[type]);
+    return buildError(type, i, pid, this.owner, this.building, this.terrain, this.nb, p.gold, p.counts[type], this.site);
   }
 
   build(pid, type, i) {
@@ -759,9 +778,9 @@ export class Game {
     return {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital,
       cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
-      tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city)), g: Math.floor(p.gold),
+      tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
-      s: p.split, c: p.counts,
+      s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p),
       al: [...p.allies], rq: [...p.reqs], tc: truce,
     };
   }
@@ -794,6 +813,13 @@ export class Game {
     this.emit(null, msg);
   }
 
+  /** Zajímavá místa jako plochý seznam [hex, typ, …]. */
+  siteList() {
+    const out = [];
+    for (const i of this.siteHexes) out.push(i, this.site[i]);
+    return out;
+  }
+
   initState(pid) {
     return {
       t: 'init',
@@ -801,6 +827,7 @@ export class Game {
       w: this.w, h: this.h,
       terrain: Array.from(this.terrain),
       rivers: this.rivers,
+      sites: this.siteList(),
       owner: Array.from(this.owner),
       building: Array.from(this.building),
       players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })),

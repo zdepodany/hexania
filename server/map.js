@@ -1,5 +1,5 @@
-import { T } from '../shared/rules.js';
-import { buildNeighbors } from '../shared/hex.js';
+import { T, SITES } from '../shared/rules.js';
+import { buildNeighbors, hexDist } from '../shared/hex.js';
 
 export function mulberry32(seed) {
   let a = seed | 0;
@@ -49,7 +49,85 @@ const TYPES = {
   islands: { land: 0.4, cellDiv: 7, fall: 0.5 },
 };
 
-/** Vygeneruje terén (Uint8Array hodnot T.*) a toky řek (pole indexů od pramene k ústí). */
+const SITE_MIN_DIST = 6;
+
+/**
+ * Rozmístí zajímavá místa (Uint8Array hodnot SITES.*.id). Průsmyky prorazí horský hřbet:
+ * hřeben o tloušťce 1–3 hexy se změní v pláně, které z obou stran sousedí s nížinou.
+ */
+function placeSites(rng, terrain, nb, w, landCount) {
+  const N = terrain.length;
+  const site = new Uint8Array(N);
+  const placed = [];
+  const free = (i) => placed.every((j) => hexDist(i, j, w) >= SITE_MIN_DIST);
+  const low = (i) => i >= 0 && terrain[i] !== T.WATER && terrain[i] !== T.MOUNTAIN;
+  const mountain = (i) => i >= 0 && terrain[i] === T.MOUNTAIN;
+  // hex hřbetu: aspoň 2 ze 4 bočních sousedů (mimo osu průchodu d) jsou hory
+  const flanked = (i, d) => {
+    let k = 0;
+    for (const s of [1, 2, 4, 5]) if (mountain(nb[i * 6 + (d + s) % 6])) k++;
+    return k >= 2;
+  };
+
+  const passes = [];
+  for (let i = 0; i < N; i++) {
+    if (!mountain(i)) continue;
+    for (let d = 0; d < 3; d++) {
+      if (!low(nb[i * 6 + (d + 3)])) continue;
+      const path = [i];
+      let cur = i;
+      while (path.length <= 3) {
+        cur = nb[cur * 6 + d];
+        if (!mountain(cur)) break;
+        path.push(cur);
+      }
+      if (path.length > 3 || !low(cur) || !path.every((j) => flanked(j, d))) continue;
+      passes.push(path);
+    }
+  }
+  const pick = (list, count, place) => {
+    for (let k = list.length - 1; k > 0; k--) {
+      const j = Math.floor(rng() * (k + 1));
+      [list[k], list[j]] = [list[j], list[k]];
+    }
+    let n = 0;
+    for (const x of list) {
+      if (n >= count) break;
+      if (place(x)) n++;
+    }
+  };
+  pick(passes, Math.round(landCount / 650), (path) => {
+    const mid = path[(path.length - 1) >> 1];
+    if (!free(mid)) return false;
+    for (const j of path) terrain[j] = T.PLAINS;
+    site[mid] = SITES.pass.id;
+    placed.push(mid);
+    return true;
+  });
+
+  const land = [], hills = [];
+  for (let i = 0; i < N; i++) {
+    const t = terrain[i];
+    if (!low(i) || t === T.RIVER || site[i]) continue;
+    land.push(i);
+    if (t === T.HILLS) hills.push(i);
+  }
+  const put = (id) => (i) => {
+    if (site[i] || !free(i)) return false;
+    site[i] = id;
+    placed.push(i);
+    return true;
+  };
+  // doly přednostně v kopcích, zbytek kdekoli na nížině
+  const mines = Math.round(landCount / 320);
+  pick(hills, Math.ceil(mines * 0.6), put(SITES.mine.id));
+  const minesLeft = mines - placed.filter((i) => site[i] === SITES.mine.id).length;
+  pick(land.slice(), minesLeft, put(SITES.mine.id));
+  pick(land.slice(), Math.round(landCount / 480), put(SITES.shrine.id));
+  return site;
+}
+
+/** Vygeneruje terén (Uint8Array hodnot T.*), toky řek (pole indexů od pramene k ústí) a zajímavá místa. */
 export function generateMap({ w, h, type = 'continents', seed = 1 }) {
   const cfg = TYPES[type] || TYPES.continents;
   const rng = mulberry32(seed);
@@ -138,5 +216,9 @@ export function generateMap({ w, h, type = 'continents', seed = 1 }) {
     rivers.push(path);
   }
 
-  return { terrain, rivers };
+  let landCount = 0;
+  for (let i = 0; i < N; i++) if (terrain[i] !== T.WATER) landCount++;
+  const site = placeSites(rng, terrain, nb, w, landCount);
+
+  return { terrain, rivers, site };
 }

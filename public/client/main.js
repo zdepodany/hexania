@@ -2,7 +2,7 @@ import { Net } from './net.js';
 import { Renderer, fmt } from './render.js';
 import { Minimap } from './minimap.js';
 import {
-  T, TERRAIN, BUILDINGS, R, PLAYER_COLORS, SPEEDS, buildCost, hexCost, buildError, fortCovered, frontPriority,
+  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, buildCost, hexCost, buildError, fortCovered, frontPriority,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -31,7 +31,7 @@ const profile = {
 // ------------------------------------------------------------------ stav hry na klientu
 
 const G = {
-  w: 0, h: 0, terrain: null, nb: null, owner: null, building: null, coastal: null, cut: null, landTotal: 0,
+  w: 0, h: 0, terrain: null, nb: null, owner: null, building: null, site: null, siteList: [], coastal: null, cut: null, landTotal: 0,
   pockets: [], // odříznuté kapsy ze serveru: { o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }
   players: [], pid: -1, attacks: [], boats: [], phase: '', paused: false, canPause: false, time: 0, spawnLeft: 0, settings: {},
   buildingList: [], hover: -1, hoverAttack: -1, mode: 'attack', pct: 0.4, selected: -1, result: null,
@@ -163,17 +163,76 @@ function renderLobby() {
   });
   const form = $('#settings');
   for (const el of form.elements) {
-    el.value = String(room.settings[el.name]);
+    if (el.name) el.value = String(room.settings[el.name]);
     el.disabled = !isHost();
   }
+  for (const name of Object.keys(SLIDERS)) setSlider(name, room.settings[name]);
   $('#host-note').textContent = isHost() ? '' : '(nastavuje hostitel)';
   const start = $('#start');
   start.disabled = !isHost();
   start.textContent = isHost() ? 'Spustit hru' : 'Čeká se na hostitele…';
 }
 
+// Nastavení s pevnými stupni jako posuvníky s ikonou u každého stupně
+const SLIDERS = {
+  mapSize: [
+    { v: 'small', icon: '⬢', size: 0.6, name: 'Malá', hint: '~1 000 hexů' },
+    { v: 'medium', icon: '⬢', size: 0.8, name: 'Střední', hint: '~1 900 hexů' },
+    { v: 'large', icon: '⬢', size: 1, name: 'Velká', hint: '~3 300 hexů' },
+    { v: 'huge', icon: '⬢', size: 1.2, name: 'Obrovská', hint: '~5 600 hexů' },
+  ],
+  botLevel: [
+    { v: 'easy', icon: '🌱', name: 'Lehká', color: 'var(--good)' },
+    { v: 'normal', icon: '⚔️', name: 'Normální', color: 'var(--accent)' },
+    { v: 'hard', icon: '💀', name: 'Těžká', color: 'var(--danger)' },
+  ],
+  speed: [
+    { v: 'slow', icon: '🐢', name: 'Pomalé' },
+    { v: 'normal', icon: '🚶', name: 'Normální' },
+    { v: 'fast', icon: '🐇', name: 'Rychlejší' },
+  ],
+};
+
+for (const [name, steps] of Object.entries(SLIDERS)) {
+  const box = $(`[data-slider=${name}]`);
+  box.insertAdjacentHTML('beforeend', `<b class="ss-value"></b>
+    <input type="range" min="0" max="${steps.length - 1}" step="1" aria-label="${box.textContent.trim()}">
+    <div class="ss-steps">${steps.map((s, k) => `<button type="button" data-k="${k}" title="${s.hint ? `${s.name} (${s.hint})` : s.name}"
+      style="${s.size ? `font-size:${s.size}em` : ''}">${s.icon}</button>`).join('')}</div>`);
+  const range = box.querySelector('input');
+  const send = (k) => {
+    setSlider(name, steps[k].v);
+    if (room?.settings[name] !== steps[k].v) net.send({ t: 'settings', settings: { [name]: steps[k].v } });
+  };
+  range.addEventListener('input', () => setSlider(name, steps[range.value].v));
+  range.addEventListener('change', (e) => { e.stopPropagation(); send(Number(range.value)); });
+  box.querySelector('.ss-steps').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b && isHost()) send(Number(b.dataset.k));
+  });
+}
+
+/** Nastaví posuvník na hodnotu `v`: pozici, popisek, zvýrazněnou ikonu a barvu stupně. */
+function setSlider(name, v) {
+  const steps = SLIDERS[name];
+  const k = Math.max(0, steps.findIndex((s) => s.v === v));
+  const s = steps[k];
+  const box = $(`[data-slider=${name}]`);
+  box.querySelector('input').value = k;
+  const val = box.querySelector('.ss-value');
+  val.textContent = s.name;
+  val.title = s.hint || '';
+  box.style.setProperty('--c', s.color || 'var(--accent-2)');
+  box.style.setProperty('--fill', `${(k / (steps.length - 1)) * 100}%`);
+  box.querySelectorAll('.ss-steps button').forEach((b, j) => {
+    b.classList.toggle('on', j === k);
+    b.disabled = !isHost();
+  });
+}
+
 $('#settings').addEventListener('change', (e) => {
   const el = e.target;
+  if (!el.name) return;
   const numeric = ['bots', 'winPct', 'timeLimit', 'spawnTime'].includes(el.name);
   net.send({ t: 'settings', settings: { [el.name]: numeric ? Number(el.value) : el.value } });
 });
@@ -254,6 +313,10 @@ function onInit(m) {
   G.nb = buildNeighbors(m.w, m.h);
   G.owner = Int16Array.from(m.owner);
   G.building = Uint8Array.from(m.building);
+  G.site = new Uint8Array(m.w * m.h);
+  G.siteList = [];
+  const sl = m.sites || [];
+  for (let k = 0; k < sl.length; k += 2) { G.site[sl[k]] = sl[k + 1]; G.siteList.push({ i: sl[k], s: sl[k + 1] }); }
   G.cut = new Uint8Array(m.w * m.h);
   G.pockets = [];
   G.coastal = new Uint8Array(m.w * m.h);
@@ -268,7 +331,7 @@ function onInit(m) {
   G.pid = m.you;
   G.settings = m.settings;
   G.canPause = m.canPause;
-  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0 }, al: [], rq: [], tc: {}, sp: -1, cap: -1, cl: 0 }));
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, al: [], rq: [], tc: {}, sp: -1, cap: -1, cl: 0 }));
   G.result = m.result;
   G.selected = -1;
   G.phase = '';
@@ -381,7 +444,7 @@ function rates(p) {
   const full = G.phase === 'play' && p.tr >= p.mx;
   return {
     army: full ? 0 : (p.pr * s.army / tot + p.tr * R.INTEREST) * spd,
-    gold: (p.pr * s.eco / tot) * R.GOLD_RATE * spd,
+    gold: ((p.pr * s.eco / tot) * R.GOLD_RATE + p.mn * R.MINE_GOLD) * spd,
     def: (p.pr * s.def / tot) * R.DEF_RATE * spd,
     full,
   };
@@ -577,6 +640,7 @@ function renderSide() {
         <span>Území <b>${num1(pctOf(q.l, G.landTotal))} %</b></span><span>Vojáci <b>${fmt(q.tr)}</b></span>
         <span>Na hex <b>${num1(dens)}</b></span><span>Opevnění <b>+${q.d} %</b></span>
         <span>Města <b>${q.c.city}</b></span><span>Pevnosti <b>${q.c.fort}</b> · Přístavy <b>${q.c.port}</b></span>
+        ${q.st.mine + q.st.shrine + q.st.pass ? `<span>${Object.entries(SITES).filter(([k]) => q.st[k]).map(([k, x]) => `${x.icon} <b>${q.st[k]}</b>`).join(' · ')}</span>` : ''}
       </div>
       <div class="diplo-btns">${btns}</div>`);
   }
@@ -693,11 +757,14 @@ function tooltipHtml(i) {
   const q = o >= 0 ? G.players[o] : null;
   h += `<div class="tt-row">Vlastník: ${q ? `<b style="color:${q.color}">${esc(q.name)}</b>${o === G.pid ? ' (ty)' : relation(q).ally ? ' · spojenec' : ''}` : '<b>neobsazeno</b>'}</div>`;
   const bid = G.building[i];
-  const fort = fortCovered(i, G.owner, G.building, G.nb);
+  const site = G.site[i] ? SITES[SITE_BY_ID[G.site[i]]] : null;
+  const fort = fortCovered(i, G.owner, G.building, G.nb, G.site);
+  const pass = fort && G.site[i] === SITES.pass.id && !bid; // brání se jako pevnost díky průsmyku, ne budově
+  if (site) h += `<div class="tt-row">${site.icon} <b>${site.name}</b> – ${site.desc}</div>`;
   if (bid) {
     const b = Object.values(BUILDINGS).find((x) => x.id === bid);
     h += `<div class="tt-row">Budova: <b>${b.icon} ${b.name}</b></div>`;
-  } else if (fort) {
+  } else if (fort && !pass) {
     h += '<div class="tt-row">Chráněno pevností 🏰</div>';
   }
   if (q && q.cap === i) h += '<div class="tt-row">👑 <b>Hlavní město</b> – jeho ztráta na 60 s sníží produkci na polovinu</div>';
@@ -719,7 +786,7 @@ function tooltipHtml(i) {
     const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort, cut);
     h += `<div class="tt-cost">Nepřítele stojí dobytí <b>~${fmt(cost)}</b> vojáků</div>`;
     if (G.mode !== 'attack') {
-      const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode]);
+      const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode], G.site);
       const b = BUILDINGS[G.mode];
       h += err ? `<div class="tt-action bad">${err}</div>`
         : `<div class="tt-action ok">Klik = postavit ${b.name.toLowerCase()} za ${buildCost(G.mode, p.c[G.mode])} zlata</div>`;
@@ -737,7 +804,7 @@ function tooltipHtml(i) {
     mods.push(`${num1(dens)} vojáka/hex`);
     if (q.d && !cut) mods.push(`opevnění +${q.d} %`);
     if (cut) mods.push('odříznuto – bez opevnění');
-    if (fort) mods.push('pevnost ×2');
+    if (fort) mods.push(pass ? `průsmyk ×${R.FORT_MULT}` : `pevnost ×${R.FORT_MULT}`);
   }
   if (tr.cost !== 1) mods.unshift(`terén ×${num1(tr.cost)}`);
   h += `<div class="tt-cost">Cena dobytí: <b>~${fmt(cost)}</b> vojáků/hex${mods.length ? `<div class="tt-row small">${mods.join(' · ')}</div>` : ''}</div>`;
@@ -805,7 +872,7 @@ function estimateConquest(o, tg, troops) {
   while (heap.length) {
     const i = pop()[1];
     const cost = q
-      ? hexCost(terrain[i], false, defTr / Math.max(1, defLand), q.d / 100, fortCovered(i, owner, G.building, nb), G.cut[i] === 1)
+      ? hexCost(terrain[i], false, defTr / Math.max(1, defLand), q.d / 100, fortCovered(i, owner, G.building, nb, G.site), G.cut[i] === 1)
       : hexCost(terrain[i], true);
     if (troops < cost) break;
     troops -= cost;
@@ -1121,6 +1188,7 @@ $('#terrain-table').innerHTML = TERRAIN.map((t) => `<tr><td><span class="sw" sty
 $('#building-list').innerHTML = Object.values(BUILDINGS)
   .map((b) => `<li><b>${b.icon} ${b.name}</b> (od ${b.baseCost} zlata) – ${b.desc}</li>`).join('')
   + '<li class="muted">Každá další budova stejného typu je dražší.</li>';
+$('#site-list').innerHTML = Object.values(SITES).map((x) => `<li><b>${x.icon} ${x.name}</b> – ${x.desc}</li>`).join('');
 
 function showOver() {
   const r = G.result;

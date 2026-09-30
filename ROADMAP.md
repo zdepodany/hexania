@@ -29,9 +29,10 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 - Návrh: body opevnění se rozpočítávají jen mezi hexy na hranici s hráči (ne s neutrální zemí).
 - Kratší fronta = silnější obrana; vyplatí se kompaktní tvar a hranice za horami. Bez mikromanagementu.
 
-### S4. Zajímavá místa na mapě
+### S4. Zajímavá místa na mapě ✅ hotovo
 - Speciální hexy generované s mapou: zlatý důl (+zlato), svatyně (+% k maximu vojáků), průsmyk apod.
 - Vytvoří jasné sporné body a přirozené cíle expanze.
+- Implementace: `placeSites` v `server/map.js` (rozestup min. 6 hexů). Zlatý důl (~1 na 320 hexů pevniny, přednostně v kopcích) dává +1,2 zlata/s mimo rozdělení produkce, v odříznuté kapse nevynáší. Svatyně (~1 na 480 hexů) +15 % k maximu vojáků. Průsmyk (~1 na 650 hexů) prorazí horský hřbet tloušťky 1–3 hexy na pláně; obsazený se brání jako pevnost (×2, přes `fortCovered`). Na místech se nedá stavět. Klient: zlaté kosočtverce s ikonou (okraj v barvě vlastníka), popis v tooltipu, počty v panelu diplomacie, hlášky o zisku/ztrátě. Boti míří útoky na místa do 6 hexů (neutrální) / 4 hexů (nepřítel) od své hranice.
 
 ### S5. Víc možností, za co utratit zlato
 - Zlato má dnes jen jedno využití (budovy), pozdě ve hře nejspíš přebývá.

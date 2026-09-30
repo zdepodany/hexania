@@ -23,7 +23,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 const DEFAULT_SETTINGS = {
   mapSize: 'medium', mapType: 'continents', bots: 5, botLevel: 'normal',
-  speed: 'normal', winPct: 60, timeLimit: 25, spawnTime: 20,
+  speed: 'normal', winPct: 60, timeLimit: 30, spawnTime: 20,
 };
 const CHOICES = {
   mapSize: Object.keys(MAP_SIZES),

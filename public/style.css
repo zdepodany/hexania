@@ -100,6 +100,34 @@ select:disabled { opacity: 0.7; }
 .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
 .settings label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
 .settings select { color: var(--text); }
+.step-slider {
+  --c: var(--accent-2); --fill: 50%;
+  display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; font-size: 13px; color: var(--muted);
+}
+.step-slider .ss-label { white-space: nowrap; }
+.step-slider .ss-value { color: var(--c); font-weight: 600; font-size: 12px; text-align: right; transition: color 0.2s; }
+.step-slider input[type='range'] {
+  grid-column: 1 / -1; width: 100%; margin: 6px 0 0; padding: 0; height: 6px; border-radius: 3px;
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  background: linear-gradient(to right, var(--c) var(--fill), rgba(255, 255, 255, 0.12) var(--fill));
+}
+.step-slider input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--c); border: 2px solid #0f1722; box-shadow: 0 0 0 2px var(--c);
+}
+.step-slider input[type='range']::-moz-range-thumb {
+  width: 12px; height: 12px; border-radius: 50%; background: var(--c); border: 2px solid #0f1722; box-shadow: 0 0 0 2px var(--c);
+}
+.step-slider input[type='range']:disabled { cursor: default; opacity: 0.7; }
+.step-slider .ss-steps { grid-column: 1 / -1; display: flex; justify-content: space-between; margin: 0 -4px; }
+.step-slider .ss-steps button {
+  width: 28px; height: 26px; padding: 0; background: none; border: none; border-radius: 6px; cursor: pointer; font-size: 16px;
+  color: var(--muted); opacity: 0.55; filter: grayscale(0.6); transition: opacity 0.15s, filter 0.15s, transform 0.15s;
+  display: flex; align-items: center; justify-content: center; line-height: 1;
+}
+.step-slider .ss-steps button:hover:not(:disabled) { opacity: 0.8; }
+.step-slider .ss-steps button.on { opacity: 1; filter: none; color: var(--c); transform: scale(1.15); }
+.step-slider .ss-steps button:disabled { cursor: default; }
 .lobby-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 24px; flex-wrap: wrap; }
 .lobby-actions .btn.primary { min-width: 180px; }
 #leave { margin-right: auto; }

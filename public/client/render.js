@@ -1,5 +1,5 @@
 import { SQRT3, EDGE_CORNERS, pixelToHex } from '/shared/hex.js';
-import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, buildError, hexCost, fortCovered } from '/shared/rules.js';
+import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, buildError, hexCost, fortCovered } from '/shared/rules.js';
 
 export const S = 14; // poloměr hexu ve světových jednotkách
 const CORNERS = Array.from({ length: 6 }, (_, k) => {
@@ -370,7 +370,7 @@ export class Renderer {
     if (!me?.alive || G.phase !== 'play') return;
     if (!this.frontEdges) this.collectFrontEdges();
     const { owner, terrain, building, nb } = G;
-    const costOn = (i, q) => hexCost(terrain[i], false, q.tr / Math.max(1, q.l), q.d / 100, fortCovered(i, owner, building, nb), G.cut[i] === 1);
+    const costOn = (i, q) => hexCost(terrain[i], false, q.tr / Math.max(1, q.l), q.d / 100, fortCovered(i, owner, building, nb, G.site), G.cut[i] === 1);
     const paths = FRONT_COLORS.map(() => new Path2D());
     for (const { i, n, d } of this.frontEdges) {
       const q = G.players[owner[n]];
@@ -666,9 +666,28 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // budovy
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+
+    // zajímavá místa: zlatý kosočtverec, u obsazených s okrajem v barvě vlastníka
+    ctx.font = `${S * 0.8}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    for (const { i, s } of G.siteList) {
+      const [x, y] = this.center(i);
+      const o = G.owner[i];
+      const r = S * 0.82;
+      ctx.fillStyle = 'rgba(255,244,210,0.94)';
+      ctx.strokeStyle = o >= 0 ? G.players[o].color : '#d4a72c';
+      ctx.lineWidth = o >= 0 ? 2.6 : 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#000';
+      ctx.fillText(SITES[SITE_BY_ID[s]].icon, x, y + 1);
+    }
+
+    // budovy
     ctx.font = `${S * 0.95}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
     for (const { i, b } of G.buildingList) {
       const [x, y] = this.center(i);
@@ -689,7 +708,7 @@ export class Renderer {
     for (const p of G.players) {
       if (!p.alive || p.cap == null || p.cap < 0 || G.owner[p.cap] !== p.id) continue;
       let [x, y] = this.center(p.cap);
-      const small = G.building[p.cap] > 0; // na hexu stojí budova → korunka menší, vedle ní
+      const small = G.building[p.cap] > 0 || G.site[p.cap] > 0; // na hexu stojí budova / místo → korunka menší, vedle ní
       if (small) { x += S * 0.62; y -= S * 0.62; ctx.font = `${S * 0.55}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; }
       ctx.fillStyle = shade(p.color, 0.55);
       ctx.strokeStyle = '#ffd54a';
@@ -707,7 +726,7 @@ export class Renderer {
     const pl = G.players[G.pid];
     if (hv >= 0 && G.phase === 'play' && pl) {
       if (BUILDINGS[G.mode]) {
-        const ok = !buildError(G.mode, hv, G.pid, G.owner, G.building, G.terrain, G.nb, pl.g, pl.c[G.mode]);
+        const ok = !buildError(G.mode, hv, G.pid, G.owner, G.building, G.terrain, G.nb, pl.g, pl.c[G.mode], G.site);
         this.cursorIcon(ctx, hv, BUILDINGS[G.mode].icon, ok, pl.color, now);
       } else if (G.hoverAct) {
         this.cursorIcon(ctx, hv, G.hoverAct === 'boat' ? '⛵' : '⚔️', G.hoverAct !== 'bad', pl.color, now);

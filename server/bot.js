@@ -1,4 +1,5 @@
 import { T, R, buildCost } from '../shared/rules.js';
+import { hexDist } from '../shared/hex.js';
 
 // interval = po kolika ticích bot přemýšlí; attackAt = od jaké zaplněnosti armády útočí;
 // send = jakou část vojáků posílá; boldness = ochota útočit na silnější soupeře
@@ -21,6 +22,20 @@ function tryBuild(g, p, type, list) {
     if (!g.buildError(p.id, type, i)) { g.build(p.id, type, i); return true; }
   }
   return false;
+}
+
+/** Zajímavé místo vlastníka `o` do vzdálenosti `maxD` od mé hranice – přirozený cíl útoku. */
+function siteTarget(g, border, o, maxD) {
+  let best = -1, bestD = maxD + 1;
+  for (let k = 0; k < g.siteHexes.length; k++) {
+    const i = g.siteHexes[k];
+    if (g.owner[i] !== o) continue;
+    for (const b of border) {
+      const d = hexDist(i, b, g.w);
+      if (d < bestD) { bestD = d; best = i; if (d <= 1) return best; }
+    }
+  }
+  return best;
 }
 
 export function botThink(g, p) {
@@ -67,7 +82,8 @@ export function botThink(g, p) {
   if (active < 2 && fill > cfg.attackAt) {
     const neutral = info.get(-1);
     if (neutral) {
-      g.launchAttack(p.id, neutral.sample, cfg.send);
+      const st = siteTarget(g, border, -1, 6);
+      g.launchAttack(p.id, st >= 0 ? st : neutral.sample, cfg.send);
     } else {
       let best = null, bestScore = 0;
       for (const [o, e] of info) {
@@ -80,7 +96,8 @@ export function botThink(g, p) {
         if (canTake > 5 && score > bestScore) { best = e; bestScore = score; }
       }
       if (best && bestScore > 2) {
-        g.launchAttack(p.id, best.sample, cfg.send);
+        const st = siteTarget(g, border, g.owner[best.sample], 4);
+        g.launchAttack(p.id, st >= 0 ? st : best.sample, cfg.send);
       } else if (p.counts.port > 0 && active === 0 && Math.random() < 0.2) {
         for (let k = 0; k < 60; k++) {
           const i = Math.floor(Math.random() * N);

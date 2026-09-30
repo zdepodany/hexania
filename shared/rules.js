@@ -21,6 +21,14 @@ export const BUILDINGS = {
 };
 export const BUILDING_BY_ID = [null, 'city', 'fort', 'port'];
 
+// Zajímavá místa: generují se s mapou, nedají se postavit ani zbořit a patří tomu, kdo drží jejich hex.
+export const SITES = {
+  mine: { id: 1, name: 'Zlatý důl', icon: '⛏️', desc: '+1,2 zlata/s navíc, nezávisle na rozdělení produkce.' },
+  shrine: { id: 2, name: 'Svatyně', icon: '⛩️', desc: '+15 % k maximu vojáků.' },
+  pass: { id: 3, name: 'Průsmyk', icon: '⛰️', desc: 'Jediná levná cesta přes hory. Kdo ho drží, brání ho jako pevností (×2).' },
+};
+export const SITE_BY_ID = [null, 'mine', 'shrine', 'pass'];
+
 export const PLAYER_COLORS = [
   '#e53935', '#1e63d6', '#fdd835', '#8e24aa', '#fb8c00', '#00bcd4',
   '#ec407a', '#2e7d32', '#6d4c41', '#eceff1', '#37474f', '#00897b',
@@ -75,6 +83,10 @@ export const R = {
   SIEGE_S: 10, // odpočet, než se obklíčená kapsa vzdá…
   SIEGE_PER_HEX_S: 0.4, // …plus tolik za každý její hex
   SIEGE_MAX_S: 45,
+
+  // Zajímavá místa
+  MINE_GOLD: 1.2, // zlata za sekundu z každého zásobovaného dolu
+  SHRINE_MAX: 0.15, // +15 % k maximu vojáků za každou svatyni
 };
 
 /** Pořadí dobývání hexů na frontě: nižší = dřív. Útok míří k cíli a upřednostňuje levný terén. */
@@ -108,8 +120,8 @@ export function production(incomeSum, cities, ports = 0) {
   return R.BASE_PROD + Math.pow(Math.max(0, incomeSum), R.PROD_EXP) * R.PROD_PER_INCOME + cities * R.CITY_PROD + ports * R.PORT_PROD;
 }
 
-export function maxTroops(land, cities) {
-  return R.BASE_MAX + land * R.MAX_PER_HEX + cities * R.CITY_MAX;
+export function maxTroops(land, cities, shrines = 0) {
+  return (R.BASE_MAX + land * R.MAX_PER_HEX + cities * R.CITY_MAX) * (1 + shrines * R.SHRINE_MAX);
 }
 
 export function defCap(land) {
@@ -120,11 +132,11 @@ export function defBonus(defPts, land) {
   return R.DEF_MAX_BONUS * Math.min(1, defPts / defCap(land));
 }
 
-/** Je hex i chráněný pevností svého vlastníka (do vzdálenosti 2)? */
-export function fortCovered(i, owner, building, nb) {
+/** Je hex i chráněný pevností svého vlastníka (do vzdálenosti 2) nebo je to obsazený průsmyk? */
+export function fortCovered(i, owner, building, nb, site) {
   const o = owner[i];
   if (o < 0) return false;
-  if (building[i] === 2) return true;
+  if (building[i] === 2 || (site && site[i] === SITES.pass.id)) return true;
   for (let d = 0; d < 6; d++) {
     const n = nb[i * 6 + d];
     if (n < 0) continue;
@@ -138,10 +150,11 @@ export function fortCovered(i, owner, building, nb) {
 }
 
 /** Vrátí text chyby, nebo null, pokud se dá stavět. */
-export function buildError(type, i, pid, owner, building, terrain, nb, gold, count) {
+export function buildError(type, i, pid, owner, building, terrain, nb, gold, count, site) {
   if (!BUILDINGS[type]) return 'Neznámá budova.';
   if (i < 0 || owner[i] !== pid) return 'Stavět můžeš jen na svém území.';
   if (building[i]) return 'Tady už budova stojí.';
+  if (site && site[i]) return `Tady je ${SITES[SITE_BY_ID[site[i]]].name.toLowerCase()}, stavět se tu nedá.`;
   let coast = false;
   for (let d = 0; d < 6; d++) {
     const n = nb[i * 6 + d];

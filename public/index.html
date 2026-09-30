@@ -59,14 +59,7 @@
         <div>
           <h3>Nastavení <span id="host-note" class="muted small"></span></h3>
           <form id="settings" class="settings">
-            <label>Velikost mapy
-              <select name="mapSize">
-                <option value="small">Malá (~1 000 hexů)</option>
-                <option value="medium">Střední (~1 900 hexů)</option>
-                <option value="large">Velká (~3 300 hexů)</option>
-                <option value="huge">Obrovská (~5 600 hexů)</option>
-              </select>
-            </label>
+            <div class="step-slider" data-slider="mapSize"><span class="ss-label">Velikost mapy</span></div>
             <label>Typ mapy
               <select name="mapType">
                 <option value="continents">Kontinenty</option>
@@ -80,20 +73,8 @@
                 <option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option>
               </select>
             </label>
-            <label>Obtížnost botů
-              <select name="botLevel">
-                <option value="easy">Lehká</option>
-                <option value="normal">Normální</option>
-                <option value="hard">Těžká</option>
-              </select>
-            </label>
-            <label>Tempo hry
-              <select name="speed">
-                <option value="slow">Pomalé</option>
-                <option value="normal">Normální</option>
-                <option value="fast">Rychlejší</option>
-              </select>
-            </label>
+            <div class="step-slider" data-slider="botLevel"><span class="ss-label">Obtížnost botů</span></div>
+            <div class="step-slider" data-slider="speed"><span class="ss-label">Tempo hry</span></div>
             <label>Vítězství při
               <select name="winPct">
                 <option value="40">40 % pevniny</option>
@@ -114,6 +95,7 @@
             </label>
             <label>Výběr startu
               <select name="spawnTime">
+                <option value="10">10 s</option>
                 <option value="15">15 s</option>
                 <option value="20">20 s</option>
                 <option value="30">30 s</option>
@@ -289,6 +271,9 @@
           <h3>🏗️ Budovy</h3>
           <ul class="plain" id="building-list"></ul>
           <p class="muted small">Budovy nesmí stát těsně vedle sebe. Při dobytí hexu přechází budova na dobyvatele.</p>
+          <h3>✨ Zajímavá místa</h3>
+          <ul class="plain" id="site-list"></ul>
+          <p class="muted small">Vznikají s mapou a patří tomu, kdo drží jejich hex. Odříznutý důl nevynáší. Stavět se na nich nedá.</p>
         </section>
         <section>
           <h3>💹 Příjem</h3>
