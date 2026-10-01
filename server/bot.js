@@ -2,11 +2,16 @@ import { T, R, buildCost } from '../shared/rules.js';
 import { hexDist } from '../shared/hex.js';
 
 // interval = po kolika ticích bot přemýšlí; attackAt = od jaké zaplněnosti armády útočí;
-// send = jakou část vojáků posílá; boldness = ochota útočit na silnější soupeře
+// send = jakou část vojáků posílá; boldness = ochota útočit na silnější soupeře;
+// maxActive = kolik útoků najednou vede; betray = násobitel šance zradit slabého spojence.
+// Sílu určuje hlavně trpělivost a malé dávky (vojáci doma nesou úrok a zdražují útok na bota),
+// rychlost reakcí méně. Vyladěno turnaji bot proti botovi (300 her na dvojici, 3 + 3 boti,
+// podíl území na konci proti normální): lehká ~40 %, těžká ~60 %, extrémní ~70 %.
 const LEVELS = {
-  easy: { interval: 14, attackAt: 0.75, send: 0.3, boldness: 0.6, build: 0.4 },
-  normal: { interval: 9, attackAt: 0.55, send: 0.45, boldness: 0.9, build: 0.7 },
-  hard: { interval: 5, attackAt: 0.4, send: 0.6, boldness: 1.3, build: 1 },
+  easy: { interval: 14, attackAt: 0.45, send: 0.6, boldness: 0.7, build: 0.4, maxActive: 1, betray: 0.3 },
+  normal: { interval: 9, attackAt: 0.55, send: 0.45, boldness: 0.9, build: 0.7, maxActive: 2, betray: 1 },
+  hard: { interval: 5, attackAt: 0.65, send: 0.35, boldness: 0.9, build: 1, maxActive: 2, betray: 1.5 },
+  extreme: { interval: 4, attackAt: 0.75, send: 0.18, boldness: 1, build: 1, maxActive: 3, betray: 1.5 },
 };
 
 // Povahy upravují úroveň obtížnosti: attackAt/send/boldness/build jsou násobitele, split je rozdělení produkce
@@ -90,6 +95,7 @@ export function botThink(g, p) {
     send: Math.min(0.9, lv.send * pe.send),
     boldness: lv.boldness * pe.boldness,
     build: Math.min(1, lv.build * pe.build),
+    maxActive: lv.maxActive,
   };
   p.nextThink = g.tickCount + cfg.interval + Math.floor(Math.random() * 4);
 
@@ -135,7 +141,7 @@ export function botThink(g, p) {
   let active = 0;
   for (const at of g.attacks.values()) if (at.a === p.id) active++;
 
-  if (active < 2 && fill > cfg.attackAt) {
+  if (active < cfg.maxActive && fill > cfg.attackAt) {
     const neutral = info.get(-1);
     if (neutral) {
       const st = siteTarget(g, border, -1, 6);
@@ -219,9 +225,8 @@ export function botThink(g, p) {
     for (const a of p.allies) if (g.players[a].bot) { g.breakAlly(p.id, a); break; }
   }
 
-  // Občas zradí mnohem slabšího spojence (na těžkou obtížnost častěji)
-  const betray = pe.betray * (g.settings.botLevel === 'hard' ? 1.5 : g.settings.botLevel === 'easy' ? 0.3 : 1);
-  if (Math.random() < betray) {
+  // Občas zradí mnohem slabšího spojence (na vyšší obtížnost častěji)
+  if (Math.random() < pe.betray * lv.betray) {
     for (const a of p.allies) {
       if (g.players[a].land < p.land * 0.35) { g.breakAlly(p.id, a); break; }
     }

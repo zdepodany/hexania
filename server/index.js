@@ -28,7 +28,7 @@ const DEFAULT_SETTINGS = {
 const CHOICES = {
   mapSize: Object.keys(MAP_SIZES),
   mapType: ['continents', 'pangea', 'islands'],
-  botLevel: ['easy', 'normal', 'hard'],
+  botLevel: ['easy', 'normal', 'hard', 'extreme'],
   speed: Object.keys(SPEEDS),
 };
 const clampInt = (v, lo, hi, def) => {

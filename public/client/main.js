@@ -199,6 +199,7 @@ const SLIDERS = {
     { v: 'easy', icon: '🌱', name: 'Lehká', color: 'var(--good)' },
     { v: 'normal', icon: '⚔️', name: 'Normální', color: 'var(--accent)' },
     { v: 'hard', icon: '💀', name: 'Těžká', color: 'var(--danger)' },
+    { v: 'extreme', icon: '🔥', name: 'Extrémní', color: '#c36bff' },
   ],
   speed: [
     { v: 'slow', icon: '🐢', name: 'Pomalé' },
