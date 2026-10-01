@@ -233,7 +233,7 @@ wss.on('connection', (ws) => {
         const text = String(m.text || '').replace(/[<>]/g, '').trim().slice(0, 200);
         // Cheat se při zapnutých cheatech do chatu nedostane; odpověď vidí jen ten, kdo ho zadal.
         // Při vypnutých je to obyčejná zpráva, takže ostatní nepoznají, že cheaty existují.
-        const code = text.toLowerCase();
+        const code = text.startsWith('/') ? text.slice(1).trim().toLowerCase() : '';
         if (room.cheats && CHEATS.includes(code)) {
           // ukazatel FPS je čistě klientský, takže funguje i divákům
           if (code === 'fps') return reply({ t: 'event', text: '🧪 Cheat: ukazatel FPS přepnut.', kind: 'cheat', fps: true });

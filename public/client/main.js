@@ -554,7 +554,8 @@ function updateHud() {
     $('#v-max').textContent = fmt(p.mx);
     $('#bar-troops').style.width = Math.min(100, pctOf(p.tr, p.mx)) + '%';
     $('#st-troops').classList.toggle('full', r.full);
-    $('#v-troops-inc').textContent = r.full ? 'PLNÉ – vojáci propadají' : `+${num1(r.army)}/s`;
+    $('#st-troops').classList.toggle('near', !r.full && p.tr >= p.mx * 0.9);
+    $('#v-troops-inc').textContent = r.full ? 'PLNÉ – propadají' : `+${num1(r.army)}/s`;
     $('#v-gold').textContent = fmt(p.g);
     $('#v-gold-inc').textContent = `+${num1(r.gold)}/s`;
     $('#v-def').textContent = `+${p.d} %`;
@@ -562,8 +563,8 @@ function updateHud() {
     $('#v-front').textContent = p.fr ? `fronta ${p.fr} hexů` : 'bez fronty';
     const land = pctOf(p.l, G.landTotal);
     $('#v-land').textContent = `${num1(land)} %`;
-    $('#v-land-goal').textContent = ` / ${G.settings.winPct} %`;
     $('#bar-land').style.width = Math.min(100, pctOf(land, G.settings.winPct)) + '%';
+    $('#v-land-sub').textContent = `cíl ${G.settings.winPct} %`;
     $('#v-time').textContent = clock(G.time);
     $('#v-time-limit').textContent = G.settings.timeLimit ? `limit ${G.settings.timeLimit}:00` : 'bez limitu';
     $('#v-time-limit').style.color = 'var(--muted)';
@@ -594,25 +595,57 @@ function updateHud() {
       for (const type of Object.keys(BUILDINGS)) {
         const cost = buildCost(type, p.c[type]);
         $(`[data-cost=${type}]`).textContent = `${cost} 💰`;
-        $(`.mode[data-mode=${type}]`).classList.toggle('cant', p.g < cost);
+        const btn = $(`.mode[data-mode=${type}]`);
+        btn.classList.toggle('cant', p.g < cost);
+        btn.classList.toggle('can', p.g >= cost);
+        const cnt = $(`[data-count=${type}]`);
+        cnt.textContent = p.c[type] ? `×${p.c[type]}` : '';
       }
       $('#v-pct').textContent = `${Math.round(G.pct * 100)} %`;
       $('#v-send').textContent = `= ${fmt(p.tr * G.pct)} vojáků`;
     }
   }
-  renderHint();
+  if (btipMode) showModeTip(btipMode, $(`.mode[data-mode=${btipMode}]`));
   renderSide();
   renderAllyPopup();
   if (menuOpen()) renderMenu();
 }
 
-function renderHint() {
-  let h;
-  if (G.phase === 'spawn') h = '<b>Klik</b> na pevninu = start tady. Výběr můžeš měnit až do konce odpočtu.';
-  else if (G.mode === 'attack' && G.port >= 0) h = '⚓ <b>Přístav vybrán:</b> klik na pobřeží = vyslat odtud loď · <b>Esc</b> / pravé tlačítko = zrušit výběr';
-  else if (G.mode === 'attack') h = '<b>Klik</b> na sousední území = útok směrem ke kliknutí · <b>klik na svůj přístav</b> = odtud poplují lodě · <b>tažení</b> = posun · <b>kolečko</b> = zoom';
-  else { const b = BUILDINGS[G.mode]; h = `<b>Klik</b> na své území = postavit ${b.name.toLowerCase()} · ${b.desc} · <b>Esc</b> = zrušit`; }
-  setHTML($('#hint'), h);
+// Tooltip nad tlačítky akcí: popis, cena a počet postavených budov.
+const MODE_KEYS = { attack: 'E', city: '+', fort: 'ě', port: 'š', factory: 'č' };
+function modeTipHtml(mode) {
+  const key = `<span class="tt-key">${MODE_KEYS[mode]}</span>`;
+  if (mode === 'attack') {
+    return `<div class="tt-title">⚔️ Útok ${key}</div>
+      <div class="tt-row">Klik na sousední území = útok směrem ke kliknutí.</div>
+      <div class="tt-row">Klik na <b>svůj přístav</b> = odtud poplují lodě přes moře.</div>
+      <div class="tt-row">Tažení = posun mapy, kolečko = zoom.</div>
+      <div class="tt-cost tt-row">Síla útoku: <b>Shift + 1–0</b> (5–0 i bez Shiftu)</div>`;
+  }
+  const b = BUILDINGS[mode], p = me();
+  const n = p ? p.c[mode] : 0, cost = buildCost(mode, n);
+  const step = Math.round(b.baseCost * b.grow);
+  const gold = p ? p.g : 0;
+  return `<div class="tt-title">${b.icon} ${b.name} ${key}</div>
+    <div class="tt-row">${b.desc}</div>
+    <div class="tt-cost tt-row">Cena: <b>${cost} 💰</b> · každá další +${step}</div>
+    <div class="tt-row">Postaveno: <b>${n}</b></div>
+    <div class="tt-action ${gold >= cost ? 'ok' : 'bad'}">${gold >= cost ? 'Klik = vybrat a stavět na svém území' : `Chybí ti ${Math.ceil(cost - gold)} 💰`}</div>`;
+}
+let btipMode = null;
+function showModeTip(mode, btn) {
+  btipMode = mode;
+  const tt = $('#btip');
+  tt.innerHTML = modeTipHtml(mode);
+  tt.classList.remove('hidden');
+  const r = tt.getBoundingClientRect(), br = btn.getBoundingClientRect();
+  tt.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, br.left + br.width / 2 - r.width / 2)) + 'px';
+  tt.style.top = Math.max(8, br.top - r.height - 10) + 'px';
+}
+function hideModeTip() { btipMode = null; $('#btip').classList.add('hidden'); }
+for (const b of $$('.mode')) {
+  b.addEventListener('mouseenter', () => showModeTip(b.dataset.mode, b));
+  b.addEventListener('mouseleave', hideModeTip);
 }
 
 function playerName(o) {
@@ -667,6 +700,7 @@ function renderSide() {
   const m = me();
   const sorted = G.players.slice().sort((a, b) => (b.alive - a.alive) || (b.l - a.l));
   let rank = 0;
+  const maxLand = Math.max(1, ...G.players.map((q) => q.l));
   setHTML($('#leaderboard'), sorted.map((q) => {
     const rel = relation(q);
     const badges = [
@@ -681,8 +715,10 @@ function renderSide() {
     return `<li class="${cls}" data-act="sel" data-p="${q.id}">
       <span class="rank">${q.alive ? ++rank : '☠'}</span>
       <span class="dot" style="background:${q.color}"></span>
-      <span class="nm"${PERSONALITIES[q.pe] ? ` title="${PERSONALITIES[q.pe].name}"` : ''}>${q.bot ? `${PERSONALITIES[q.pe]?.icon || '🤖'} ` : ''}${esc(q.name)}${badges}</span>
-      <span class="num">${num1(pctOf(q.l, G.landTotal))} % · ${fmt(q.tr)}</span></li>`;
+      <span class="nm"${PERSONALITIES[q.pe] ? ` title="${PERSONALITIES[q.pe].name}"` : ''}>${q.bot ? `${PERSONALITIES[q.pe]?.icon || '🤖'} ` : ''}${esc(q.name)}</span>
+      <span class="num"><b>${num1(pctOf(q.l, G.landTotal))} %</b> · ${fmt(q.tr)}</span>
+      ${badges ? `<span class="bd">${badges}</span>` : ''}
+      ${q.alive ? `<span class="lbar"><i style="width:${Math.max(2, Math.round(q.l / maxLand * 100))}%;background:${q.color}"></i></span>` : ''}</li>`;
   }).join(''));
   renderAllyLinks(sorted);
 
@@ -731,15 +767,22 @@ function renderSide() {
     }
     btns += `<button class="btn sm" data-act="focus" data-p="${q.id}">🎯 Ukázat na mapě</button>`;
     const dens = q.tr / Math.max(1, q.l);
-    setHTML($('#diplo'), `<div class="diplo-head"><span class="dot" style="background:${q.color}"></span>${q.bot ? '🤖 ' : ''}${esc(q.name)}
-        ${q.alive ? '' : '<span class="muted small">(vyřazen)</span>'}</div>
-      ${PERSONALITIES[q.pe] ? `<div class="muted small" title="${PERSONALITIES[q.pe].desc}">${PERSONALITIES[q.pe].icon} ${PERSONALITIES[q.pe].name}</div>` : ''}
-      <div class="small ${q.tu ? 'warnc' : 'muted'}">${q.tu ? `🗡️ Zrádce ještě ${q.tu} s · ` : ''}Pověst: ${q.bt ? `zrad ${q.bt}` : 'bez zrady'}</div>
-      <div class="diplo-stats">
-        <span>Území <b>${num1(pctOf(q.l, G.landTotal))} %</b></span><span>Vojáci <b>${fmt(q.tr)}</b></span>
-        <span>Na hex <b>${num1(dens)}</b></span><span title="Fronta: ${q.fr} hexů na hranici s hráči, kteří ho můžou napadnout">Opevnění <b>+${q.d} %</b></span>
-        <span>Města <b>${q.c.city}</b></span><span>Pevnosti <b>${q.c.fort}</b> · Přístavy <b>${q.c.port}</b></span><span>Továrny <b>${q.c.factory}</b></span>
-        ${q.st.mine + q.st.shrine + q.st.pass ? `<span>${Object.entries(SITES).filter(([k]) => q.st[k]).map(([k, x]) => `${x.icon} <b>${q.st[k]}</b>`).join(' · ')}</span>` : ''}
+    const sites = Object.entries(SITES).filter(([k]) => q.st[k]).map(([k, x]) => `${x.icon} <b>${q.st[k]}</b>`).join(' · ');
+    const tile = (label, val, title = '') => `<div class="dt"${title ? ` title="${title}"` : ''}><span>${label}</span><b>${val}</b></div>`;
+    const rep = q.tu || q.bt
+      ? `<div class="diplo-rep ${q.tu ? 'bad' : ''}">${q.tu ? `🗡️ Zrádce ještě ${q.tu} s` : ''}${q.tu && q.bt ? ' · ' : ''}${q.bt ? `Pověst: zrad ${q.bt}` : ''}</div>` : '';
+    setHTML($('#diplo'), `<div class="diplo-head"><span class="dot" style="background:${q.color}"></span>
+        <div class="dh-txt"><div class="dh-name">${q.bot ? '🤖 ' : ''}${esc(q.name)}${q.alive ? '' : ' <span class="muted small">(vyřazen)</span>'}</div>
+        ${PERSONALITIES[q.pe] ? `<div class="muted small" title="${PERSONALITIES[q.pe].desc}">${PERSONALITIES[q.pe].icon} ${PERSONALITIES[q.pe].name}</div>` : ''}</div></div>
+      ${rep}
+      <div class="diplo-tiles">
+        ${tile('Území', `${num1(pctOf(q.l, G.landTotal))} %`)}${tile('Vojáci', fmt(q.tr))}
+        ${tile('Na hex', num1(dens))}${tile('Opevnění', `+${q.d} %`, `Fronta: ${q.fr} hexů na hranici s hráči, kteří ho můžou napadnout`)}
+      </div>
+      <div class="diplo-blds">
+        <span title="Města">🏘️ <b>${q.c.city}</b></span><span title="Pevnosti">🏰 <b>${q.c.fort}</b></span>
+        <span title="Přístavy">⚓ <b>${q.c.port}</b></span><span title="Továrny">🏭 <b>${q.c.factory}</b></span>
+        ${sites ? `<span class="sites">${sites}</span>` : ''}
       </div>
       <div class="diplo-btns">${btns}</div>`);
   }
@@ -1031,7 +1074,6 @@ function setMode(mode) {
   G.mode = mode;
   G.port = -1;
   for (const b of $$('.mode')) b.classList.toggle('active', b.dataset.mode === mode);
-  renderHint();
   if (G.hover >= 0) updateTooltip();
 }
 
@@ -1054,7 +1096,6 @@ function reachable(i) {
 
 function selectPort(i) {
   G.port = i;
-  renderHint();
   if (G.hover >= 0) updateTooltip();
 }
 
@@ -1164,7 +1205,6 @@ document.addEventListener('pointerdown', (e) => {
 
 for (const b of $$('.mode')) b.onclick = () => setMode(G.mode === b.dataset.mode ? 'attack' : b.dataset.mode);
 $('#pct').addEventListener('input', (e) => setPct(Number(e.target.value) / 100));
-$('#btn-center').onclick = focusMe;
 
 function toggleMinimap() {
   const off = $('#game').classList.toggle('mm-off');
@@ -1314,15 +1354,18 @@ addEventListener('keydown', (e) => {
   }
   if (menuOpen()) return;
   if (k === 'enter') { e.preventDefault(); chat.focus(); return; }
-  if (/^[0-9]$/.test(k)) return setPct(k === '0' ? 1 : Number(k) / 10);
-  if (k === 'q') return setMode('attack');
-  if (k === 'c') return setMode('city');
-  if (k === 'f') return setMode('fort');
-  if (k === 'p') return setMode('port');
-  if (k === 't') return setMode('factory');
+  // Zkratky podle fyzické klávesy (e.code), aby fungovaly na každém rozložení.
+  // Řada čísel: 1–4 = stavby, se Shiftem (a 5–0 vždy) = síla útoku.
+  const BUILD_KEYS = { Digit1: 'city', Digit2: 'fort', Digit3: 'port', Digit4: 'factory' };
+  if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+    const dm = /^Digit([0-9])$/.exec(e.code);
+    if (dm && BUILD_KEYS[e.code] && !e.shiftKey) return setMode(BUILD_KEYS[e.code]);
+    if (dm) return setPct(dm[1] === '0' ? 1 : Number(dm[1]) / 10);
+    if (e.code === 'KeyE') return setMode('attack');
+    if (e.code === 'KeyF') return focusMe();
+  }
   if (k === 'm') return toggleMinimap();
   if (k === 'b') return toggleFront();
-  if (k === ' ') { e.preventDefault(); focusMe(); }
 });
 
 // ------------------------------------------------------------------ nápověda a konec hry

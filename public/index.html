@@ -134,9 +134,10 @@
         <div class="bar"><div id="bar-troops"></div></div>
         <div class="stat-sub" id="v-troops-inc">+0/s</div>
       </div>
-      <div class="stat" title="Zlato: za zlato stavíš budovy.">
+      <div class="stat" id="st-gold" title="Zlato: za zlato stavíš budovy.">
         <div class="stat-label">💰 Zlato</div>
         <div class="stat-value"><b id="v-gold">0</b></div>
+        <div class="bar ph"><div></div></div>
         <div class="stat-sub" id="v-gold-inc">+0/s</div>
       </div>
       <div class="stat" title="Opevnění: zdražuje všechny útoky na tvé území. Roste z části příjmu určené na obranu a rozpočítává se jen na frontu – hexy na hranici s hráči, kteří tě můžou napadnout (ne se spojenci a s hráči, se kterými máš pakt o neútočení). Kratší fronta = silnější obrana.">
@@ -147,12 +148,14 @@
       </div>
       <div class="stat" title="Podíl na veškeré pevnině. Po dosažení cíle vyhráváš.">
         <div class="stat-label">🗺️ Území</div>
-        <div class="stat-value"><b id="v-land">0 %</b><span class="muted small" id="v-land-goal"></span></div>
+        <div class="stat-value"><b id="v-land">0 %</b><span class="muted" id="v-land-goal"></span></div>
         <div class="bar land"><div id="bar-land"></div></div>
+        <div class="stat-sub" id="v-land-sub"></div>
       </div>
       <div class="stat" title="Uplynulý čas a časový limit">
         <div class="stat-label">⏱️ Čas</div>
         <div class="stat-value"><b id="v-time">0:00</b></div>
+        <div class="bar ph"><div></div></div>
         <div class="stat-sub" id="v-time-limit"></div>
       </div>
     </header>
@@ -200,11 +203,11 @@
     <!-- Spodní lišta: akce -->
     <div id="actionbar" class="panel">
       <div class="modes">
-        <button class="mode active" data-mode="attack" title="Útok (Q)"><span class="mode-icon">⚔️</span><span>Útok</span><kbd>Q</kbd></button>
-        <button class="mode" data-mode="city" title="Město (C)"><span class="mode-icon">🏘️</span><span>Město</span><small data-cost="city"></small><kbd>C</kbd></button>
-        <button class="mode" data-mode="fort" title="Pevnost (F)"><span class="mode-icon">🏰</span><span>Pevnost</span><small data-cost="fort"></small><kbd>F</kbd></button>
-        <button class="mode" data-mode="port" title="Přístav (P)"><span class="mode-icon">⚓</span><span>Přístav</span><small data-cost="port"></small><kbd>P</kbd></button>
-        <button class="mode" data-mode="factory" title="Továrna (T)"><span class="mode-icon">🏭</span><span>Továrna</span><small data-cost="factory"></small><kbd>T</kbd></button>
+        <button class="mode active" data-mode="attack"><span class="mode-icon">⚔️</span><span>Útok</span><kbd>E</kbd></button>
+        <button class="mode" data-mode="city"><span class="mode-icon">🏘️</span><span>Město</span><small data-cost="city"></small><i class="cnt" data-count="city"></i><kbd>+</kbd></button>
+        <button class="mode" data-mode="fort"><span class="mode-icon">🏰</span><span>Pevnost</span><small data-cost="fort"></small><i class="cnt" data-count="fort"></i><kbd>ě</kbd></button>
+        <button class="mode" data-mode="port"><span class="mode-icon">⚓</span><span>Přístav</span><small data-cost="port"></small><i class="cnt" data-count="port"></i><kbd>š</kbd></button>
+        <button class="mode" data-mode="factory"><span class="mode-icon">🏭</span><span>Továrna</span><small data-cost="factory"></small><i class="cnt" data-count="factory"></i><kbd>č</kbd></button>
       </div>
       <div class="strength">
         <div class="strength-head">
@@ -213,9 +216,7 @@
           <span class="muted" id="v-send">= 0 vojáků</span>
         </div>
         <input id="pct" type="range" min="5" max="100" step="5" value="40" />
-        <div class="muted tiny">Klávesy 1–9 a 0 = 10–100 %</div>
       </div>
-      <div id="hint" class="hint"></div>
     </div>
 
     <!-- Log a chat -->
@@ -227,19 +228,19 @@
     <!-- Nabídka aliance / paktu (vyskakovací) -->
     <div id="ally-popup" class="hidden"></div>
 
-    <!-- Minimapa -->
-    <div id="minimap-wrap" class="panel">
-      <div class="mm-head"><span>Mapa</span><button id="mm-toggle" class="mm-btn" title="Skrýt/zobrazit minimapu (M)">–</button></div>
-      <canvas id="minimap"></canvas>
-    </div>
-
-    <div class="corner-btns">
-      <button class="icon-btn" id="btn-center" title="Zaměřit na mé území (Mezerník)">🎯</button>
-      <button class="icon-btn" data-help title="Nápověda (H)">?</button>
-      <button class="icon-btn" id="btn-menu" title="Menu (Esc)">☰</button>
+    <!-- Levý dolní roh: tlačítko menu/pauza nad minimapou -->
+    <div class="bl-stack">
+      <div class="corner-btns">
+        <button class="icon-btn" id="btn-menu" title="Menu / pauza (Esc)">☰</button>
+      </div>
+      <div id="minimap-wrap" class="panel">
+        <div class="mm-head"><span>Mapa</span><button id="mm-toggle" class="mm-btn" title="Skrýt/zobrazit minimapu (M)">–</button></div>
+        <canvas id="minimap"></canvas>
+      </div>
     </div>
 
     <div id="tooltip" class="tooltip hidden"></div>
+    <div id="btip" class="tooltip hidden"></div>
   </section>
 
   <!-- ============================================================ MENU VE HŘE -->
@@ -363,8 +364,8 @@
           <h3>⌨️ Ovládání</h3>
           <ul class="plain">
             <li>Tažení myší nebo <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / šipky = posun mapy (se <kbd>Shift</kbd> rychleji), kolečko = zoom</li>
-            <li><kbd>Q</kbd> útok, <kbd>C</kbd> město, <kbd>F</kbd> pevnost, <kbd>P</kbd> přístav, <kbd>T</kbd> továrna</li>
-            <li><kbd>1</kbd>–<kbd>0</kbd> síla útoku, <kbd>Mezerník</kbd> zaměřit na sebe</li>
+            <li><kbd>E</kbd> útok, <kbd>+</kbd> město, <kbd>ě</kbd> pevnost, <kbd>š</kbd> přístav, <kbd>č</kbd> továrna</li>
+            <li><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>0</kbd> síla útoku (5–0 i bez Shiftu), <kbd>F</kbd> zaměřit na sebe</li>
             <li><kbd>M</kbd> minimapa – klik nebo tažení v ní posune pohled</li>
             <li><kbd>B</kbd> barvy síly na hranici zap/vyp</li>
             <li><kbd>Esc</kbd> / pravé tlačítko = zpět na útok, <kbd>Enter</kbd> chat</li>
