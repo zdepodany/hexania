@@ -178,6 +178,10 @@ function renderLobby() {
   }
   for (const name of Object.keys(SLIDERS)) setSlider(name, room.settings[name]);
   $('#host-note').textContent = isHost() ? '' : '(nastavuje hostitel)';
+  // Stav cheatů posílá server jen hostiteli; ostatním se přepínač vůbec neukáže
+  $('.cheat-toggle').classList.toggle('hidden', !isHost() || !('cheats' in room));
+  $('#cheats').checked = !!room.cheats;
+  $('#cheats').disabled = !isHost();
   const start = $('#start');
   start.disabled = !isHost();
   start.textContent = isHost() ? 'Spustit hru' : 'Čeká se na hostitele…';
@@ -246,6 +250,7 @@ $('#settings').addEventListener('change', (e) => {
   const numeric = ['bots', 'winPct', 'timeLimit', 'spawnTime'].includes(el.name);
   net.send({ t: 'settings', settings: { [el.name]: numeric ? Number(el.value) : el.value } });
 });
+$('#cheats').addEventListener('change', (e) => net.send({ t: 'cheats', on: e.target.checked }));
 $('#start').onclick = () => net.send({ t: 'start' });
 function leaveRoom() {
   net.send({ t: 'leave' });
@@ -1246,15 +1251,137 @@ function showOver() {
   $('#over-table').innerHTML = '<tr><th>Hráč</th><th>Území</th><th>Maximum</th><th>Vyřadil</th><th>Přežil</th></tr>'
     + rows.map((s) => {
       const p = G.players[s.id];
-      return `<tr class="${r.winners.includes(s.id) ? 'win' : ''}"><td><span class="dot" style="display:inline-block;background:${p.color};vertical-align:-2px"></span>
+      return `<tr class="${r.winners.includes(s.id) ? 'win' : ''}" data-p="${s.id}"><td><span class="dot" style="display:inline-block;background:${p.color};vertical-align:-2px"></span>
         ${p.bot ? '🤖 ' : ''}${esc(p.name)}</td><td>${num1(pctOf(s.land, G.landTotal))} %</td><td>${num1(pctOf(s.peak, G.landTotal))} %</td>
         <td>${s.kills}</td><td>${s.alive ? '✔' : clock(s.survived)}</td></tr>`;
     }).join('');
+  renderOverChart();
   $('#to-lobby').classList.toggle('hidden', !isHost());
   $('#over-wait').classList.toggle('hidden', isHost());
   $('#over').classList.remove('hidden');
 }
 $('#to-lobby').onclick = () => net.send({ t: 'lobby' });
+
+// ------------------------------------------------------------------ graf průběhu hry
+
+const CHART_METRICS = {
+  land: { get: (s, k) => pctOf(s.l[k], G.landTotal), fmt: (v) => `${num1(v)} %` },
+  prod: { get: (s, k) => s.pr[k], fmt: (v) => `${num1(v)}/s` },
+  troops: { get: (s, k) => s.tr[k], fmt: (v) => fmt(v) },
+};
+let chartMetric = 'land';
+let chartFocus = -1; // zvýrazněný hráč (najetí na řádek tabulky)
+
+/** „Hezký“ krok osy: 1, 2 nebo 5 × 10^n, aby vyšlo zhruba `count` dílků. */
+function niceStep(max, count) {
+  const raw = max / count, pow = 10 ** Math.floor(Math.log10(raw || 1));
+  return [1, 2, 5, 10].map((k) => k * pow).find((s) => s >= raw);
+}
+
+function renderOverChart() {
+  const r = G.result, h = r?.history, box = $('#over-chart');
+  const show = !!h && h.t.length > 1;
+  $('.over-chart-head').classList.toggle('hidden', !show);
+  if (!show) { box.innerHTML = ''; return; }
+  const W = 680, H = 250, L = 42, RM = 96, T = 8, B = 22;
+  const pw = W - L - RM, ph = H - T - B;
+  const n = h.t.length, tMax = h.t[n - 1] || 1;
+  const m = CHART_METRICS[chartMetric];
+  // Vyřazeného hráče kreslíme jen do okamžiku vyřazení (první nulové území)
+  const series = r.stats.map((st) => {
+    const s = h.p[st.id];
+    let last = n - 1;
+    if (!st.alive) { const z = s.l.findIndex((v, k) => k > 0 && v === 0); if (z > 0) last = z; }
+    return { p: G.players[st.id], s, last, dead: !st.alive };
+  });
+  let yMax = 0;
+  for (const se of series) for (let k = 0; k <= se.last; k++) yMax = Math.max(yMax, m.get(se.s, k));
+  const yStep = niceStep(yMax || 1, 4);
+  yMax = Math.ceil((yMax || 1) / yStep) * yStep;
+  const X = (k) => L + (h.t[k] / tMax) * pw;
+  const Y = (v) => T + ph - (v / yMax) * ph;
+
+  let grid = '', axis = '';
+  for (let v = 0; v <= yMax + 1e-9; v += yStep) {
+    grid += `<line x1="${L}" x2="${L + pw}" y1="${Y(v)}" y2="${Y(v)}"/>`;
+    axis += `<text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${m.fmt(v)}</text>`;
+  }
+  const xStep = [1, 2, 5, 10, 15].find((s) => tMax / 60 / s <= 8) * 60;
+  for (let t = 0; t <= tMax; t += xStep) axis += `<text x="${L + (t / tMax) * pw}" y="${H - 4}" text-anchor="middle">${t / 60} min</text>`;
+
+  // já kreslený naposled, ať je nahoře
+  const order = series.slice().sort((a, b) => (a.p.id === G.pid) - (b.p.id === G.pid));
+  let lines = '';
+  for (const se of order) {
+    let d = '';
+    for (let k = 0; k <= se.last; k++) d += `${k ? 'L' : 'M'}${X(k).toFixed(1)} ${Y(m.get(se.s, k)).toFixed(1)}`;
+    const me = se.p.id === G.pid ? ' me' : '';
+    lines += `<g data-s="${se.p.id}"><path class="halo" d="${d}"/><path class="line${me}" stroke="${se.p.color}" d="${d}"/></g>`;
+    if (se.dead) { // značka vyřazení: kroužek v barvě hráče s křížkem
+      lines += `<g class="dead" data-s="${se.p.id}" transform="translate(${X(se.last).toFixed(1)} ${Y(m.get(se.s, se.last)).toFixed(1)})">
+        <title>${esc(se.p.name)} vyřazen v ${clock(h.t[se.last])}</title>
+        <circle r="5" stroke="${se.p.color}"/><path d="M-2 -2L2 2M2 -2L-2 2"/></g>`;
+    }
+  }
+
+  // Popisky na konci čar: první tři přeživší + já, rozestrčené, aby se nepřekrývaly
+  const finals = series.filter((se) => !se.dead).sort((a, b) => m.get(b.s, n - 1) - m.get(a.s, n - 1));
+  const labeled = finals.slice(0, 3);
+  const mine = finals.find((se) => se.p.id === G.pid);
+  if (mine && !labeled.includes(mine)) labeled.push(mine);
+  const lab = labeled.map((se) => ({ se, y: Y(m.get(se.s, n - 1)) })).sort((a, b) => a.y - b.y);
+  for (let k = 1; k < lab.length; k++) lab[k].y = Math.max(lab[k].y, lab[k - 1].y + 13);
+  let ends = '';
+  for (const { se, y } of lab) {
+    const nm = se.p.name.length > 12 ? se.p.name.slice(0, 11) + '…' : se.p.name;
+    ends += `<line x1="${L + pw + 4}" x2="${L + pw + 12}" y1="${y}" y2="${y}" stroke="${se.p.color}" stroke-width="3" stroke-linecap="round"/>
+      <text class="${se.p.id === G.pid ? 'me' : ''}" x="${L + pw + 16}" y="${y + 4}">${esc(nm)}</text>`;
+  }
+
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Graf průběhu hry">
+    <g class="grid">${grid}</g><g class="axis">${axis}</g>${lines}<g class="end">${ends}</g>
+    <g class="hov"></g><rect class="hit" x="${L}" y="0" width="${pw}" height="${H}" fill="transparent"/></svg>
+    <div class="chart-tip hidden"></div>`;
+  box.classList.toggle('focus', chartFocus >= 0);
+  if (chartFocus >= 0) for (const el of box.querySelectorAll(`[data-s="${chartFocus}"]`)) el.classList.add('hot');
+
+  const svg = box.querySelector('svg'), hov = svg.querySelector('.hov'), tip = box.querySelector('.chart-tip');
+  const hide = () => { hov.innerHTML = ''; tip.classList.add('hidden'); };
+  svg.querySelector('.hit').addEventListener('pointerleave', hide);
+  svg.querySelector('.hit').addEventListener('pointermove', (e) => {
+    const rect = svg.getBoundingClientRect();
+    const t = Math.max(0, Math.min(1, ((e.clientX - rect.left) * (W / rect.width) - L) / pw)) * tMax;
+    let k = 0;
+    for (let j = 1; j < n; j++) if (Math.abs(h.t[j] - t) < Math.abs(h.t[k] - t)) k = j;
+    const live = series.filter((se) => k <= se.last).sort((a, b) => m.get(b.s, k) - m.get(a.s, k));
+    hov.innerHTML = `<line class="cross" x1="${X(k)}" x2="${X(k)}" y1="${T}" y2="${T + ph}"/>`
+      + live.map((se) => `<circle cx="${X(k)}" cy="${Y(m.get(se.s, k))}" r="4" fill="${se.p.color}"/>`).join('');
+    const top = live.slice(0, 8);
+    const meRow = live.find((se) => se.p.id === G.pid);
+    if (meRow && !top.includes(meRow)) top.push(meRow);
+    tip.innerHTML = `<div class="tt-h">${clock(h.t[k])}</div>` + top.map((se) => `<div${se.p.id === G.pid ? ' style="font-weight:600"' : ''}>
+      <span style="background:${se.p.color}"></span>${esc(se.p.name)}<b>${m.fmt(m.get(se.s, k))}</b></div>`).join('');
+    tip.classList.remove('hidden');
+    const px = (X(k) / W) * rect.width;
+    tip.style.left = `${px + tip.offsetWidth + 16 > rect.width ? px - tip.offsetWidth - 12 : px + 12}px`;
+  });
+}
+
+for (const b of $$('#chart-tabs button')) {
+  b.onclick = () => {
+    chartMetric = b.dataset.metric;
+    for (const x of $$('#chart-tabs button')) x.classList.toggle('active', x === b);
+    renderOverChart();
+  };
+}
+// Najetí na řádek tabulky zvýrazní čáru hráče v grafu (tabulka slouží i jako legenda)
+$('#over-table').addEventListener('pointerover', (e) => {
+  const id = Number(e.target.closest('tr[data-p]')?.dataset.p ?? -1);
+  if (id === chartFocus) return;
+  chartFocus = id;
+  renderOverChart();
+});
+$('#over-table').addEventListener('pointerleave', () => { chartFocus = -1; renderOverChart(); });
 
 // ------------------------------------------------------------------ smyčka vykreslování
 

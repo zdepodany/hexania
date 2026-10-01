@@ -6,6 +6,8 @@ import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
 import { botThink, botOnAllyRequest, botOnPactRequest } from './bot.js';
 
+export const CHEATS = ['motherlode', 'aezakmi'];
+
 export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86] };
 
 const BOT_NAMES = [
@@ -79,6 +81,9 @@ export class Game {
     this.changes = [];
     this.bchanges = [];
     this.result = null;
+    // Průběh hry pro graf na konci: časy vzorků a pro každého hráče území, produkce a vojáci
+    this.history = { t: [], p: this.players.map(() => ({ l: [], pr: [], tr: [] })) };
+    this.nextSample = 0;
 
     for (const p of this.players) if (p.bot) this.randomSpawn(p);
   }
@@ -413,6 +418,7 @@ export class Game {
       for (const at of [...this.attacks.values()]) if (!at.dead) this.processAttack(at);
       this.moveBoats();
       for (const p of this.players) if (p.bot && p.alive) botThink(this, p);
+      if (this.time >= this.nextSample) { this.recordHistory(); this.nextSample += R.HISTORY_S; }
       if (this.tickCount % 4 === 0) { this.expirePacts(); this.checkVictory(); }
     }
     this.broadcast();
@@ -809,10 +815,22 @@ export class Game {
     }
   }
 
+  recordHistory() {
+    const h = this.history;
+    h.t.push(Math.round(this.time));
+    for (const p of this.players) {
+      const s = h.p[p.id];
+      s.l.push(p.land);
+      s.pr.push(p.alive ? Math.round(p.prod * 10) / 10 : 0);
+      s.tr.push(Math.floor(p.troops));
+    }
+  }
+
   finish(winners, reason) {
     this.phase = 'over';
+    if (this.history.t.at(-1) !== Math.round(this.time)) this.recordHistory(); // konečný stav
     this.result = {
-      winners, reason, time: Math.floor(this.time),
+      winners, reason, time: Math.floor(this.time), history: this.history,
       stats: this.players.map((p) => ({
         id: p.id, land: p.land, peak: p.peakLand, kills: p.kills, alive: p.alive,
         survived: Math.floor(p.eliminatedAt ?? this.time),
@@ -852,6 +870,22 @@ export class Game {
       case 'unpact': return this.cancelPact(pid, m.p | 0);
       case 'donate': return this.donate(pid, m.p | 0, m.k, m.pct);
     }
+  }
+
+  /** Testovací cheat (zapíná hostitel v lobby). Vrací text odpovědi jen pro hráče, který ho zadal. */
+  cheat(pid, code) {
+    const p = this.players[pid];
+    if (!p?.alive || this.phase === 'over') return 'Cheat teď nejde použít.';
+    if (code === 'motherlode') {
+      p.gold += 5000;
+      return '🧪 Cheat: +5000 zlata.';
+    }
+    if (code === 'aezakmi') {
+      p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
+      p.troops = Math.max(p.troops, p.max);
+      return `🧪 Cheat: vojáci doplněni na maximum (${Math.floor(p.troops)}).`;
+    }
+    return 'Neznámý cheat.';
   }
 
   err(pid, text) { this.event(pid, text, 'error'); }

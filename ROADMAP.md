@@ -53,7 +53,7 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 - Klávesou přepínat: mapa příjmů, dosah pevností, cena terénu.
 - Zapadá do existujících offscreen vrstev v `render.js`.
 
-### P4. Graf na konci hry
+### P4. Graf na konci hry ✅ hotovo
 - Vývoj území a produkce všech hráčů v čase.
 - Levné a hráči uvidí, kde prohráli.
 
@@ -62,9 +62,9 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 ### D1. Klávesové zkratky
 - 1–9 pro procento útoku, Q/W/E pro budovy.
 
-### D2. Pakt o neútočení
+### D2. Pakt o neútočení ✅ hotovo
 - Lehčí stupeň diplomacie než aliance.
 - Viditelná „pověst“: postih nebo označení za zrušení aliance a okamžitý útok.
 
-### D3. Povahy botů
+### D3. Povahy botů ✅ hotovo
 - Agresor, budovatel, diplomat – aby se hry proti botům víc lišily.

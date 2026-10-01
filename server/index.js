@@ -4,7 +4,7 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
-import { Game, MAP_SIZES } from './game.js';
+import { Game, MAP_SIZES, CHEATS } from './game.js';
 import { R, PLAYER_COLORS, SPEEDS } from '../shared/rules.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -67,6 +67,7 @@ class Room {
     this.members = [];
     this.hostId = null;
     this.settings = { ...DEFAULT_SETTINGS };
+    this.cheats = false; // záměrně mimo settings: stav posíláme jen hostiteli
     this.game = null;
     this.timer = null;
     this.cleanup = null;
@@ -96,7 +97,9 @@ class Room {
       host: this.hostId,
       members: this.members.map((m) => ({ id: m.pubId, name: m.name, color: m.color, connected: m.connected, playing: m.pid >= 0 })),
     };
-    for (const m of this.members) this.send(m, { ...base, you: m.pubId });
+    for (const m of this.members) {
+      this.send(m, m.pubId === this.hostId ? { ...base, you: m.pubId, cheats: this.cheats } : { ...base, you: m.pubId });
+    }
   }
 
   emit(pid, msg) {
@@ -220,8 +223,19 @@ wss.on('connection', (ws) => {
         room = null;
         return;
       }
+      case 'cheats':
+        if (!isHost || room.game) return;
+        room.cheats = !!m.on;
+        return room.broadcastRoom();
       case 'chat': {
         const text = String(m.text || '').replace(/[<>]/g, '').trim().slice(0, 200);
+        // Cheat se při zapnutých cheatech do chatu nedostane; odpověď vidí jen ten, kdo ho zadal.
+        // Při vypnutých je to obyčejná zpráva, takže ostatní nepoznají, že cheaty existují.
+        const code = text.toLowerCase();
+        if (room.cheats && CHEATS.includes(code)) {
+          const res = room.game && member.pid >= 0 ? room.game.cheat(member.pid, code) : 'Cheaty fungují jen pro hráče v běžící hře.';
+          return reply({ t: 'event', text: res, kind: 'cheat' });
+        }
         if (text) room.broadcast({ t: 'chat', name: member.name, color: member.color, text });
         return;
       }

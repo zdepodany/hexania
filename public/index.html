@@ -93,6 +93,10 @@
                 <option value="45">45 minut</option>
               </select>
             </label>
+            <label class="cheat-toggle hidden" title="Stav vidí jen hostitel. Seznam cheatů je v CHEATS.md.">
+              <span>🧪 Testovací cheaty</span>
+              <span class="row"><input type="checkbox" id="cheats" /> zapnuté <span class="muted small">(vidíš jen ty)</span></span>
+            </label>
             <label>Výběr startu
               <select name="spawnTime">
                 <option value="10">10 s</option>
@@ -314,6 +318,13 @@
     <div class="card modal-card over">
       <div id="over-title" class="over-title"></div>
       <p id="over-reason" class="muted"></p>
+      <div class="over-chart-head">
+        <span class="muted small">Průběh hry</span>
+        <div class="chart-tabs" id="chart-tabs">
+          <button data-metric="land" class="active">Území</button><button data-metric="prod">Produkce</button><button data-metric="troops">Vojáci</button>
+        </div>
+      </div>
+      <div id="over-chart" class="over-chart"></div>
       <table id="over-table" class="over-table"></table>
       <div class="lobby-actions">
         <button class="btn" data-close>Prohlížet mapu</button>

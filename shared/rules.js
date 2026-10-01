@@ -88,6 +88,8 @@ export const R = {
   BETRAY_WINDOW_S: 45, // útok do té doby po skončení příměří (po zrušení aliance) se počítá jako zrada
   TRAITOR_S: 180, // jak dlouho visí na zrádci označení
 
+  HISTORY_S: 5, // jak často se ukládá vzorek pro graf na konci hry
+
   // Hlavní město a zásobování
   CAPITAL_LOSS_S: 60, // jak dlouho trvá postih po ztrátě hlavního města
   CAPITAL_LOSS_PROD: 0.5, // násobitel produkce během postihu
