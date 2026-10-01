@@ -63,7 +63,8 @@ export const R = {
 
   GOLD_RATE: 0.45, // zlato za jednotku produkce
   DEF_RATE: 1, // body opevnění za jednotku produkce
-  DEF_PER_HEX: 4, // kolik bodů opevnění potřebuje jeden hex na plnou obranu
+  DEF_PER_HEX: 4, // kolik bodů opevnění se dá na jeden hex území nastřádat
+  DEF_PER_FRONT: 12, // kolik bodů opevnění potřebuje jeden hex fronty (hranice s jiným hráčem) na plnou obranu
   DEF_BASE: 40,
   DEF_DECAY: 0.005, // opevnění se pomalu rozpadá
   DEF_MAX_BONUS: 0.8, // max +80 % k ceně útoku na tebe
@@ -142,12 +143,39 @@ export function maxTroops(land, cities, shrines = 0) {
   return (R.BASE_MAX + land * R.MAX_PER_HEX + cities * R.CITY_MAX) * (1 + shrines * R.SHRINE_MAX);
 }
 
+/** Kolik bodů opevnění se dá nastřádat: roste s velikostí území. */
 export function defCap(land) {
   return land * R.DEF_PER_HEX + R.DEF_BASE;
 }
 
-export function defBonus(defPts, land) {
-  return R.DEF_MAX_BONUS * Math.min(1, defPts / defCap(land));
+/** Kolik bodů opevnění je potřeba na plný bonus: rozpočítává se jen mezi hexy fronty (hranice s jinými hráči). */
+export function defNeed(front) {
+  return front * R.DEF_PER_FRONT + R.DEF_BASE;
+}
+
+/** Bonus opevnění platí pro celé území, ale jeho výše závisí na délce fronty: kratší fronta = silnější obrana. */
+export function defBonus(defPts, front) {
+  return R.DEF_MAX_BONUS * Math.min(1, defPts / defNeed(front));
+}
+
+/**
+ * Délka fronty každého hráče: počet jeho hexů, které po souši sousedí s hexem hráče, který ho může napadnout.
+ * `peace[o * players + q]` = 1, když `q` na `o` zaútočit nesmí (aliance, platný pakt o neútočení).
+ * Hranice s neutrální zemí a mořem se nepočítá.
+ */
+export function frontLengths(owner, terrain, nb, players, peace) {
+  const front = new Int32Array(players);
+  for (let i = 0; i < owner.length; i++) {
+    const o = owner[i];
+    if (o < 0) continue;
+    for (let d = 0; d < 6; d++) {
+      const n = nb[i * 6 + d];
+      if (n < 0) continue;
+      const q = owner[n];
+      if (q >= 0 && q !== o && terrain[n] !== T.WATER && !peace[o * players + q]) { front[o]++; break; }
+    }
+  }
+  return front;
 }
 
 /** Je hex i chráněný pevností svého vlastníka (do vzdálenosti 2) nebo je to obsazený průsmyk? */

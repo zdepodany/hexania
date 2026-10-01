@@ -136,10 +136,11 @@
         <div class="stat-value"><b id="v-gold">0</b></div>
         <div class="stat-sub" id="v-gold-inc">+0/s</div>
       </div>
-      <div class="stat" title="Opevnění: zdražuje všechny útoky na tvé území. Roste z části příjmu určené na obranu.">
+      <div class="stat" title="Opevnění: zdražuje všechny útoky na tvé území. Roste z části příjmu určené na obranu a rozpočítává se jen na frontu – hexy na hranici s hráči, kteří tě můžou napadnout (ne se spojenci a s hráči, se kterými máš pakt o neútočení). Kratší fronta = silnější obrana.">
         <div class="stat-label">🛡️ Opevnění</div>
         <div class="stat-value"><b id="v-def">+0 %</b></div>
         <div class="bar def"><div id="bar-def"></div></div>
+        <div class="stat-sub" id="v-front">fronta 0 hexů</div>
       </div>
       <div class="stat" title="Podíl na veškeré pevnině. Po dosažení cíle vyhráváš.">
         <div class="stat-label">🗺️ Území</div>
@@ -290,7 +291,7 @@
           <ul class="plain">
             <li><b>🪖 Armáda</b> – noví vojáci (do maxima). Zásoba vojáků navíc roste o malý úrok.</li>
             <li><b>💰 Ekonomika</b> – zlato na stavby.</li>
-            <li><b>🛡️ Obrana</b> – opevnění, které zdražuje útoky na tebe až o 80 %. S růstem území se opevnění ředí.</li>
+            <li><b>🛡️ Obrana</b> – opevnění, které zdražuje útoky na tebe až o 80 %. Body se rozpočítávají jen na <b>frontu</b> – tvé hexy na hranici s hráči, kteří tě můžou napadnout. Nepočítá se hranice s neutrální zemí, pobřeží, spojenci ani s hráči, se kterými máš platný pakt o neútočení. Při příměří nebo vypovězeném paktu už se hranice počítá – útok může brzy přijít. Kratší fronta = silnější obrana, vyplatí se kompaktní tvar a hranice za horami nebo mořem.</li>
           </ul>
           <p>Cena útoku na hráče roste s počtem jeho vojáků na hex. Malý, hustě bráněný stát je tvrdý oříšek.</p>
           <h3>👑 Hlavní město a zásobování</h3>

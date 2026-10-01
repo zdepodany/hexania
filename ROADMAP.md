@@ -24,10 +24,11 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 - Dává útokům jasný cíl, slouží jako zdroj zásobování pro S1, brání pomalému „drolení“ velké říše.
 - Implementace: korunka na mapě; po ztrátě 60 s produkce ×0,5, rozpad 60 % bodů opevnění a nové hlavní město na nejhlubším hexu největší souvislé části území (přednostně město). Boti o hlavních městech zatím nevědí.
 
-### S3. Opevnění vázané na hranici
-- Dnes `defBonus` platí globálně na celé území.
-- Návrh: body opevnění se rozpočítávají jen mezi hexy na hranici s hráči (ne s neutrální zemí).
+### S3. Opevnění vázané na hranici ✅ hotovo
+- Dřív se body opevnění ředily přes celé území.
+- Body opevnění se rozpočítávají jen mezi hexy na hranici s hráči (ne s neutrální zemí).
 - Kratší fronta = silnější obrana; vyplatí se kompaktní tvar a hranice za horami. Bez mikromanagementu.
+- Implementace: `frontLengths` v `shared/rules.js` spočítá frontu = vlastní hexy sousedící po souši s hexem hráče, který je může napadnout. Spojenci a platný pakt o neútočení se nepočítají; příměří a vypovězený pakt ano, ať má obránce varování. Přepočítává `Game.updateFront` nejvýš 1× za s po změně vlastníků nebo diplomacie. Na plný bonus je potřeba `defNeed(front)` = 40 + 12 bodů/hex fronty. Nastřádat se dá dál až `defCap(land)` (4 body/hex území), takže body z mírového rozšiřování nepropadnou, až dojde ke kontaktu se sousedem. Bonus dál platí pro celé území. Klient: délka fronty v panelu opevnění a v tooltipu opevnění soupeře.
 
 ### S4. Zajímavá místa na mapě ✅ hotovo
 - Speciální hexy generované s mapou: zlatý důl (+zlato), svatyně (+% k maximu vojáků), průsmyk apod.

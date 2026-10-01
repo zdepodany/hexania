@@ -502,6 +502,7 @@ function updateHud() {
     $('#v-gold-inc').textContent = `+${num1(r.gold)}/s`;
     $('#v-def').textContent = `+${p.d} %`;
     $('#bar-def').style.width = pctOf(p.d, R.DEF_MAX_BONUS * 100) + '%';
+    $('#v-front').textContent = p.fr ? `fronta ${p.fr} hexů` : 'bez fronty';
     const land = pctOf(p.l, G.landTotal);
     $('#v-land').textContent = `${num1(land)} %`;
     $('#v-land-goal').textContent = ` / ${G.settings.winPct} %`;
@@ -515,7 +516,7 @@ function updateHud() {
       $('.split[data-key=army] [data-sub]').textContent = r.full ? 'armáda je plná' : `+${num1(r.army)} vojáků/s`;
       $('.split[data-key=eco] [data-sub]').textContent = `+${num1(r.gold)} zlata/s`;
       $('.split[data-key=def] [data-sub]').textContent = p.d >= R.DEF_MAX_BONUS * 100 - 0.5
-        ? `opevnění je na maximu (+${p.d} %)` : `opevnění +${p.d} % (max ${R.DEF_MAX_BONUS * 100} %)`;
+        ? `opevnění je na maximu (+${p.d} %)` : `opevnění +${p.d} % (max ${R.DEF_MAX_BONUS * 100} %), fronta ${p.fr} hexů`;
       $('#warn-full').classList.toggle('hidden', !r.full);
       const wc = $('#warn-capital');
       wc.classList.toggle('hidden', !p.cl);
@@ -679,7 +680,7 @@ function renderSide() {
       <div class="small ${q.tu ? 'warnc' : 'muted'}">${q.tu ? `🗡️ Zrádce ještě ${q.tu} s · ` : ''}Pověst: ${q.bt ? `zrad ${q.bt}` : 'bez zrady'}</div>
       <div class="diplo-stats">
         <span>Území <b>${num1(pctOf(q.l, G.landTotal))} %</b></span><span>Vojáci <b>${fmt(q.tr)}</b></span>
-        <span>Na hex <b>${num1(dens)}</b></span><span>Opevnění <b>+${q.d} %</b></span>
+        <span>Na hex <b>${num1(dens)}</b></span><span title="Fronta: ${q.fr} hexů na hranici s hráči, kteří ho můžou napadnout">Opevnění <b>+${q.d} %</b></span>
         <span>Města <b>${q.c.city}</b></span><span>Pevnosti <b>${q.c.fort}</b> · Přístavy <b>${q.c.port}</b></span><span>Továrny <b>${q.c.factory}</b></span>
         ${q.st.mine + q.st.shrine + q.st.pass ? `<span>${Object.entries(SITES).filter(([k]) => q.st[k]).map(([k, x]) => `${x.icon} <b>${q.st[k]}</b>`).join(' · ')}</span>` : ''}
       </div>

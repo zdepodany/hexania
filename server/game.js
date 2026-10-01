@@ -1,6 +1,6 @@
 import {
   T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, frontLengths, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -93,7 +93,7 @@ export class Game {
     this.players.push({
       id, name, color, bot, personality,
       alive: true, spawn: -1, capital: -1, capLostUntil: 0,
-      troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, prod: 0, max: R.BASE_MAX,
+      troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, front: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
       cutIncome: 0, cutCounts: { city: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
@@ -140,6 +140,7 @@ export class Game {
     this.owner[i] = o;
     this.changes.push(i, o);
     this.supplyDirty = true;
+    this.frontDirty = true;
     if (old < 0 || this.phase !== 'play') return;
     const po = this.players[old];
     if (po.land === 0) this.eliminate(old, o);
@@ -151,7 +152,7 @@ export class Game {
   loseCapital(p, by) {
     p.capLostUntil = this.time + R.CAPITAL_LOSS_S;
     p.defPts *= 1 - R.CAPITAL_DEF_LOSS;
-    p.def = defBonus(p.defPts, p.land);
+    p.def = defBonus(p.defPts, p.front);
     p.capital = this.pickCapital(p);
     const byName = by >= 0 ? this.players[by].name : 'neznámý';
     this.event(null, `👑 ${byName} dobyl hlavní město hráče ${p.name}!`, 'big');
@@ -287,6 +288,25 @@ export class Game {
     this.pockets = pockets;
   }
 
+  /**
+   * Přepočítá délku fronty pro opevnění (S3): hranice jen s hráči, kteří mě smějí napadnout.
+   * Spojenec a platný pakt se nepočítají. Příměří a vypovězený pakt ano – útok může brzy přijít.
+   */
+  updateFront() {
+    this.frontDirty = false;
+    const { players } = this, n = players.length;
+    const peace = new Uint8Array(n * n);
+    for (const p of players) {
+      for (const q of p.allies) peace[p.id * n + q] = 1;
+      for (const [q, end] of p.pacts) if (end === Infinity) peace[p.id * n + q] = 1;
+    }
+    const front = frontLengths(this.owner, this.terrain, this.nb, n, peace);
+    for (const p of players) {
+      p.front = front[p.id];
+      p.def = defBonus(p.defPts, p.front);
+    }
+  }
+
   /** Obklíčené kapsy, kterým vypršel odpočet, se vzdají obkličovateli. */
   resolveSieges() {
     if (!this.pockets.some((pk) => pk.to >= 0 && pk.end <= this.time)) return;
@@ -319,6 +339,7 @@ export class Game {
     for (const at of [...this.attacks.values()]) if (at.a === pid || at.t === pid) this.endAttack(at, at.a !== pid);
     this.boats = this.boats.filter((b) => b.o !== pid);
     for (const q of this.players) { q.allies.delete(pid); q.reqs.delete(pid); q.pacts.delete(pid); q.pactReqs.delete(pid); }
+    this.frontDirty = true;
     p.allies.clear(); p.pacts.clear(); p.pactReqs.clear();
     if (by >= 0) this.players[by].kills++;
     const byText = by >= 0 ? ` – dobyl ho ${this.players[by].name}` : '';
@@ -413,6 +434,7 @@ export class Game {
     } else {
       this.time += dt;
       if (this.supplyDirty && this.tickCount % 4 === 0) this.updateSupply();
+      if (this.frontDirty && this.tickCount % 4 === 0) this.updateFront();
       this.resolveSieges();
       this.economy(dt * this.speed);
       for (const at of [...this.attacks.values()]) if (!at.dead) this.processAttack(at);
@@ -443,7 +465,7 @@ export class Game {
       p.defPts += (P * s.def / tot) * R.DEF_RATE * dt;
       p.defPts -= p.defPts * R.DEF_DECAY * dt;
       p.defPts = Math.min(p.defPts, defCap(p.land));
-      p.def = defBonus(p.defPts, p.land);
+      p.def = defBonus(p.defPts, p.front);
     }
   }
 
@@ -696,6 +718,7 @@ export class Game {
     pa.pacts.delete(b); pb.pacts.delete(a); pa.pactReqs.delete(b); pb.pactReqs.delete(a); // aliance pakt nahrazuje
     pa.brokeWith.delete(b); pb.brokeWith.delete(a);
     pa.allies.add(b); pb.allies.add(a);
+    this.frontDirty = true;
     for (const at of [...this.attacks.values()]) {
       if ((at.a === a && at.t === b) || (at.a === b && at.t === a)) this.endAttack(at, true);
     }
@@ -706,6 +729,7 @@ export class Game {
     const pa = this.players[a], pb = this.players[b];
     if (!pb || !pa.allies.has(b)) return;
     pa.allies.delete(b); pb.allies.delete(a);
+    this.frontDirty = true;
     const until = this.time + R.TRUCE_S;
     pa.truce.set(b, until); pb.truce.set(a, until);
     pa.brokeWith.set(b, until + R.BETRAY_WINDOW_S);
@@ -760,6 +784,7 @@ export class Game {
     const pa = this.players[a], pb = this.players[b];
     pa.pactReqs.delete(b); pb.pactReqs.delete(a);
     pa.pacts.set(b, Infinity); pb.pacts.set(a, Infinity);
+    this.frontDirty = true;
     pa.brokeWith.delete(b); pb.brokeWith.delete(a);
     for (const at of [...this.attacks.values()]) {
       if ((at.a === a && at.t === b) || (at.a === b && at.t === a)) this.endAttack(at, true);
@@ -773,6 +798,7 @@ export class Game {
     if (!pb || pa.pacts.get(b) !== Infinity) return;
     const end = this.time + R.PACT_NOTICE_S;
     pa.pacts.set(b, end); pb.pacts.set(a, end);
+    this.frontDirty = true;
     this.event(null, `📜 ${pa.name} vypověděl pakt o neútočení s hráčem ${pb.name}. Platí ještě ${R.PACT_NOTICE_S} s.`, 'danger');
   }
 
@@ -913,7 +939,7 @@ export class Game {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital,
       cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
       tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
-      l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
+      l: p.land, fr: p.front, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
       s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * (p.capLostUntil > this.time ? R.CAPITAL_LOSS_PROD : 1),
       al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs],
       bt: p.betrayals, tu: p.traitorUntil > this.time ? Math.ceil(p.traitorUntil - this.time) : 0,
