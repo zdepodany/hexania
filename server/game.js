@@ -73,7 +73,7 @@ export class Game {
     this.phase = 'spawn';
     this.paused = false;
     this.time = 0;
-    this.spawnLeft = settings.spawnTime;
+    this.startIn = -1; // odpočet do začátku po tom, co jsou všichni připraveni (-1 = neběží)
     this.tickCount = 0;
     this.attacks = new Map();
     this.boats = [];
@@ -92,7 +92,7 @@ export class Game {
     const id = this.players.length;
     this.players.push({
       id, name, color, bot, personality,
-      alive: true, spawn: -1, capital: -1, capLostUntil: 0,
+      alive: true, spawn: -1, capital: -1, capLostUntil: 0, ready: bot, away: false,
       troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, front: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
@@ -408,11 +408,35 @@ export class Game {
 
   chooseSpawn(pid, idx) {
     if (this.phase !== 'spawn') return;
+    if (this.players[pid].ready) return this.err(pid, 'Nejdřív zruš připravenost.');
     if (idx < 0 || idx >= this.N || this.terrain[idx] === T.WATER) return this.err(pid, 'Vyber pevninu.');
     const o = this.owner[idx];
     if (o >= 0 && o !== pid) return this.err(pid, 'Tady už někdo je.');
     if (this.spawnTooClose(idx, pid, R.SPAWN_MIN_DIST)) return this.err(pid, 'Příliš blízko jiného hráče.');
     this.claimSpawn(this.players[pid], idx);
+  }
+
+  setReady(pid, on) {
+    const p = this.players[pid];
+    if (this.phase !== 'spawn') return;
+    if (on && p.spawn < 0) return this.err(pid, 'Nejdřív si vyber start kliknutím na mapu.');
+    p.ready = !!on;
+  }
+
+  /** Odpojený nebo odešlý hráč nesmí blokovat začátek hry; start mu případně vylosujeme. */
+  setAway(pid, away) {
+    if (this.players[pid]) this.players[pid].away = !!away;
+  }
+
+  /** Při výběru startu: hra začne R.READY_COUNTDOWN s po tom, co jsou všichni přítomní lidé připraveni. */
+  updateReady(dt) {
+    const humans = this.players.filter((p) => !p.bot);
+    const present = humans.filter((p) => !p.away);
+    const allReady = humans.length ? present.length > 0 && present.every((p) => p.ready) : true;
+    if (!allReady) { this.startIn = -1; return; }
+    if (this.startIn < 0) this.startIn = R.READY_COUNTDOWN;
+    this.startIn -= dt;
+    if (this.startIn <= 0) this.startPlay();
   }
 
   startPlay() {
@@ -429,8 +453,7 @@ export class Game {
     this.tickCount++;
     const dt = R.TICK_MS / 1000;
     if (this.phase === 'spawn') {
-      this.spawnLeft -= dt;
-      if (this.spawnLeft <= 0) this.startPlay();
+      this.updateReady(dt);
     } else {
       this.time += dt;
       if (this.supplyDirty && this.tickCount % 4 === 0) this.updateSupply();
@@ -933,6 +956,7 @@ export class Game {
     if (!p || this.phase === 'over' || this.paused) return;
     switch (m.t) {
       case 'spawn': return this.chooseSpawn(pid, m.i | 0);
+      case 'ready': return this.setReady(pid, m.on);
       case 'attack': return this.launchAttack(pid, m.i | 0, m.pct, m.port == null ? -1 : m.port | 0);
       case 'cancel': return this.cancelAttack(pid, m.id | 0);
       case 'build': return this.build(pid, String(m.b), m.i | 0);
@@ -976,7 +1000,7 @@ export class Game {
     const pacts = {}; // 0 = platí, jinak za kolik sekund skončí
     for (const [q, end] of p.pacts) pacts[q] = end === Infinity ? 0 : Math.max(1, Math.ceil(end - this.time));
     return {
-      id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital,
+      id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital, rd: p.ready, aw: p.away,
       cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
       tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, fr: p.front, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
@@ -992,7 +1016,7 @@ export class Game {
       time: Math.floor(this.time),
       phase: this.phase,
       paused: this.paused,
-      spawnLeft: Math.max(0, Math.ceil(this.spawnLeft)),
+      startIn: this.phase === 'spawn' && this.startIn >= 0 ? Math.ceil(this.startIn) : -1,
       ch: withChanges ? this.changes : [],
       bch: withChanges ? this.bchanges : [],
       // kapsy jen při změně (a vždy v init): [{ o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }]

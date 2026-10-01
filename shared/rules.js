@@ -80,6 +80,7 @@ export const R = {
   START_GOLD: 120,
   SPAWN_RADIUS: 2,
   SPAWN_MIN_DIST: 6,
+  READY_COUNTDOWN: 3, // s od chvíle, kdy jsou všichni připraveni, do začátku hry
 
   BOAT_SPEED: 0.8, // hexů za tick
   MAX_BOATS: 3,

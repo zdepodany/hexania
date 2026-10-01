@@ -7,7 +7,7 @@ const bots = Number(process.argv[2]) || 6;
 const mapSize = process.argv[3] || 'medium';
 const botLevel = process.argv[4] || 'normal';
 const mapType = process.argv[5] || 'continents';
-const settings = { mapSize, mapType, bots, botLevel, speed: 'normal', winPct: 60, timeLimit: 30, spawnTime: 10 };
+const settings = { mapSize, mapType, bots, botLevel, speed: 'normal', winPct: 60, timeLimit: 30 };
 
 let over = null;
 const events = { attacks: 0, boats: 0, alliances: 0, pacts: 0, pactsEnded: 0, betrayals: 0 };

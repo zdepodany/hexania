@@ -34,7 +34,7 @@ const profile = {
 const G = {
   w: 0, h: 0, terrain: null, nb: null, owner: null, building: null, site: null, siteList: [], coastal: null, cut: null, landTotal: 0,
   pockets: [], // odříznuté kapsy ze serveru: { o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }
-  players: [], pid: -1, attacks: [], boats: [], phase: '', paused: false, canPause: false, time: 0, spawnLeft: 0, settings: {},
+  players: [], pid: -1, attacks: [], boats: [], phase: '', paused: false, canPause: false, time: 0, startIn: -1, settings: {},
   buildingList: [], hover: -1, hoverAttack: -1, mode: 'attack', pct: 0.4, selected: -1, result: null,
   split: { army: 70, eco: 20, def: 10 },
   laterReqs: new Set(), // nabídky odložené tlačítkem „Později“, klíč `ally:id` / `pact:id`
@@ -369,7 +369,7 @@ function syncChips() {
 $('#settings').addEventListener('change', (e) => {
   const el = e.target;
   if (!el.name) return;
-  const numeric = ['bots', 'winPct', 'timeLimit', 'spawnTime'].includes(el.name);
+  const numeric = ['bots', 'winPct', 'timeLimit'].includes(el.name);
   net.send({ t: 'settings', settings: { [el.name]: numeric ? Number(el.value) : el.value } });
 });
 $('#cheats').addEventListener('change', (e) => net.send({ t: 'cheats', on: e.target.checked }));
@@ -574,7 +574,7 @@ function applyTick(m, initial) {
   G.phase = m.phase;
   G.paused = !!m.paused;
   G.time = m.time;
-  G.spawnLeft = m.spawnLeft;
+  G.startIn = m.startIn;
   if (ch.length || initial) computeBorder();
   if (prevPhase === 'spawn' && m.phase === 'play' && me()?.alive) {
     // Po odstartování přiblížíme vlastní území (štítky se přepočítají v nejbližším snímku)
@@ -634,14 +634,20 @@ function updateHud() {
   const p = me();
   const alive = p && p.alive;
   if (G.paused) banner('⏸️ Hra je pozastavena', true);
-  else if (G.phase === 'spawn') banner(p ? `🚩 Klikni na mapu a vyber si start · zbývá ${G.spawnLeft} s` : `Hráči vybírají start · ${G.spawnLeft} s`);
+  else if (G.phase === 'spawn' && G.startIn >= 0) banner(`⚔️ Hra začíná za ${G.startIn} s`);
+  else if (G.phase === 'spawn') banner(!p ? 'Hráči vybírají start' : p.sp < 0 ? '🚩 Klikni na mapu a vyber si start'
+    : p.rd ? 'Čekáme, až budou připraveni ostatní…' : '🚩 Start vybrán – můžeš ho ještě změnit, nebo potvrď připravenost');
   else if (G.phase === 'over') banner('Hra skončila', true);
   else if (!p) banner('👁️ Sleduješ hru jako divák', true);
   else if (!alive) banner('☠️ Byl jsi vyřazen – sleduješ zbytek hry', true);
   else banner('');
 
-  for (const id of ['#economy', '#actionbar']) $(id).classList.toggle('hidden', !alive);
-  $('#topbar').classList.toggle('hidden', !p);
+  // Při výběru startu zůstává jen mapa, minimapa a chat
+  const spawning = G.phase === 'spawn';
+  for (const id of ['#economy', '#actionbar']) $(id).classList.toggle('hidden', !alive || spawning);
+  $('#topbar').classList.toggle('hidden', !p || spawning);
+  $('#side').classList.toggle('hidden', spawning);
+  renderReady(p, spawning);
 
   if (p) {
     const r = rates(p);
@@ -650,19 +656,18 @@ function updateHud() {
     $('#bar-troops').style.width = Math.min(100, pctOf(p.tr, p.mx)) + '%';
     $('#st-troops').classList.toggle('full', r.full);
     $('#st-troops').classList.toggle('near', !r.full && p.tr >= p.mx * 0.9);
-    $('#v-troops-inc').textContent = r.full ? 'PLNÉ – propadají' : `+${num1(r.army)}/s`;
     $('#v-gold').textContent = fmt(p.g);
     $('#v-gold-inc').textContent = `+${num1(r.gold)}/s`;
     $('#v-def').textContent = `+${p.d} %`;
     $('#bar-def').style.width = pctOf(p.d, R.DEF_MAX_BONUS * 100) + '%';
-    $('#v-front').textContent = p.fr ? `fronta ${p.fr} hexů` : 'bez fronty';
     const land = pctOf(p.l, G.landTotal);
     $('#v-land').textContent = `${num1(land)} %`;
     $('#bar-land').style.width = Math.min(100, pctOf(land, G.settings.winPct)) + '%';
-    $('#v-land-sub').textContent = `cíl ${G.settings.winPct} %`;
-    $('#v-time').textContent = clock(G.time);
-    $('#v-time-limit').textContent = G.settings.timeLimit ? `limit ${G.settings.timeLimit}:00` : 'bez limitu';
-    $('#v-time-limit').style.color = 'var(--muted)';
+    $('#v-land-goal').textContent = ` / ${G.settings.winPct} %`;
+    // Bez časového limitu ukazujeme uplynulý čas
+    const limit = G.settings.timeLimit * 60;
+    $('#v-time').textContent = clock(limit ? Math.max(0, limit - G.time) : G.time);
+    $('#st-time').title = limit ? 'Zbývající čas do konce hry' : 'Uplynulý čas (hra nemá časový limit)';
 
     if (alive) {
       $('#v-prod').textContent = `· ${num1(p.pr * (SPEEDS[G.settings.speed] || 1))} bodů/s`;
@@ -670,7 +675,6 @@ function updateHud() {
       $('.split[data-key=eco] [data-sub]').textContent = `+${num1(r.gold)} zlata/s`;
       $('.split[data-key=def] [data-sub]').textContent = p.d >= R.DEF_MAX_BONUS * 100 - 0.5
         ? `opevnění je na maximu (+${p.d} %)` : `opevnění +${p.d} % (max ${R.DEF_MAX_BONUS * 100} %), fronta ${p.fr} hexů`;
-      $('#warn-full').classList.toggle('hidden', !r.full);
       const wc = $('#warn-capital');
       wc.classList.toggle('hidden', !p.cl);
       if (p.cl) wc.textContent = `👑 Ztratil jsi hlavní město – produkce je ještě ${p.cl} s poloviční.`;
@@ -683,7 +687,7 @@ function updateHud() {
       const wcut = $('#warn-cut');
       wcut.classList.toggle('hidden', !cutN);
       if (cutN) {
-        wcut.textContent = `⛓️ ${cutN} hexů je odříznutých od hlavního města – nevynášejí a nemají opevnění.`
+        wcut.textContent = `⛓️ ${cutN} polí je odříznutých.`
           + (siege ? ` Obklíčenou kapsu (${siege.h.length} hexů) převezme ${G.players[siege.to].name} za ${Math.max(0, Math.ceil(siege.end - G.time))} s!` : '');
       }
 
@@ -1019,6 +1023,7 @@ function tooltipHtml(i) {
   }
 
   if (G.phase === 'spawn') {
+    if (p?.rd) return h + '<div class="tt-action">Start změníš po zrušení připravenosti</div>';
     return h + (p ? `<div class="tt-action ${G.spawnOk(i) ? 'ok">Klik = začít tady' : 'bad">Tady začít nejde – příliš blízko jiného hráče'}</div>` : '');
   }
   if (G.phase !== 'play' || !p?.alive) return h;
@@ -1193,6 +1198,20 @@ function selectPort(i) {
   G.port = i;
   if (G.hover >= 0) updateTooltip();
 }
+
+function renderReady(p, spawning) {
+  $('#ready-bar').classList.toggle('hidden', !spawning || !p);
+  if (!spawning || !p) return;
+  const humans = G.players.filter((q) => !q.bot && !q.aw);
+  $('#ready-info').textContent = humans.length > 1 ? `Připraveno ${humans.filter((q) => q.rd).length}/${humans.length}` : '';
+  const btn = $('#ready-btn');
+  btn.textContent = p.rd ? '✖ Nepřipraven' : '✔ Připraven';
+  btn.classList.toggle('is-ready', !!p.rd);
+  btn.disabled = p.sp < 0;
+  btn.title = p.sp < 0 ? 'Nejdřív si vyber start kliknutím na mapu' : '';
+}
+
+$('#ready-btn').onclick = () => { const p = me(); if (p) net.send({ t: 'ready', on: !p.rd }); };
 
 function clickHex(i, shift, at) {
   if (at && G.phase === 'play' && G.mode === 'attack') return net.send({ t: 'cancel', id: at.id });
@@ -1398,15 +1417,6 @@ function setSplitValue(key, v) {
 for (const el of $$('.split')) {
   el.querySelector('input').addEventListener('input', (e) => setSplitValue(el.dataset.key, Number(e.target.value)));
 }
-for (const b of $$('[data-preset]')) {
-  b.onclick = () => {
-    const [army, eco, def] = b.dataset.preset.split(',').map(Number);
-    G.split = { army, eco, def };
-    syncSplitUI();
-    sendSplit();
-    updateHud();
-  };
-}
 
 // Chat
 const chat = $('#chat');
@@ -1494,7 +1504,7 @@ function renderMenu() {
   $('#gm-title').textContent = G.paused ? '⏸️ Pauza' : 'Menu';
   $('#gm-note').textContent = G.phase === 'over' ? 'Hra skončila.'
     : !me() ? 'Sleduješ hru jako divák.'
-    : pausable ? 'Hra je pozastavena, dokud nebudeš pokračovat.'
+    : pausable ? ''
     : 'Hra běží dál – hraješ s dalšími lidmi.';
 }
 
@@ -1507,18 +1517,46 @@ function openMenu() {
 }
 
 function closeMenu() {
+  cancelLeaveHold();
   $('#game-menu').classList.add('hidden');
   // Posíláme i bez potvrzené pauzy – menu mohlo zavřít dřív, než přišla odpověď
   if (G.canPause && me()) net.send({ t: 'pause', on: false });
 }
 
 $('#btn-menu').onclick = openMenu;
-$('#gm-leave').onclick = () => {
-  // Divák ani hráč po konci hry nic neztrácí, ostatní se musí potvrdit
-  if (!me()?.alive || G.phase === 'over') return leaveRoom();
-  $('#gm-confirm-text').textContent = G.canPause
-    ? 'Rozehraná hra skončí a nepůjde se k ní vrátit.'
-    : 'Tvoje říše zůstane bez vládce. Do hry se už vrátíš jen jako divák.';
+// Divák ani hráč po konci hry nic neztrácí, ostatní musí odchod potvrdit:
+// na mobilu dalším tlačítkem, na desktopu podržením tlačítka po dobu LEAVE_HOLD_MS
+const LEAVE_HOLD_MS = 3000;
+const mobileLayout = matchMedia('(max-width: 720px)');
+const leaveNeedsConfirm = () => me()?.alive && G.phase !== 'over';
+const leaveWarning = () => (G.canPause
+  ? 'Rozehraná hra skončí a nepůjde se k ní vrátit.'
+  : 'Tvoje říše zůstane bez vládce. Do hry se už vrátíš jen jako divák.');
+const leaveBtn = $('#gm-leave');
+leaveBtn.style.setProperty('--hold', `${LEAVE_HOLD_MS}ms`);
+let leaveTimer = 0;
+
+function startLeaveHold() {
+  if (leaveTimer || !leaveNeedsConfirm() || mobileLayout.matches) return;
+  leaveBtn.classList.add('holding');
+  leaveTimer = setTimeout(() => { cancelLeaveHold(); leaveRoom(); }, LEAVE_HOLD_MS);
+}
+
+function cancelLeaveHold() {
+  clearTimeout(leaveTimer);
+  leaveTimer = 0;
+  leaveBtn.classList.remove('holding');
+}
+
+leaveBtn.addEventListener('pointerdown', (e) => { if (e.button === 0) startLeaveHold(); });
+leaveBtn.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) startLeaveHold();
+});
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur']) leaveBtn.addEventListener(ev, cancelLeaveHold);
+leaveBtn.onclick = () => {
+  if (!leaveNeedsConfirm()) return leaveRoom();
+  if (!mobileLayout.matches) return; // desktop řeší podržení
+  $('#gm-confirm-text').textContent = leaveWarning();
   $('#gm-confirm').classList.remove('hidden');
 };
 $('#gm-confirm-no').onclick = () => $('#gm-confirm').classList.add('hidden');

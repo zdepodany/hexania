@@ -43,8 +43,8 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 // ------------------------------------------------------------------ nastavení
 
 const DEFAULT_SETTINGS = {
-  mapSize: 'medium', mapType: 'continents', bots: 5, botLevel: 'normal',
-  speed: 'normal', winPct: 60, timeLimit: 30, spawnTime: 20,
+  mapSize: 'medium', mapType: 'continents', bots: 4, botLevel: 'normal',
+  speed: 'normal', winPct: 80, timeLimit: 0,
 };
 const CHOICES = {
   mapSize: Object.keys(MAP_SIZES),
@@ -62,10 +62,9 @@ const WIN_PCTS = [50, 60, 70, 80, 90, 100];
 function sanitizeSettings(input, prev) {
   const s = { ...prev };
   for (const [k, list] of Object.entries(CHOICES)) if (list.includes(input[k])) s[k] = input[k];
-  if ('bots' in input) s.bots = clampInt(input.bots, 0, 16, prev.bots);
+  if ('bots' in input) s.bots = clampInt(input.bots, 0, 10, prev.bots);
   if (WIN_PCTS.includes(Number(input.winPct))) s.winPct = Number(input.winPct);
   if ('timeLimit' in input) s.timeLimit = clampInt(input.timeLimit, 0, 90, prev.timeLimit);
-  if ('spawnTime' in input) s.spawnTime = clampInt(input.spawnTime, 10, 60, prev.spawnTime);
   return s;
 }
 
@@ -152,7 +151,7 @@ class Room {
 
   onLeave(member) {
     // Hráč hrající sám proti botům po odpojení nepřijde o hru
-    if (this.game && member.pid >= 0) this.game.setPaused(true);
+    if (this.game && member.pid >= 0) { this.game.setPaused(true); this.game.setAway(member.pid, true); }
     if (this.hostId === member.pubId) {
       const next = this.members.find((m) => m.connected);
       if (next) this.hostId = next.pubId;
@@ -213,7 +212,10 @@ wss.on('connection', (ws) => {
       }
       if (!room.hostId || !room.members.some((x) => x.pubId === room.hostId && x.connected)) room.hostId = member.pubId;
       room.broadcastRoom();
-      if (room.game) room.send(member, room.game.initState(member.pid));
+      if (room.game) {
+        if (member.pid >= 0) room.game.setAway(member.pid, false);
+        room.send(member, room.game.initState(member.pid));
+      }
       return;
     }
 

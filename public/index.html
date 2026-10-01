@@ -107,14 +107,6 @@
                   <option value="islands" data-short="Ostrovy">Ostrovy (důležité přístavy)</option>
                 </select>
               </div>
-              <div class="set-row"><span class="set-label">Výběr startu</span>
-                <select name="spawnTime">
-                  <option value="10" data-short="10 s">10 s</option>
-                  <option value="15" data-short="15 s">15 s</option>
-                  <option value="20" data-short="20 s">20 s</option>
-                  <option value="30" data-short="30 s">30 s</option>
-                </select>
-              </div>
             </fieldset>
 
             <fieldset class="set-group">
@@ -122,7 +114,7 @@
               <div class="set-row"><span class="set-label">Počet botů</span>
                 <select name="bots">
                   <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
-                  <option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option>
+                  <option>5</option><option>6</option><option>8</option><option>10</option>
                 </select>
               </div>
               <div class="step-slider" data-slider="botLevel"><span class="ss-label">Obtížnost</span></div>
@@ -174,31 +166,26 @@
         <div class="stat-label">🪖 Vojáci</div>
         <div class="stat-value"><b id="v-troops">0</b><span class="muted"> / <span id="v-max">0</span></span></div>
         <div class="bar"><div id="bar-troops"></div></div>
-        <div class="stat-sub" id="v-troops-inc">+0/s</div>
       </div>
       <div class="stat" id="st-gold" title="Zlato: za zlato stavíš budovy.">
         <div class="stat-label">💰 Zlato</div>
-        <div class="stat-value"><b id="v-gold">0</b></div>
+        <div class="stat-value"><b id="v-gold">0</b> <span class="stat-inc" id="v-gold-inc">+0/s</span></div>
         <div class="bar ph"><div></div></div>
-        <div class="stat-sub" id="v-gold-inc">+0/s</div>
       </div>
       <div class="stat" title="Opevnění: zdražuje všechny útoky na tvé území. Roste z části příjmu určené na obranu a rozpočítává se jen na frontu – hexy na hranici s hráči, kteří tě můžou napadnout (ne se spojenci a s hráči, se kterými máš pakt o neútočení). Kratší fronta = silnější obrana.">
         <div class="stat-label">🛡️ Opevnění</div>
         <div class="stat-value"><b id="v-def">+0 %</b></div>
         <div class="bar def"><div id="bar-def"></div></div>
-        <div class="stat-sub" id="v-front">fronta 0 hexů</div>
       </div>
       <div class="stat" title="Podíl na veškeré pevnině. Po dosažení cíle vyhráváš.">
         <div class="stat-label">🗺️ Území</div>
         <div class="stat-value"><b id="v-land">0 %</b><span class="muted" id="v-land-goal"></span></div>
         <div class="bar land"><div id="bar-land"></div></div>
-        <div class="stat-sub" id="v-land-sub"></div>
       </div>
-      <div class="stat" title="Uplynulý čas a časový limit">
+      <div class="stat" id="st-time" title="Zbývající čas do konce hry">
         <div class="stat-label">⏱️ Čas</div>
         <div class="stat-value"><b id="v-time">0:00</b></div>
         <div class="bar ph"><div></div></div>
-        <div class="stat-sub" id="v-time-limit"></div>
       </div>
     </header>
 
@@ -222,12 +209,6 @@
         <input type="range" min="0" max="100" value="10" />
         <div class="split-sub" data-sub></div>
       </div>
-      <div class="presets">
-        <button class="chip" data-preset="80,15,5">Útok</button>
-        <button class="chip" data-preset="50,40,10">Rozvoj</button>
-        <button class="chip" data-preset="45,15,40">Obrana</button>
-      </div>
-      <div id="warn-full" class="warn hidden">Armáda je plná a další vojáci propadají. Zaútoč, nebo přesuň příjem do ekonomiky.</div>
       <div id="warn-capital" class="warn hidden"></div>
       <div id="warn-cut" class="warn hidden"></div>
     </aside>
@@ -243,6 +224,12 @@
     </aside>
 
     <!-- Spodní lišta: akce -->
+    <!-- Výběr startu: připravenost místo odpočtu -->
+    <div id="ready-bar" class="panel hidden">
+      <span id="ready-info" class="muted"></span>
+      <button class="btn big" id="ready-btn"></button>
+    </div>
+
     <div id="actionbar" class="panel">
       <div class="modes">
         <button class="mode active" data-mode="attack"><span class="mode-icon">⚔️</span><span>Útok</span><kbd>E</kbd></button>
@@ -382,7 +369,7 @@
             <li>Po vypršení časového limitu vyhrává <b>největší říše</b>.</li>
           </ul>
           <h4>🚩 Start</h4>
-          <p>Na začátku máš pár sekund na výběr startovní pozice – klikni na mapu. Dobrý start je u řek a plání (vysoký příjem), s horami jako přirozenou hradbou.</p>
+          <p>Na začátku si klikem na mapu vyber startovní pozici a potvrď <b>Připraven</b>. Hra začne 3 s poté, co jsou připraveni všichni hráči. Dobrý start je u řek a plání (vysoký příjem), s horami jako přirozenou hradbou.</p>
           <h4>Jak vypadá tah hry</h4>
           <ol class="steps">
             <li><b>Vyděláváš</b> – území ti každou sekundu přináší body.</li>
