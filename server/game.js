@@ -1,6 +1,6 @@
 import {
   T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError, siegeTime,
+  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -449,7 +449,8 @@ export class Game {
 
   // ---------------------------------------------------------------- útoky
 
-  launchAttack(pid, idx, pct) {
+  /** `port` ≥ 0 = vlastní přístav, ze kterého má vyplout loď (hráč ho vybral kliknutím). */
+  launchAttack(pid, idx, pct, port = -1) {
     if (this.phase !== 'play') return this.err(pid, 'Hra ještě nezačala.');
     const p = this.players[pid];
     if (!p.alive) return;
@@ -464,7 +465,14 @@ export class Game {
     const amount = Math.floor(p.troops * pct);
     if (amount < 1) return this.err(pid, 'Nemáš dost vojáků.');
     if (t >= 0) this.checkBetrayal(pid, t);
-    if (!this.borders(pid, t)) return this.launchBoat(pid, idx, amount);
+    if (port >= 0) {
+      if (this.building[port] !== BUILDINGS.port.id || this.owner[port] !== pid) return this.err(pid, 'Vybraný přístav už není tvůj.');
+      return this.launchBoat(pid, idx, amount, port);
+    }
+    // Lodí i tam, kam se po souši nedojde (ostrov), i když s vlastníkem sousedíme jinde
+    if (!this.borders(pid, t) || (p.counts.port > 0 && !landReachable(idx, pid, this.owner, this.terrain, this.nb))) {
+      return this.launchBoat(pid, idx, amount);
+    }
     p.troops -= amount;
     this.createAttack(pid, t, amount, idx);
   }
@@ -553,7 +561,8 @@ export class Game {
 
   // ---------------------------------------------------------------- lodě
 
-  launchBoat(pid, idx, amount) {
+  /** `from` ≥ 0 = vyplout jen z tohoto přístavu, jinak z nejbližšího. */
+  launchBoat(pid, idx, amount, from = -1) {
     const p = this.players[pid];
     const t = this.owner[idx];
     if (p.counts.port < 1) {
@@ -569,12 +578,12 @@ export class Game {
       const n = nb[idx * 6 + d];
       if (n >= 0 && terrain[n] === T.WATER) goal.add(n);
     }
-    // BFS po vodě ze všech vlastních přístavů
+    // BFS po vodě z vybraného přístavu, nebo ze všech vlastních
     const prev = new Int32Array(N).fill(-1);
     const port = new Int32Array(N).fill(-1);
     const seen = new Uint8Array(N);
     const queue = [];
-    for (let i = 0; i < N; i++) {
+    for (let i = from >= 0 ? from : 0; i < (from >= 0 ? from + 1 : N); i++) {
       if (building[i] !== 3 || owner[i] !== pid) continue;
       for (let d = 0; d < 6; d++) {
         const n = nb[i * 6 + d];
@@ -590,7 +599,7 @@ export class Game {
         if (n >= 0 && terrain[n] === T.WATER && !seen[n]) { seen[n] = 1; prev[n] = cur; port[n] = port[cur]; queue.push(n); }
       }
     }
-    if (found < 0) return this.err(pid, 'Z tvých přístavů se tam po moři nedostaneš.');
+    if (found < 0) return this.err(pid, from >= 0 ? 'Z tohoto přístavu se tam po moři nedostaneš.' : 'Z tvých přístavů se tam po moři nedostaneš.');
     const path = [idx];
     for (let cur = found; cur >= 0; cur = prev[cur]) path.push(cur);
     path.push(port[found]);
@@ -858,7 +867,7 @@ export class Game {
     if (!p || this.phase === 'over' || this.paused) return;
     switch (m.t) {
       case 'spawn': return this.chooseSpawn(pid, m.i | 0);
-      case 'attack': return this.launchAttack(pid, m.i | 0, m.pct);
+      case 'attack': return this.launchAttack(pid, m.i | 0, m.pct, m.port == null ? -1 : m.port | 0);
       case 'cancel': return this.cancelAttack(pid, m.id | 0);
       case 'build': return this.build(pid, String(m.b), m.i | 0);
       case 'split': return this.setSplit(pid, m);

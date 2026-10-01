@@ -2,7 +2,7 @@ import { Net } from './net.js';
 import { Renderer, fmt } from './render.js';
 import { Minimap } from './minimap.js';
 import {
-  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, hexCost, buildError, fortCovered, frontPriority,
+  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, hexCost, buildError, fortCovered, frontPriority, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -38,7 +38,9 @@ const G = {
   split: { army: 70, eco: 20, def: 10 },
   laterReqs: new Set(), // nabídky odložené tlačítkem „Později“, klíč `ally:id` / `pact:id`
   myBorder: new Set(),
+  ownerVer: 0, // roste s každou změnou vlastníků (klíč pro cache v reachable)
   preview: null, previewOn: false, // odhad dobytého území pro hex pod myší
+  port: -1, // vybraný vlastní přístav, ze kterého pluje příští loď (-1 = nejbližší)
   hoverAct: null, // co udělá klik v režimu útoku: 'attack' | 'boat' | 'bad' (ikona u kurzoru)
   hexesAround(i, r) { return hexesWithin(i, r, this.nb); },
   spawnOk(i) {
@@ -383,11 +385,12 @@ function applyTick(m, initial) {
     G.owner[i] = o;
     if (!initial && m.phase !== 'spawn') renderer.flash(i);
   }
-  if (ch.length || initial) renderer.ownersDirty = true;
+  if (ch.length || initial) { renderer.ownersDirty = true; G.ownerVer++; }
   if (m.bch.length) {
     for (let k = 0; k < m.bch.length; k += 2) G.building[m.bch[k]] = m.bch[k + 1];
     rebuildBuildingList();
   }
+  if (G.port >= 0 && (G.owner[G.port] !== G.pid || G.building[G.port] !== BUILDINGS.port.id)) G.port = -1;
   if (m.pk) {
     G.pockets = m.pk;
     G.cut.fill(0);
@@ -548,7 +551,8 @@ function updateHud() {
 function renderHint() {
   let h;
   if (G.phase === 'spawn') h = '<b>Klik</b> na pevninu = start tady. Výběr můžeš měnit až do konce odpočtu.';
-  else if (G.mode === 'attack') h = '<b>Klik</b> na sousední území = útok směrem ke kliknutí · <b>tažení</b> = posun · <b>kolečko</b> = zoom';
+  else if (G.mode === 'attack' && G.port >= 0) h = '⚓ <b>Přístav vybrán:</b> klik na pobřeží = vyslat odtud loď · <b>Esc</b> / pravé tlačítko = zrušit výběr';
+  else if (G.mode === 'attack') h = '<b>Klik</b> na sousední území = útok směrem ke kliknutí · <b>klik na svůj přístav</b> = odtud poplují lodě · <b>tažení</b> = posun · <b>kolečko</b> = zoom';
   else { const b = BUILDINGS[G.mode]; h = `<b>Klik</b> na své území = postavit ${b.name.toLowerCase()} · ${b.desc} · <b>Esc</b> = zrušit`; }
   setHTML($('#hint'), h);
 }
@@ -833,6 +837,10 @@ function tooltipHtml(i) {
       const b = BUILDINGS[G.mode];
       h += err ? `<div class="tt-action bad">${err}</div>`
         : `<div class="tt-action ok">Klik = postavit ${b.name.toLowerCase()} za ${buildCost(G.mode, p.c[G.mode])} zlata</div>`;
+    } else if (bid === BUILDINGS.port.id) {
+      h += `<div class="tt-action ok">${G.port === i ? 'Klik = zrušit výběr přístavu' : 'Klik = vybrat přístav, odkud poplují lodě'}</div>`;
+    } else if (G.port >= 0) {
+      h += '<div class="tt-action ok">Klik = zrušit výběr přístavu</div>';
     }
     return h;
   }
@@ -856,12 +864,18 @@ function tooltipHtml(i) {
   const rel = relation(q);
   const send = Math.floor(p.tr * G.pct);
   const peace = rel.ally || rel.truce || rel.pact;
-  G.hoverAct = G.myBorder.has(o) && !peace ? 'attack'
-    : !peace && p.c.port > 0 && G.coastal[i] ? 'boat' : 'bad';
+  const canBoat = !peace && p.c.port > 0 && G.coastal[i];
+  // stejné rozhodnutí jako launchAttack na serveru: s přístavem jde na ostrov loď, i když s vlastníkem sousedíme jinde
+  const byLand = G.port < 0 && G.myBorder.has(o) && (p.c.port === 0 || reachable(i));
+  G.hoverAct = peace ? 'bad' : byLand ? 'attack' : G.port >= 0 ? (canBoat ? 'boat' : 'bad') : canBoat ? 'boat' : 'bad';
   if (q && rel.ally) h += '<div class="tt-action bad">Spojenec – útok není možný.</div>';
   else if (q && rel.pact) h += `<div class="tt-action ${rel.pactEnd ? 'warnc' : 'bad'}">${rel.pactEnd ? `Vypovězený pakt o neútočení platí ještě ${rel.pactEnd} s.` : 'Pakt o neútočení – útok není možný.'}</div>`;
   else if (q && rel.truce) h += `<div class="tt-action warnc">Příměří ještě ${rel.truce} s.</div>`;
-  else if (G.myBorder.has(o)) {
+  else if (G.port >= 0) {
+    h += canBoat ? `<div class="tt-action ok">Klik = vyslat loď z vybraného přístavu s ${fmt(send)} vojáky</div>`
+      : '<div class="tt-action bad">Loď může přistát jen na pobřeží.</div>';
+  }
+  else if (byLand) {
     G.previewOn = true;
     h += `<div class="tt-action ok">Klik = útok s ${fmt(send)} vojáky (≈ ${fmt(updatePreview(o, send))} hexů)</div>`;
   }
@@ -957,6 +971,7 @@ function updateTooltip() {
 
 function setMode(mode) {
   G.mode = mode;
+  G.port = -1;
   for (const b of $$('.mode')) b.classList.toggle('active', b.dataset.mode === mode);
   renderHint();
   if (G.hover >= 0) updateTooltip();
@@ -968,12 +983,33 @@ function setPct(p) {
   updateHud();
 }
 
+// landReachable je BFS přes celý kus pevniny, tooltip se ale překresluje každý tick → výsledek si pamatujeme
+const reachCache = { i: -1, ver: -1, ok: false };
+function reachable(i) {
+  if (reachCache.i !== i || reachCache.ver !== G.ownerVer) {
+    reachCache.i = i;
+    reachCache.ver = G.ownerVer;
+    reachCache.ok = landReachable(i, G.pid, G.owner, G.terrain, G.nb);
+  }
+  return reachCache.ok;
+}
+
+function selectPort(i) {
+  G.port = i;
+  renderHint();
+  if (G.hover >= 0) updateTooltip();
+}
+
 function clickHex(i, shift, at) {
   if (at && G.phase === 'play' && G.mode === 'attack') return net.send({ t: 'cancel', id: at.id });
   if (i < 0 || !me()) return;
   if (G.phase === 'spawn') return net.send({ t: 'spawn', i });
   if (G.phase !== 'play' || !me().alive) return;
-  if (G.mode === 'attack') net.send({ t: 'attack', i, pct: G.pct });
+  if (G.mode === 'attack' && G.owner[i] === G.pid && G.terrain[i] !== T.WATER) {
+    if (G.building[i] === BUILDINGS.port.id) return selectPort(G.port === i ? -1 : i);
+    if (G.port >= 0) return selectPort(-1);
+  }
+  if (G.mode === 'attack') net.send({ t: 'attack', i, pct: G.pct, ...(G.port >= 0 && { port: G.port }) });
   else {
     net.send({ t: 'build', b: G.mode, i });
     if (!shift) setMode('attack');
@@ -1162,7 +1198,7 @@ addEventListener('keydown', (e) => {
   if (k === 'escape') {
     if (menuOpen()) return closeMenu();
     if (!$('#over').classList.contains('hidden')) return $('#over').classList.add('hidden');
-    if (G.mode !== 'attack') return setMode('attack');
+    if (G.mode !== 'attack' || G.port >= 0) return setMode('attack');
     return openMenu();
   }
   if (menuOpen()) return;

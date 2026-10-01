@@ -39,6 +39,23 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 - Nápady na jednorázové akce: mobilizace (zlato → vojáci za nevýhodný kurz), průzkum (odhalí vojáky soupeře), vylepšení budov.
 - Pozor na přibývání tlačítek v UI.
 
+### S6. Opar neznáma (mlha informací)
+- Nezakrývat území: hranice a vlastníci hexů zůstávají vidět všem, jinak trpí diplomacie, obklíčení (S1) a čitelnost.
+- Zakrýt jen informace mimo dohled (dohled = pár hexů od mé hranice, dosah přístavů po moři):
+  - vojáci soupeře jen jako rozmezí („~2–5 tis.“), přesně jen u sousedů v dohledu,
+  - budovy (pevnosti, továrny, přístavy) skryté,
+  - lodě na moři skryté, dokud se nepřiblíží (překvapivé vylodění),
+  - u cizích útoků jen to, že probíhají.
+- Zapadá do S5: průzkum za zlato (odhalí hráče na ~30 s), případně strážní věž s dohledem.
+- Volitelné nastavení místnosti (vypnuto / zapnuto).
+- Technicky:
+  - Filtrovat na serveru, jinak to jde obejít v devtools. `broadcast()` dnes posílá všem stejný `tick`. Nově se `pl`, `at`, `bo` a `bch` sestaví pro každého hráče zvlášť, `ch` zůstane společné. Při vstupu hexu do dohledu poslat i jeho budovy.
+  - Výpočet dohledu a zaokrouhlování odhadů dát do `shared/rules.js`.
+  - Na klientovi musí P1 (síla na hranici) a `estimateConquest` u hráčů mimo dohled počítat s odhadem a ukázat nejistotu.
+  - Diváci a obrazovka konce hry vidí všechno.
+  - Boti zatím čtou plný stav. Omezit je lze později, třeba jen na obtížnosti „snadná“.
+- Rizika: hůř se odhaduje síla soupeře (hlavně pro nováčky) a víc dat se posílá po síti (jedna zpráva na každého člověka za tick).
+
 ## Přehlednost
 
 ### P1. Síla na hranici ✅ hotovo

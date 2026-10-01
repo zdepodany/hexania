@@ -722,6 +722,18 @@ export class Renderer {
       if (small) ctx.font = `${S * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
     }
 
+    // vybraný přístav, ze kterého poplují lodě
+    if (G.port >= 0) {
+      const [x, y] = this.center(G.port);
+      ctx.strokeStyle = `rgba(255,255,255,${0.6 + 0.4 * pulse})`;
+      ctx.lineWidth = 2.5 / this.cam.z + 1;
+      ctx.setLineDash([S * 0.35, S * 0.25]);
+      ctx.beginPath();
+      ctx.arc(x, y, S * (1.05 + 0.15 * pulse), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     // ikona „nesená“ kurzorem, přichycená k hexu pod myší: budova ve stavebním režimu, meč/loď při útoku
     const pl = G.players[G.pid];
     if (hv >= 0 && G.phase === 'play' && pl) {

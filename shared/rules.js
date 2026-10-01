@@ -167,6 +167,27 @@ export function fortCovered(i, owner, building, nb, site) {
   return false;
 }
 
+/**
+ * Dá se k hexu i dojít po souši? Tj. souvislý kus pevniny jeho vlastníka, na kterém i leží,
+ * sousedí s územím hráče pid. Když ne (typicky ostrov), útok na něj míří lodí.
+ */
+export function landReachable(i, pid, owner, terrain, nb) {
+  const o = owner[i];
+  const seen = new Uint8Array(owner.length);
+  const queue = [i];
+  seen[i] = 1;
+  for (let k = 0; k < queue.length; k++) {
+    const c = queue[k];
+    for (let d = 0; d < 6; d++) {
+      const n = nb[c * 6 + d];
+      if (n < 0 || seen[n] || terrain[n] === T.WATER) continue;
+      if (owner[n] === pid) return true;
+      if (owner[n] === o) { seen[n] = 1; queue.push(n); }
+    }
+  }
+  return false;
+}
+
 /** Vrátí text chyby, nebo null, pokud se dá stavět. */
 export function buildError(type, i, pid, owner, building, terrain, nb, gold, count, site) {
   if (!BUILDINGS[type]) return 'Neznámá budova.';
