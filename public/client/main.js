@@ -1,5 +1,6 @@
 import { Net } from './net.js';
 import { Renderer, fmt } from './render.js';
+import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
   T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, hexCost, buildError, fortCovered, frontPriority, landReachable,
@@ -53,7 +54,30 @@ const G = {
 let room = null;
 let screen = 'menu';
 
-const renderer = new Renderer($('#map'));
+// ------------------------------------------------------------------ nastavení grafiky (uložené v prohlížeči)
+
+const GFX_PRESETS = {
+  high: { scale: 'native', fps: 60, front: 'glow', fx: 'full' },
+  medium: { scale: '1', fps: 60, front: 'glow', fx: 'full' },
+  low: { scale: '0.75', fps: 30, front: 'lines', fx: 'reduced' },
+};
+const GFX_NAMES = { high: 'Vysoká', medium: 'Střední', low: 'Nízká' };
+const gfx = (() => {
+  let saved = {};
+  try { saved = JSON.parse(store.get('hx_gfx', '{}')) || {}; } catch { /* poškozený záznam → výchozí */ }
+  const g = { preset: 'high', ...GFX_PRESETS.high, frontPrev: 'glow', renderer: 'gl', auto: true, ...saved };
+  if (!saved.front && store.get('hx_front', 'on') === 'off') g.front = 'off'; // dřívější přepínač klávesou B
+  return g;
+})();
+
+// Plocha mapy ve WebGL2; bez něj (nebo s ?gl=0 v adrese, nebo s 2D v nastavení) původní 2D vykreslování.
+function makeRenderer(canvas) {
+  if (gfx.renderer !== '2d' && new URLSearchParams(location.search).get('gl') !== '0') {
+    try { return new GLRenderer(canvas); } catch (e) { console.warn('WebGL nejde použít, kreslím ve 2D:', e); }
+  }
+  return new Renderer(canvas);
+}
+const renderer = makeRenderer($('#map'));
 const minimap = new Minimap($('#minimap'), renderer);
 const net = new Net(onMessage, onStatus);
 
@@ -1150,12 +1174,64 @@ function toggleMinimap() {
 $('#mm-toggle').onclick = toggleMinimap;
 if (store.get('hx_minimap', 'on') === 'off') toggleMinimap();
 
-function toggleFront() {
-  renderer.frontOn = !renderer.frontOn;
-  store.set('hx_front', renderer.frontOn ? 'on' : 'off');
-  toast(renderer.frontOn ? 'Síla na hranici: zapnuto' : 'Síla na hranici: vypnuto');
+function applyGfx() {
+  renderer.setPixelRatio(gfx.scale === 'native' ? Infinity : Number(gfx.scale));
+  renderer.setFront(gfx.front);
+  renderer.fx = gfx.fx === 'full';
+  frameMinMs = 1000 / gfx.fps - 1;
 }
-renderer.frontOn = store.get('hx_front', 'on') !== 'off';
+
+function matchPreset() {
+  return Object.keys(GFX_PRESETS).find((p) => Object.entries(GFX_PRESETS[p]).every(([k, v]) => gfx[k] === v)) ?? 'custom';
+}
+
+function setGfx(changes) {
+  Object.assign(gfx, changes);
+  if (gfx.front !== 'off') gfx.frontPrev = gfx.front;
+  gfx.preset = matchPreset();
+  store.set('hx_gfx', JSON.stringify(gfx));
+  applyGfx();
+  renderGfx();
+}
+
+function renderGfx() {
+  for (const seg of $$('#gfx [data-gfx-key]')) {
+    const v = String(gfx[seg.dataset.gfxKey]);
+    for (const b of seg.children) b.classList.toggle('on', b.dataset.v === v);
+  }
+  $('#gfx-auto').checked = gfx.auto;
+  $('#gfx-preset-hint').textContent = gfx.preset === 'custom' ? 'Vlastní nastavení.' : '';
+  const dpr = window.devicePixelRatio || 1;
+  $('#gfx-scale-hint').textContent = dpr > 1
+    ? `Plné = ${String(Math.round(dpr * 100) / 100).replace('.', ',')}× ostřejší displej, ale až ${Math.round(dpr * dpr)}× víc pixelů k vykreslení. Na slabším počítači pomůže nejvíc.`
+    : 'Tvůj displej nemá vyšší rozlišení, Plné a Standardní vypadají stejně. Úsporné kreslí méně pixelů, obraz je mírně rozmazaný.';
+  const glNow = !!renderer.gl;
+  const glBtn = $('#gfx [data-gfx-key="renderer"] [data-v="gl"]');
+  const glMissing = !glNow && gfx.renderer === 'gl';
+  glBtn.disabled = glMissing;
+  $('#gfx-renderer-hint').textContent = glMissing ? 'Tvůj prohlížeč WebGL2 nepodporuje, kreslí se ve 2D.'
+    : (gfx.renderer === 'gl') !== glNow ? 'Změna se projeví po obnovení stránky (F5). Rozehraná hra se znovu připojí.'
+    : 'WebGL je rychlejší. 2D je záloha pro prohlížeče, kde WebGL dělá potíže.';
+}
+
+function openGfx() {
+  renderGfx();
+  $('#gfx').classList.remove('hidden');
+}
+for (const b of $$('[data-gfx]')) b.onclick = openGfx;
+$('#gfx').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-gfx-key] button');
+  if (!b || b.disabled) return;
+  const key = b.parentElement.dataset.gfxKey, v = b.dataset.v;
+  if (key === 'preset') setGfx(GFX_PRESETS[v]);
+  else setGfx({ [key]: key === 'fps' ? Number(v) : v });
+});
+$('#gfx-auto').onchange = (e) => setGfx({ auto: e.target.checked });
+
+function toggleFront() {
+  setGfx({ front: gfx.front === 'off' ? gfx.frontPrev : 'off' });
+  toast(`Síla na hranici: ${{ glow: 'záře', lines: 'čáry', off: 'vypnuto' }[gfx.front]}`);
+}
 
 // Rozdělení příjmu: posun jednoho posuvníku poměrně upraví ostatní, součet je vždy 100 %
 let splitTimer = null;
@@ -1228,6 +1304,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'h' || k === '?') return toggleHelp();
   if (k === 'escape' && !$('#help').classList.contains('hidden')) return toggleHelp(false);
+  if (k === 'escape' && !$('#gfx').classList.contains('hidden')) return $('#gfx').classList.add('hidden');
   if (screen !== 'game') return;
   if (k === 'escape') {
     if (menuOpen()) return closeMenu();
@@ -1545,19 +1622,41 @@ function updatePerf(now, ms) {
   if (dt < 1000) return;
   const st = renderer.stats;
   const avg = (sum, n) => (n ? sum / n : 0).toFixed(1);
-  perf.el.innerHTML = `<b>${Math.round((perf.frames * 1000) / dt)} FPS</b>`
+  perf.el.innerHTML = `<b>${Math.round((perf.frames * 1000) / dt)} FPS</b> ${renderer.gl ? 'WebGL' : '2D'}`
     + ` · snímek ${avg(perf.work, perf.frames)} ms (max ${perf.max.toFixed(1)})`
     + `<br>tick ${avg(perf.tick, perf.ticks)} ms · území ${avg(st.owner, st.ownerN)} ms (${st.ownerN}×, ${st.tiles} dlaždic)`
     + ` · hranice ${avg(st.front, st.frontN)} ms (${st.frontN}×)`;
   resetPerf(now);
 }
 
-// Na 120Hz displejích (ProMotion) by se kreslilo dvakrát častěji, než je potřeba → strop 60 FPS.
-const FRAME_MIN_MS = 1000 / 60 - 1;
+// Automatické snížení kvality: když hra 10 s v kuse nestíhá ani dvě třetiny nastavených snímků,
+// sníží se předvolba o stupeň. Okna s dlouhou mezerou (karta na pozadí, škrcení prohlížečem) se nepočítají.
+const autoQ = { t0: 0, last: 0, n: 0, gap: false, strikes: 0 };
+function autoQuality(now) {
+  const q = autoQ;
+  if (now - q.last > 1000) q.gap = true;
+  q.last = now;
+  q.n++;
+  const dt = now - q.t0;
+  if (dt < 5000) return;
+  const slow = gfx.auto && !q.gap && G.phase === 'play' && document.visibilityState === 'visible' && (q.n * 1000) / dt < gfx.fps * 0.66;
+  Object.assign(q, { t0: now, n: 0, gap: false });
+  if (!slow) { q.strikes = 0; return; }
+  if (++q.strikes < 2) return;
+  q.strikes = 0;
+  const next = gfx.preset === 'high' ? 'medium' : gfx.preset !== 'low' ? 'low' : null;
+  if (!next) return;
+  setGfx(GFX_PRESETS[next]);
+  toast(`Hra se trhá, grafika snížena na „${GFX_NAMES[next]}“. Změníš v Menu → Grafika.`);
+}
+
+// Na 120Hz displejích (ProMotion) by se kreslilo dvakrát častěji, než je potřeba → strop 60 FPS (nebo 30 podle nastavení).
+let frameMinMs = 1000 / 60 - 1;
+applyGfx();
 let lastDraw = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  if (now - lastDraw < FRAME_MIN_MS) return;
+  if (now - lastDraw < frameMinMs) return;
   lastDraw = now;
   if (screen === 'game') {
     const t0 = performance.now();
@@ -1566,6 +1665,7 @@ function frame(now) {
     renderAlertArrows();
     if (!$('#game').classList.contains('mm-off')) minimap.draw();
     if (perf.on) updatePerf(now, performance.now() - t0);
+    autoQuality(now);
   }
   else lastFrame = now;
 }

@@ -51,6 +51,16 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
   - The owner overlay (fills, borders, name-label positions) is redrawn to a second offscreen canvas only when `ownersDirty` is set.
   - Each frame composites both layers and then draws flashes, buildings, boats, labels and hover previews.
   - `ownersVersion` increments on each owner redraw; `minimap.js` uses it to know when to rebuild its base image.
+  - `draw()` is split into `drawMap` (the map surface) and `drawObjects` (icons, text, boats, effects, alerts).
+- `render-gl.js` (`GLRenderer extends Renderer`) is the default and replaces `drawMap` with one WebGL2 full-screen shader pass:
+  - It sits on its own `#map-gl` canvas under `#map`, which stays a transparent 2D overlay for `drawObjects` and receives all input.
+  - Per-hex state lives in small data textures (one texel = one hex): owner + flags (`uHex`), packed front-edge classes (`uFront`) and flash times (`uFlash`). The terrain is drawn once by the 2D code and uploaded as a mipmapped texture.
+  - Change map visuals in both renderers, or in the shader only if the 2D path is being retired.
+  - `?gl=0` in the URL, or a missing WebGL2, falls back to the 2D `Renderer`. The renderer handles WebGL context loss and restore.
+- Graphics settings (`gfx` in `main.js`, saved to localStorage as `hx_gfx`, modal `#gfx`):
+  - Presets: high, medium, low, or custom. The individual options are render pixel-ratio cap, FPS cap, front display (`glow` / `lines` / `off`, also toggled by the B key), effects (`renderer.fx`), and WebGL vs 2D (takes effect after a reload).
+  - `autoQuality` steps the preset down after 10 s below ⅔ of the FPS cap.
+  - New animations should use `renderer.wave()` and respect `renderer.fx`, so that reduced effects stop them.
 - HUD panels are re-rendered every tick. Use `setHTML` (string-diffed) to avoid needless DOM churn.
   - Buttons inside tick-refreshed panels use a delegated `pointerdown` handler on `[data-act]` elements. A `click` would be lost when the element gets replaced between mousedown and mouseup.
   - Anything with a CSS entry animation must not be rebuilt every tick. `renderAllyPopup` keys its rebuild on the set of pending requests and updates only the live numbers.

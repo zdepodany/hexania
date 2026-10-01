@@ -31,7 +31,10 @@
         <input id="code" maxlength="4" placeholder="KÓD" autocomplete="off" />
         <button id="join" class="btn">Připojit se</button>
       </div>
-      <button class="link-btn" data-help>Jak se hraje?</button>
+      <div class="row menu-links">
+        <button class="link-btn" data-help>Jak se hraje?</button>
+        <button class="link-btn" data-gfx>⚙️ Grafika</button>
+      </div>
     </div>
   </section>
 
@@ -246,6 +249,7 @@
       <p id="gm-note" class="muted small"></p>
       <button class="btn primary big" data-close>▶ Pokračovat</button>
       <button class="btn" data-help>❓ Nápověda</button>
+      <button class="btn" data-gfx>⚙️ Grafika</button>
       <button class="btn danger" id="gm-leave">🚪 Opustit hru</button>
       <div id="gm-confirm" class="gm-confirm hidden">
         <p class="small" id="gm-confirm-text"></p>
@@ -254,6 +258,59 @@
           <button class="btn sm primary" id="gm-confirm-yes">Opustit</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ GRAFIKA -->
+  <div id="gfx" class="modal hidden">
+    <div class="card modal-card gfx">
+      <button class="close" data-close>×</button>
+      <h2>⚙️ Grafika</h2>
+      <p class="muted small">Když se hra trhá, sniž kvalitu. Nastavení si prohlížeč zapamatuje.</p>
+      <div class="gfx-row">
+        <span class="gfx-label">Kvalita</span>
+        <div class="seg" data-gfx-key="preset">
+          <button data-v="high">Vysoká</button><button data-v="medium">Střední</button><button data-v="low">Nízká</button>
+        </div>
+        <span class="gfx-hint" id="gfx-preset-hint"></span>
+      </div>
+      <div class="gfx-row">
+        <span class="gfx-label">Rozlišení</span>
+        <div class="seg" data-gfx-key="scale">
+          <button data-v="native">Plné</button><button data-v="1">Standardní</button><button data-v="0.75">Úsporné</button>
+        </div>
+        <span class="gfx-hint" id="gfx-scale-hint"></span>
+      </div>
+      <div class="gfx-row">
+        <span class="gfx-label">Snímky za sekundu</span>
+        <div class="seg" data-gfx-key="fps">
+          <button data-v="60">60</button><button data-v="30">30</button>
+        </div>
+        <span class="gfx-hint">30 snímků šetří výkon i baterii.</span>
+      </div>
+      <div class="gfx-row">
+        <span class="gfx-label">Síla na hranici</span>
+        <div class="seg" data-gfx-key="front">
+          <button data-v="glow">Záře</button><button data-v="lines">Čáry</button><button data-v="off">Vypnuto</button>
+        </div>
+        <span class="gfx-hint">Barva ukazuje, kdo by na hranici vyhrál. Čáry jsou úspornější. Přepíná i klávesa <kbd>B</kbd>.</span>
+      </div>
+      <div class="gfx-row">
+        <span class="gfx-label">Efekty</span>
+        <div class="seg" data-gfx-key="fx">
+          <button data-v="full">Plné</button><button data-v="reduced">Omezené</button>
+        </div>
+        <span class="gfx-hint">Omezené = bez záblesků dobytí, pulzování a rázových vln.</span>
+      </div>
+      <div class="gfx-row">
+        <span class="gfx-label">Vykreslování</span>
+        <div class="seg" data-gfx-key="renderer">
+          <button data-v="gl">WebGL</button><button data-v="2d">2D</button>
+        </div>
+        <span class="gfx-hint" id="gfx-renderer-hint"></span>
+      </div>
+      <label class="gfx-auto"><input type="checkbox" id="gfx-auto" /> Automaticky snížit kvalitu, když se hra trhá</label>
+      <button class="btn primary" data-close>Hotovo</button>
     </div>
   </div>
 

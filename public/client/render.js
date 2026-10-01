@@ -6,21 +6,21 @@ const CORNERS = Array.from({ length: 6 }, (_, k) => {
   const a = (Math.PI / 180) * (60 * k - 30);
   return [S * Math.cos(a), S * Math.sin(a)];
 });
-const FLASH_MS = 700;
+export const FLASH_MS = 700;
 const BOAT_LERP_MS = 250;
 const ALERT_MS = 3500; // jak dlouho varování o útoku přetrvá po poslední ztrátě
 const ALERT_MERGE = S * 22; // ztráty blíž než tohle se slévají do jednoho varování
 const CLASH_MS = 1800; // jak dlouho je vidět střet útoku s protiútokem
 const HIT_MS = 1200; // jak dlouho štítek útoku po střetu svítí
 const TILE_C = 12, TILE_R = 12; // dlaždice vrstvy vlastníků (sloupce × řádky hexů), překreslují se jen změněné
-const FRONT_MIN_MS = 500; // záře na hranici se přebarvuje nejvýš 2× za sekundu
+export const FRONT_MIN_MS = 500; // záře na hranici se přebarvuje nejvýš 2× za sekundu
 const FLASH_STEPS = 8; // záblesky se seskupují podle stáří, ať se nekreslí každý hex zvlášť
 const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const SW = S * SQRT3; // vodorovná vzdálenost středů sousedních hexů
 
 // ------------------------------------------------------------------ barvy
 
-function rgb(hex) {
+export function rgb(hex) {
   const n = parseInt(hex.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
@@ -38,10 +38,10 @@ function mix(h1, h2, t) {
   return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',')})`;
 }
 // síla na hranici: log2(poměr sil) → barva; pořadí od „soused je mnohem silnější“ po „já jsem mnohem silnější“
-const FRONT_COLORS = ['#ff3b30', '#ff9500', '#ffd60a', '#a3e635', '#22c55e'];
+export const FRONT_COLORS = ['#ff3b30', '#ff9500', '#ffd60a', '#a3e635', '#22c55e'];
 const FRONT_STEPS = [-1, -0.35, 0.35, 1];
-const FRONT_GLOW = 2.2; // šířka záře v poloměrech hexu (polovina míří dovnitř mého území)
-const FRONT_ALPHA = 0.8;
+export const FRONT_GLOW = 2.2; // šířka záře v poloměrech hexu (polovina míří dovnitř mého území)
+export const FRONT_ALPHA = 0.8;
 
 const hash = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
 
@@ -61,8 +61,12 @@ export class Renderer {
     this.clashes = []; // střety útoků: { x, y, n, t0 }
     this.atLabels = new Map(); // id útoku -> { x, y, v (zobrazený počet), hit (čas střetu) }
     this.frontOn = true;
+    this.frontMode = 'glow'; // 'glow' = rozmazaná záře, 'lines' = jen obarvené hrany (levnější)
+    this.fx = true; // false = bez záblesků dobytí, pulzování a rázových vln
+    this.maxDpr = Infinity; // strop poměru pixelů plátna (nastavení „Rozlišení“)
     this.frontEdges = null; // moje hranice s hráči: { i, n, d }; null = přepočítat
     this.frontMask = null; // Path2D mého území, ořezává záři
+    this.useFrontMask = true; // WebGL masku nepotřebuje, ořízne záři v shaderu
     this.frontLayer = null; // malá vrstva s rozmazanou září
     this.frontDirty = true; // přebarvit (vojáci se mění každý tick)
     this.frontEmpty = true;
@@ -79,7 +83,7 @@ export class Renderer {
   }
 
   resize() {
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, this.maxDpr);
     this.dpr = dpr;
     this.vw = innerWidth;
     this.vh = innerHeight;
@@ -87,6 +91,26 @@ export class Renderer {
     this.canvas.height = Math.round(this.vh * dpr);
     this.canvas.style.width = this.vw + 'px';
     this.canvas.style.height = this.vh + 'px';
+  }
+
+  setPixelRatio(max) {
+    this.maxDpr = max;
+    this.resize();
+  }
+
+  /** Režim síly na hranici: 'glow' | 'lines' | 'off'. */
+  setFront(mode) {
+    this.frontOn = mode !== 'off';
+    if (this.frontOn) this.frontMode = mode;
+    this.frontKs = null;
+    this.frontCleared = false;
+    this.frontDirty = true;
+    this.frontAt = -Infinity;
+  }
+
+  /** Pulzování animací; s omezenými efekty stojí na místě. */
+  wave(now, period) {
+    return this.fx ? Math.sin(now / period) : 0;
   }
 
   center(i) {
@@ -97,7 +121,7 @@ export class Renderer {
 
   cursorIcon(ctx, i, icon, ok, color, now) {
     const [x, y] = this.center(i);
-    const r = S * (0.72 + (ok ? 0.06 * Math.sin(now / 200) : 0));
+    const r = S * (0.72 + (ok ? 0.06 * this.wave(now, 200) : 0));
     ctx.globalAlpha = ok ? 0.9 : 0.5;
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.strokeStyle = ok ? color : '#ff5a5a';
@@ -418,8 +442,7 @@ export class Renderer {
     if (pid >= 0) {
       for (let i = 0; i < owner.length; i++) {
         if (owner[i] !== pid) continue;
-        const [x, y] = this.center(i);
-        this.hexPath(mask, x, y, 1.02);
+        if (this.useFrontMask) { const [x, y] = this.center(i); this.hexPath(mask, x, y, 1.02); }
         for (let d = 0; d < 6; d++) {
           const n = nb[i * 6 + d];
           if (n >= 0 && owner[n] >= 0 && owner[n] !== pid) edges.push({ i, n, d });
@@ -433,27 +456,20 @@ export class Renderer {
   /**
    * Obarví každou hranu podle poměru „kolik jeho hexů dobudu já“ ku „kolik mých dobude on“.
    * Obojí počítá hexCost ze sdílených pravidel, takže zahrnuje terén, hustotu vojáků, opevnění i pevnosti.
-   * Hrany se tlustě vykreslí do malé vrstvy, rozmažou a ořízne je moje území → záře od hranice dovnitř.
+   * Vrací { edges, ks } (ks[e] = index do FRONT_COLORS, -1 = nekreslit), nebo null, když se nic nezměnilo.
    */
-  buildFront(now) {
+  frontClasses(now) {
     this.frontDirty = false;
     this.frontAt = now;
     const G = this.G;
-    if (!this.frontLayer) {
-      this.frontRes = Math.min(0.3, 1100 / this.worldW, 1100 / this.worldH);
-      this.frontLayer = document.createElement('canvas');
-      this.frontLayer.width = Math.ceil(this.worldW * this.frontRes);
-      this.frontLayer.height = Math.ceil(this.worldH * this.frontRes);
-    }
-    const ctx = this.frontLayer.getContext('2d');
     const me = G.players[G.pid];
     if (!me?.alive || G.phase !== 'play') {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, this.frontLayer.width, this.frontLayer.height);
-      this.frontEmpty = true;
+      if (!this.frontKs) return this.frontCleared ? null : (this.frontCleared = true, { edges: [], ks: new Int8Array(0) });
       this.frontKs = null;
-      return;
+      this.frontCleared = true;
+      return { edges: [], ks: new Int8Array(0) };
     }
+    this.frontCleared = false;
     const fresh = !this.frontEdges;
     if (fresh) this.collectFrontEdges();
     const { owner, terrain, building, nb } = G;
@@ -470,23 +486,40 @@ export class Renderer {
       while (k < FRONT_STEPS.length && lr > FRONT_STEPS[k]) k++;
       ks[e] = k;
     });
-    // stejné hrany ve stejných barvách → vrstva by vyšla stejně, rozmazání je drahé
+    // stejné hrany ve stejných barvách → výsledek by vyšel stejně
     const prev = this.frontKs;
     this.frontKs = ks;
-    if (!fresh && prev && prev.length === ks.length && prev.every((k, e) => k === ks[e])) return;
+    if (!fresh && prev && prev.length === ks.length && prev.every((k, e) => k === ks[e])) return null;
+    return { edges, ks };
+  }
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.frontLayer.width, this.frontLayer.height);
+  /** Hrany se tlustě vykreslí do malé vrstvy, rozmažou a ořízne je moje území → záře od hranice dovnitř. */
+  buildFront(now) {
+    if (!this.frontLayer) {
+      this.frontRes = Math.min(0.3, 1100 / this.worldW, 1100 / this.worldH);
+      this.frontLayer = document.createElement('canvas');
+      this.frontLayer.width = Math.ceil(this.worldW * this.frontRes);
+      this.frontLayer.height = Math.ceil(this.worldH * this.frontRes);
+      this.frontKs = null;
+      this.frontCleared = false;
+    }
+    const fc = this.frontClasses(now);
+    if (!fc) return;
     const paths = FRONT_COLORS.map(() => new Path2D());
     this.frontEmpty = true;
-    edges.forEach(({ i, d }, e) => {
-      if (ks[e] < 0) return;
+    fc.edges.forEach(({ i, d }, e) => {
+      if (fc.ks[e] < 0) return;
       const [x, y] = this.center(i);
       const [ca, cb] = EDGE_CORNERS[d];
-      paths[ks[e]].moveTo(x + CORNERS[ca][0], y + CORNERS[ca][1]);
-      paths[ks[e]].lineTo(x + CORNERS[cb][0], y + CORNERS[cb][1]);
+      paths[fc.ks[e]].moveTo(x + CORNERS[ca][0], y + CORNERS[ca][1]);
+      paths[fc.ks[e]].lineTo(x + CORNERS[cb][0], y + CORNERS[cb][1]);
       this.frontEmpty = false;
     });
+    this.frontLines = paths;
+    if (this.frontMode === 'lines') return; // čáry se kreslí rovnou v drawFront, vrstva se nepoužije
+    const ctx = this.frontLayer.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.frontLayer.width, this.frontLayer.height);
     if (this.frontEmpty) return;
     const fr = this.frontRes;
     ctx.setTransform(fr, 0, 0, fr, 0, 0);
@@ -511,6 +544,12 @@ export class Renderer {
       this.stats.frontN++;
     }
     if (this.frontEmpty) return;
+    if (this.frontMode === 'lines') {
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3;
+      this.frontLines.forEach((p, k) => { ctx.strokeStyle = FRONT_COLORS[k]; ctx.stroke(p); });
+      return;
+    }
     ctx.globalAlpha = FRONT_ALPHA;
     ctx.drawImage(this.frontLayer, 0, 0, this.worldW, this.worldH);
     ctx.globalAlpha = 1;
@@ -545,9 +584,8 @@ export class Renderer {
     }
   }
 
-  /** Odříznuté území je šrafované, obklíčené kapsy blikají a ukazují odpočet do kapitulace. */
+  /** Odříznuté území je šrafované, obklíčené kapsy blikají (odpočet do kapitulace kreslí drawSiegeTimers). */
   drawPockets(ctx, now) {
-    if (this.pocketsDirty) this.buildPockets();
     if (!this.G.pockets.length) return;
     if (!this.hatch) {
       const c = document.createElement('canvas');
@@ -564,7 +602,7 @@ export class Renderer {
     }
     ctx.fillStyle = this.hatch;
     ctx.fill(this.pocketCut);
-    const blink = 0.5 + 0.5 * Math.sin(now / 180);
+    const blink = 0.5 + 0.5 * this.wave(now, 180);
     for (const s of this.sieges) {
       ctx.fillStyle = `rgba(255,40,40,${0.12 + 0.28 * blink})`;
       ctx.fill(s.path);
@@ -572,6 +610,9 @@ export class Renderer {
       ctx.lineWidth = 2 / this.cam.z + 0.5;
       ctx.stroke(s.path);
     }
+  }
+
+  drawSiegeTimers(ctx) {
     for (const s of this.sieges) {
       const left = Math.max(0, Math.ceil(s.pk.end - this.G.time));
       this.text(ctx, `⛓️ ${left} s`, s.x, s.y, Math.max(S * 0.8, 11 / this.cam.z), '#ffd6d6', 700);
@@ -579,7 +620,7 @@ export class Renderer {
   }
 
   flash(i) {
-    this.flashes.set(i, performance.now());
+    if (this.fx) this.flashes.set(i, performance.now());
   }
 
   // Střet útoku s protiútokem: záblesk v místě srážky a plovoucí ztráta; přeživší útok krátce zrudne.
@@ -708,29 +749,47 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#132f4a';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    const G = this.G;
-    if (!G) return;
-    if (this.ownersDirty || this.dirtyTiles.size) {
-      const t0 = performance.now();
-      if (this.ownersDirty) this.redrawOwners(); else this.redrawOwnerTiles();
-      this.ownersDirty = false;
-      this.computeLabels();
-      this.ownersVersion++;
-      this.frontEdges = null;
-      this.stats.owner += performance.now() - t0;
-      this.stats.ownerN++;
-    }
-
+    if (!this.G) return;
+    this.syncOwners();
+    if (this.pocketsDirty) this.buildPockets();
     const now = performance.now();
-    // viditelný výřez světa s rezervou; co je mimo, se nekreslí
-    const m = S * 2;
-    const vx0 = this.cam.x - m, vy0 = this.cam.y - m;
-    const vx1 = this.cam.x + this.vw / this.cam.z + m, vy1 = this.cam.y + this.vh / this.cam.z + m;
-    const vis = (x, y) => x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1;
-    if (this.alerts.length) this.alerts = this.alerts.filter((a) => now - a.tLast < ALERT_MS);
+    const vis = this.viewTest();
     const z = this.cam.z * this.dpr;
     ctx.setTransform(z, 0, 0, z, -this.cam.x * z, -this.cam.y * z);
     ctx.imageSmoothingEnabled = true;
+    this.drawMap(ctx, now, vis);
+    this.drawObjects(ctx, now, vis);
+  }
+
+  /** Změna vlastníků → překreslit vrstvu území, přepočítat jména a hranice. */
+  syncOwners() {
+    if (!this.ownersDirty && !this.dirtyTiles.size) return;
+    const t0 = performance.now();
+    this.paintOwnerChanges();
+    this.ownersDirty = false;
+    this.dirtyTiles.clear();
+    this.computeLabels();
+    this.ownersVersion++;
+    this.frontEdges = null;
+    this.stats.owner += performance.now() - t0;
+    this.stats.ownerN++;
+  }
+
+  paintOwnerChanges() {
+    if (this.ownersDirty) this.redrawOwners(); else this.redrawOwnerTiles();
+  }
+
+  /** Viditelný výřez světa s rezervou; co je mimo, se nekreslí. */
+  viewTest() {
+    const m = S * 2;
+    const vx0 = this.cam.x - m, vy0 = this.cam.y - m;
+    const vx1 = this.cam.x + this.vw / this.cam.z + m, vy1 = this.cam.y + this.vh / this.cam.z + m;
+    return (x, y) => x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1;
+  }
+
+  /** Plocha mapy: terén, území, záře na hranici, kapsy, záblesky a náhledy pod kurzorem. */
+  drawMap(ctx, now, vis) {
+    const G = this.G;
     ctx.drawImage(this.terrainLayer, 0, 0, this.worldW, this.worldH);
     ctx.drawImage(this.ownerLayer, 0, 0, this.worldW, this.worldH);
     this.drawFront(ctx, now);
@@ -757,7 +816,7 @@ export class Renderer {
     const hv = G.hover;
     if (hv >= 0 && G.previewOn && G.preview?.hexes.length) {
       const me = G.players[G.pid];
-      ctx.fillStyle = rgba(me.color, 0.3 + 0.12 * Math.sin(now / 260));
+      ctx.fillStyle = rgba(me.color, 0.3 + 0.12 * this.wave(now, 260));
       ctx.beginPath();
       for (const i of G.preview.hexes) { const [x, y] = this.center(i); this.hexPath(ctx, x, y, 0.98); }
       ctx.fill();
@@ -765,10 +824,8 @@ export class Renderer {
 
     // náhled: dosah pevnosti / spawnu
     if (hv >= 0) {
-      let area = null, color = 'rgba(255,255,255,0.9)';
-      if (G.phase === 'spawn') { area = G.hexesAround(hv, 2); color = G.spawnOk(hv) ? 'rgba(255,255,255,0.95)' : 'rgba(255,90,90,0.95)'; }
-      else if (G.mode === 'fort') area = G.hexesAround(hv, 2);
-      else if (G.building[hv] === BUILDINGS.fort.id) area = G.hexesAround(hv, 2);
+      const { area, bad } = this.hoverArea();
+      const color = bad ? 'rgba(255,90,90,0.95)' : 'rgba(255,255,255,0.95)';
       if (area) {
         ctx.fillStyle = 'rgba(255,255,255,0.14)';
         ctx.beginPath();
@@ -782,9 +839,26 @@ export class Renderer {
       this.hexPath(ctx, x, y, 1);
       ctx.stroke();
     }
+  }
+
+  /** Dosah pevnosti / spawnu pod kurzorem (area = null, když se nic neukazuje); bad = spawn tu nejde. */
+  hoverArea() {
+    const G = this.G, hv = G.hover;
+    if (hv < 0) return { area: null, bad: false };
+    if (G.phase === 'spawn') return { area: G.hexesAround(hv, 2), bad: !G.spawnOk(hv) };
+    if (G.mode === 'fort' || G.building[hv] === BUILDINGS.fort.id) return { area: G.hexesAround(hv, 2), bad: false };
+    return { area: null, bad: false };
+  }
+
+  /** Vše nad plochou mapy: budovy, ikony, lodě, popisky, efekty a varování. */
+  drawObjects(ctx, now, vis) {
+    const G = this.G;
+    const hv = G.hover;
+    if (this.alerts.length) this.alerts = this.alerts.filter((a) => now - a.tLast < ALERT_MS);
+    this.drawSiegeTimers(ctx);
 
     // cíle mých útoků
-    const pulse = 0.5 + 0.5 * Math.sin(now / 220);
+    const pulse = 0.5 + 0.5 * this.wave(now, 220);
     for (const at of G.attacks) {
       if (at.a !== G.pid) continue;
       const [x, y] = this.center(at.tg);
@@ -959,18 +1033,20 @@ export class Renderer {
     this.clashes = this.clashes.filter((c) => now - c.t0 < CLASH_MS);
     for (const c of this.clashes) {
       const k = (now - c.t0) / CLASH_MS;
-      // rázová vlna
-      const ring = Math.min(1, k * 3);
-      ctx.strokeStyle = `rgba(255,200,80,${0.9 * (1 - ring)})`;
-      ctx.lineWidth = (5 * (1 - ring) + 1) / this.cam.z + 1;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, S * (0.6 + 3.2 * ring), 0, Math.PI * 2);
-      ctx.stroke();
-      if (k < 0.25) {
-        ctx.fillStyle = `rgba(255,240,200,${0.8 * (1 - k * 4)})`;
+      // rázová vlna (jen s plnými efekty)
+      if (this.fx) {
+        const ring = Math.min(1, k * 3);
+        ctx.strokeStyle = `rgba(255,200,80,${0.9 * (1 - ring)})`;
+        ctx.lineWidth = (5 * (1 - ring) + 1) / this.cam.z + 1;
         ctx.beginPath();
-        ctx.arc(c.x, c.y, S * (0.5 + 1.2 * k * 4), 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(c.x, c.y, S * (0.6 + 3.2 * ring), 0, Math.PI * 2);
+        ctx.stroke();
+        if (k < 0.25) {
+          ctx.fillStyle = `rgba(255,240,200,${0.8 * (1 - k * 4)})`;
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, S * (0.5 + 1.2 * k * 4), 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       // plovoucí ztráta
       const fs = Math.max(S * 1.1, 16 / this.cam.z) * (k < 0.12 ? 0.6 + k / 0.12 * 0.6 : 1.2 - 0.2 * Math.min(1, (k - 0.12) * 3));
