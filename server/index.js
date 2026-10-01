@@ -6,15 +6,36 @@ import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { Game, MAP_SIZES, CHEATS } from './game.js';
 import { R, PLAYER_COLORS, SPEEDS } from '../shared/rules.js';
+import { startLan, isLanRequest, SERVER_NAME } from './lan.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_MEMBERS = 12;
+// Na veřejném serveru vypnout (LAN_DISCOVERY=0): jinak zbytečně broadcastuje do sítě datacentra
+const LAN_DISCOVERY = process.env.LAN_DISCOVERY !== '0';
 
 const app = express();
 app.use(express.static(path.join(root, '../public')));
 app.use('/shared', express.static(path.join(root, '../shared')));
 app.get('/health', (_req, res) => res.send('ok'));
+
+/** Místnosti tohoto serveru, ke kterým se dá připojit (ne plné, ne opuštěné). */
+function openRooms() {
+  const out = [];
+  for (const r of rooms.values()) {
+    const live = r.members.filter((m) => m.connected);
+    if (r.solo || !live.length || r.members.length >= MAX_MEMBERS) continue;
+    const host = r.members.find((m) => m.pubId === r.hostId);
+    out.push({ code: r.code, host: host?.name || '', players: live.length, inGame: !!r.game, mapSize: r.settings.mapSize });
+  }
+  return out;
+}
+let remoteServers = () => [];
+app.get('/api/lan', (req, res) => {
+  if (!LAN_DISCOVERY || !isLanRequest(req)) return res.status(404).end();
+  res.set('Cache-Control', 'no-store');
+  res.json({ servers: [{ url: null, name: SERVER_NAME, rooms: openRooms() }, ...remoteServers()] });
+});
 
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -70,6 +91,7 @@ class Room {
     this.hostId = null;
     this.settings = { ...DEFAULT_SETTINGS };
     this.cheats = false; // záměrně mimo settings: stav posíláme jen hostiteli
+    this.solo = false; // hra pro jednoho hráče: nikdo další se nepřipojí a v síti není vidět
     this.game = null;
     this.timer = null;
     this.cleanup = null;
@@ -96,6 +118,7 @@ class Room {
       code: this.code,
       settings: this.settings,
       inGame: !!this.game,
+      solo: this.solo,
       host: this.hostId,
       members: this.members.map((m) => ({ id: m.pubId, name: m.name, color: m.color, connected: m.connected, playing: m.pid >= 0 })),
     };
@@ -169,6 +192,7 @@ wss.on('connection', (ws) => {
       if (token.length < 8) return reply({ t: 'error', text: 'Neplatné připojení.' });
       if (m.create) {
         room = new Room(newCode());
+        room.solo = !!m.solo;
         rooms.set(room.code, room);
       } else {
         room = rooms.get(String(m.room || '').toUpperCase().trim());
@@ -181,6 +205,7 @@ wss.on('connection', (ws) => {
         member.ws = ws;
         member.connected = true;
       } else {
+        if (room.solo && room.members.length) return reply({ t: 'error', text: 'Tohle je hra pro jednoho hráče.', fatal: true });
         if (room.members.length >= MAX_MEMBERS) return reply({ t: 'error', text: 'Místnost je plná.', fatal: true });
         member = { token, pubId: nextPubId++, name: cleanName(m.name), color: null, ws, connected: true, pid: -1 };
         member.color = room.freeColor(m.color, member);
@@ -258,6 +283,7 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, () => {
+  if (LAN_DISCOVERY) remoteServers = startLan(server.address().port, openRooms);
   console.log(`\n  Hexovia běží na http://localhost:${PORT}`);
   for (const list of Object.values(networkInterfaces())) {
     for (const a of list || []) {

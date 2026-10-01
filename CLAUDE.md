@@ -40,6 +40,8 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 - Reconnecting with the same token reattaches the member to the running game, and the server re-sends `init`.
 - `member.pid` maps a room member to a game player id; -1 means spectator.
 - The game talks back through the `emit(pid | null, msg)` callback (`null` broadcasts to everyone). Events for bots are dropped.
+- The main menu offers two modes: Singleplayer (`hello` with `solo: true` → `room.solo`; nobody else can join, the room is hidden from the LAN list, and the lobby shows no code or invite link) and Multiplayer over LAN (enabled only when `/api/lan` answers). Menu buttons use `.play-mode`; `.mode` belongs to the in-game mode bar. Invite links `?r=CODE` work on any server.
+- LAN discovery (`server/lan.js`): every server UDP-broadcasts its open rooms on port 41234 (`LAN_PORT`) every 2 s and collects other servers' beacons. `GET /api/lan` returns `{ servers: [{ url, name, rooms }] }` (this server first with `url: null`, `name` = hostname; servers without rooms are listed too, shown in the `#lan-side` panel next to the menu), but only to clients with a private IP and no proxy/forwarded headers (otherwise 404, and the menu section stays hidden). Disable with `LAN_DISCOVERY=0` on public servers. Joining a room on another server navigates to `http://ip:port/?r=CODE&n=name&c=color`.
 - Test cheats (`CHEATS.md`) are typed into chat. `index.js` intercepts them when the host enabled `room.cheats` and replies only to the sender. `room.cheats` is kept out of `settings`; it is sent to all members in `room` messages, but only the host can toggle it.
 
 **Bots (`server/bot.js`)** run in-process inside `Game.tick` and call the same public methods as humans, e.g. `launchAttack`, `build`, `proposeAlly`. Human alliance offers to a bot are answered with a delay through `pendingAlly`.
@@ -67,4 +69,4 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 
 ## Deployment notes (from README)
 
-The game keeps all state in process memory, so it needs a single long-running Node process with WebSocket support (e.g. Render, Railway, Fly.io; start command `npm start`). For quick play over the internet, run `npx cloudflared tunnel --url http://localhost:3000`.
+The game keeps all state in process memory, so it needs a single long-running Node process with WebSocket support (e.g. Render, Railway, Fly.io; start command `npm start`; set `LAN_DISCOVERY=0`). For quick play over the internet, run `npx cloudflared tunnel --url http://localhost:3000`.

@@ -12,6 +12,7 @@
 <body>
   <!-- ============================================================ MENU -->
   <section id="menu" class="screen">
+    <div class="menu-wrap">
     <div class="card menu-card">
       <div class="logo"><span class="logo-hex"></span>Hexovia</div>
       <p class="tagline">Strategická hra o území pro partu kamarádů</p>
@@ -21,22 +22,47 @@
           <span>Tvoje jméno</span>
           <input id="name" maxlength="16" placeholder="Např. Karel" autocomplete="off" />
         </label>
-        <div class="field">
-          <span>Barva</span>
-          <div id="colors" class="swatches"></div>
-        </div>
       </div>
 
-      <button id="create" class="btn primary big">Založit novou hru</button>
-      <div class="divider"><span>nebo se připoj ke kamarádovi</span></div>
-      <div class="join-row">
-        <input id="code" maxlength="4" placeholder="KÓD" autocomplete="off" />
-        <button id="join" class="btn">Připojit se</button>
+      <div id="modes" class="play-modes">
+        <button id="mode-solo" class="play-mode">
+          <span class="play-icon">🎯</span>
+          <span class="play-text"><b>Singleplayer</b><span>Trénink proti botům, jen pro tebe</span></span>
+        </button>
+        <button id="mode-lan" class="play-mode" disabled>
+          <span class="play-icon">📡</span>
+          <span class="play-text"><b>Multiplayer</b><span id="lan-hint">Hledám server v síti…</span></span>
+        </button>
+      </div>
+
+      <div id="lan" class="lan hidden">
+        <div class="lan-head">
+          <button id="lan-back" class="link-btn">← Zpět</button>
+          <b>📡 Multiplayer</b>
+        </div>
+        <button id="create" class="btn primary big">Založit hru v síti</button>
+        <div class="divider"><span>nebo zadej kód</span></div>
+        <div class="join-row">
+          <input id="code" maxlength="4" placeholder="KÓD" autocomplete="off" />
+          <button id="join" class="btn">Připojit se</button>
+        </div>
       </div>
       <div class="row menu-links">
         <button class="link-btn" data-help>❓ Jak se hraje?</button>
         <button class="link-btn" data-gfx>⚙️ Grafika</button>
       </div>
+    </div>
+
+    <aside id="lan-side" class="card lan-side hidden">
+      <div class="ls-head">
+        <div>
+          <h3>Servery v síti</h3>
+          <div class="muted small">Vyber hru a připoj se jedním kliknutím</div>
+        </div>
+        <span class="ls-live" title="Obnovuje se každé 3 s"><i></i>živě</span>
+      </div>
+      <div id="lan-list" class="ls-list"></div>
+    </aside>
     </div>
   </section>
 
@@ -45,7 +71,7 @@
     <div class="card lobby-card">
       <div class="lobby-head">
         <div class="lobby-code">
-          <div class="muted small">Kód místnosti</div>
+          <div id="room-code-label" class="muted small">Kód místnosti</div>
           <div id="room-code" class="room-code">----</div>
         </div>
         <div class="lobby-share">
@@ -63,6 +89,10 @@
               <div id="lobby-colors" class="swatches small"></div>
             </div>
           </div>
+          <label class="cheat-toggle" title="Seznam cheatů je v CHEATS.md.">
+            <span class="ct-text"><b>🧪 Testovací cheaty</b></span>
+            <input type="checkbox" id="cheats" class="switch" />
+          </label>
         </div>
         <div class="lobby-col">
           <h3>Nastavení <span id="host-note" class="muted small"></span></h3>
@@ -75,6 +105,14 @@
                   <option value="continents" data-short="Kontinenty">Kontinenty</option>
                   <option value="pangea" data-short="Pangea">Pangea (jeden kontinent)</option>
                   <option value="islands" data-short="Ostrovy">Ostrovy (důležité přístavy)</option>
+                </select>
+              </div>
+              <div class="set-row"><span class="set-label">Výběr startu</span>
+                <select name="spawnTime">
+                  <option value="10" data-short="10 s">10 s</option>
+                  <option value="15" data-short="15 s">15 s</option>
+                  <option value="20" data-short="20 s">20 s</option>
+                  <option value="30" data-short="30 s">30 s</option>
                 </select>
               </div>
             </fieldset>
@@ -113,20 +151,7 @@
                   <option value="45" data-short="45 min">45 minut</option>
                 </select>
               </div>
-              <div class="set-row"><span class="set-label">Výběr startu</span>
-                <select name="spawnTime">
-                  <option value="10" data-short="10 s">10 s</option>
-                  <option value="15" data-short="15 s">15 s</option>
-                  <option value="20" data-short="20 s">20 s</option>
-                  <option value="30" data-short="30 s">30 s</option>
-                </select>
-              </div>
             </fieldset>
-
-            <label class="cheat-toggle" title="Seznam cheatů je v CHEATS.md.">
-              <span class="ct-text"><b>🧪 Testovací cheaty</b></span>
-              <input type="checkbox" id="cheats" class="switch" />
-            </label>
           </form>
         </div>
       </div>
