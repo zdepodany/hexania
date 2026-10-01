@@ -50,15 +50,15 @@ function allianceOk(g, p, q) {
 export function botOnPactRequest(g, bot, fromId) {
   const from = g.players[fromId];
   const pe = persOf(bot);
-  const accept = bot.pacts.size < R.MAX_PACTS && !isTraitor(g, from)
-    && (from.land > bot.land * 1.5 || Math.random() < pe.pactAccept);
+  const accept = from.joey || (bot.pacts.size < R.MAX_PACTS && !isTraitor(g, from)
+    && (from.land > bot.land * 1.5 || Math.random() < pe.pactAccept));
   bot.pendingAlly.push({ from: fromId, at: g.tickCount + 8 + Math.floor(Math.random() * 12), accept, pact: true });
 }
 
 export function botOnAllyRequest(g, bot, fromId) {
   const from = g.players[fromId];
   const pe = persOf(bot);
-  const accept = allianceOk(g, bot, from) && (from.land > bot.land * pe.bigger || Math.random() < pe.accept);
+  const accept = from.joey || (allianceOk(g, bot, from) && (from.land > bot.land * pe.bigger || Math.random() < pe.accept));
   bot.pendingAlly.push({ from: fromId, at: g.tickCount + 8 + Math.floor(Math.random() * 12), accept });
 }
 

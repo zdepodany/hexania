@@ -6,7 +6,7 @@ import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
 import { botThink, botOnAllyRequest, botOnPactRequest } from './bot.js';
 
-export const CHEATS = ['motherlode', 'aezakmi', 'fps'];
+export const CHEATS = ['motherlode', 'aezakmi', 'fps', 'joey', 'allwin'];
 
 export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86] };
 
@@ -484,6 +484,7 @@ export class Game {
       } else {
         p.troops -= (p.troops - p.max) * 0.03 * dt;
       }
+      if (p.allwin) p.troops = Math.max(p.troops, p.max);
       p.gold += ((P * s.eco / tot) * R.GOLD_RATE + this.activeMines(p) * R.MINE_GOLD + fac * R.FACTORY_GOLD) * dt;
       p.defPts += (P * s.def / tot) * R.DEF_RATE * dt;
       p.defPts -= p.defPts * R.DEF_DECAY * dt;
@@ -983,6 +984,15 @@ export class Game {
       p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
       p.troops = Math.max(p.troops, p.max);
       return `🧪 Cheat: vojáci doplněni na maximum (${Math.floor(p.troops)}).`;
+    }
+    if (code === 'joey') {
+      p.joey = !p.joey; // čte ho bot.js při odpovědi na nabídku aliance/paktu
+      return p.joey ? '🧪 Cheat: boti teď vždy přijmou tvou alianci i pakt.' : '🧪 Cheat: boti zase rozhodují o aliancích sami.';
+    }
+    if (code === 'allwin') {
+      p.allwin = !p.allwin; // economy() pak každý tick doplní vojáky na maximum
+      if (p.allwin) p.troops = Math.max(p.troops, maxTroops(p.land, p.counts.city, p.sites.shrine));
+      return p.allwin ? '🧪 Cheat: vojáci se teď stále drží na 100 %.' : '🧪 Cheat: vojáci se zase doplňují normálně.';
     }
     return 'Neznámý cheat.';
   }

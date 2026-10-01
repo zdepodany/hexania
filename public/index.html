@@ -231,8 +231,9 @@
     </div>
 
     <div id="actionbar" class="panel">
+      <div id="qdiplo"></div>
       <div class="modes">
-        <button class="mode active" data-mode="attack"><span class="mode-icon">⚔️</span><span>Útok</span><kbd>E</kbd></button>
+        <button class="mode" data-mode="attack"><span class="mode-icon">⚔️</span><span>Útok</span><kbd>E</kbd></button>
         <button class="mode" data-mode="city"><span class="mode-icon">🏘️</span><span>Město</span><small data-cost="city"></small><i class="cnt" data-count="city"></i><kbd>+</kbd></button>
         <button class="mode" data-mode="fort"><span class="mode-icon">🏰</span><span>Pevnost</span><small data-cost="fort"></small><i class="cnt" data-count="fort"></i><kbd>ě</kbd></button>
         <button class="mode" data-mode="port"><span class="mode-icon">⚓</span><span>Přístav</span><small data-cost="port"></small><i class="cnt" data-count="port"></i><kbd>š</kbd></button>
@@ -383,7 +384,8 @@
           <h3>⚔️ Útok</h3>
           <ol class="steps">
             <li>Nastav <b>sílu útoku</b> – kolik % vojáků pošleš.</li>
-            <li>Klikni na neobsazené nebo nepřátelské území, které sousedí s tvým.</li>
+            <li>Zapni režim <b>⚔️ Útok</b> (<kbd>E</kbd>). Bez něj klik neútočí – jen vybírá hráče a tažením posouvá mapu.</li>
+            <li>Klikni na neobsazené nebo nepřátelské území, které sousedí s tvým. Po zadání útoku se režim sám vypne; se <kbd>Shift</kbd> zůstane zapnutý pro další útoky. Zrušíš ho <kbd>Esc</kbd> nebo pravým tlačítkem.</li>
             <li>Útok postupuje <b>směrem, kam jsi klikl</b>. Každý dobytý hex stojí vojáky; až dojdou, zbytek se vrátí domů.</li>
           </ol>
           <div class="callout tip"><b>Tip:</b> najeď myší na hex a uvidíš <b>cenu jeho dobytí</b> i to, kolik hexů zhruba získáš.</div>
@@ -442,8 +444,8 @@
           <h3>⛵ Lodě</h3>
           <p>S <b>přístavem</b> můžeš posílat vojáky přes moře (nejvýš 3 lodě najednou).</p>
           <ul class="plain">
-            <li><b>Klik na pobřeží</b>, kam se po souši nedostaneš (třeba ostrov), pošle loď z nejbližšího přístavu.</li>
-            <li><b>Klik na svůj přístav</b> ho vybere – každý další klik na pobřeží pošle loď právě odtud, i kdyby se tam dalo dojít po souši.</li>
+            <li>V režimu <b>⚔️ Útok</b>: <b>klik na pobřeží</b>, kam se po souši nedostaneš (třeba ostrov), pošle loď z nejbližšího přístavu.</li>
+            <li><b>Klik na svůj přístav</b> ho vybere – následující klik na pobřeží pošle loď právě odtud, i kdyby se tam dalo dojít po souši (se <kbd>Shift</kbd> můžeš poslat víc lodí).</li>
             <li>Výběr zrušíš <kbd>Esc</kbd>, pravým tlačítkem nebo klikem na své území.</li>
           </ul>
         </section>
@@ -473,14 +475,14 @@
           <table class="keys">
             <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / šipky</td><td>posun mapy (se <kbd>Shift</kbd> rychleji); jde i tažení myší</td></tr>
             <tr><td>kolečko</td><td>zoom</td></tr>
-            <tr><td><kbd>E</kbd> <kbd>+</kbd> <kbd>ě</kbd> <kbd>š</kbd> <kbd>č</kbd></td><td>útok, město, pevnost, přístav, továrna</td></tr>
+            <tr><td><kbd>E</kbd> <kbd>+</kbd> <kbd>ě</kbd> <kbd>š</kbd> <kbd>č</kbd></td><td>útok (zap/vyp), město, pevnost, přístav, továrna</td></tr>
             <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>0</kbd></td><td>síla útoku (5–0 i bez Shiftu)</td></tr>
             <tr><td><kbd>F</kbd></td><td>zaměřit na sebe</td></tr>
             <tr><td><kbd>M</kbd></td><td>minimapa – klik nebo tažení v ní posune pohled</td></tr>
             <tr><td><kbd>B</kbd></td><td>barvy síly na hranici zap/vyp</td></tr>
             <tr><td><kbd>Enter</kbd></td><td>chat</td></tr>
-            <tr><td><kbd>Esc</kbd> / pravé tlačítko</td><td>zpět na útok</td></tr>
-            <tr><td><kbd>Esc</kbd> / ☰</td><td>menu v režimu útoku (při hře jen s boty se hra pozastaví)</td></tr>
+            <tr><td><kbd>Esc</kbd> / pravé tlačítko</td><td>zrušit vybraný útok / stavbu</td></tr>
+            <tr><td><kbd>Esc</kbd> / ☰</td><td>menu, když není vybraný útok ani stavba (při hře jen s boty se hra pozastaví)</td></tr>
             <tr><td><kbd>H</kbd></td><td>tato nápověda</td></tr>
           </table>
         </section>

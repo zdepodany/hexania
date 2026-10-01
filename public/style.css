@@ -292,6 +292,10 @@ select:disabled { opacity: 0.7; }
 #game { position: fixed; inset: 0; }
 #map { position: absolute; inset: 0; display: block; cursor: crosshair; touch-action: none; }
 #map-gl { position: absolute; inset: 0; display: block; pointer-events: none; }
+/* vlastní kurzory nad mapou podle toho, co udělá klik (data-act nastavuje updateTooltip v main.js) */
+#map[data-act='attack'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M2 2l7 1.5 12.5 12.5-5 5L4 8.5z' fill='%23e9eef5' stroke='%23141821' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M4.5 4.5l14 14' stroke='%23aab4c2' stroke-width='1'/%3E%3Cpath d='M14 25l11-11' stroke='%23141821' stroke-width='5.5' stroke-linecap='round'/%3E%3Cpath d='M14 25l11-11' stroke='%23d9a84a' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M20.5 20.5l5 5' stroke='%23141821' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M20.5 20.5l5 5' stroke='%238a5a30' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='27' cy='27' r='3' fill='%23d9a84a' stroke='%23141821' stroke-width='1.6'/%3E%3C/svg%3E") 2 2, crosshair; }
+#map[data-act='boat'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M16 3v17' stroke='%23141821' stroke-width='3.4' stroke-linecap='round'/%3E%3Cpath d='M16 3v17' stroke='%238a5a30' stroke-width='1.6'/%3E%3Cpath d='M17.5 5l8 12h-8z' fill='%23f2f4f8' stroke='%23141821' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M14.5 7l-7 10h7z' fill='%23dfe5ee' stroke='%23141821' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M4 21h24l-4.5 6h-15z' fill='%239a6a3a' stroke='%23141821' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 16, crosshair; }
+#map[data-act='bad'] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cg opacity='0.75'%3E%3Cpath d='M2 2l7 1.5 12.5 12.5-5 5L4 8.5z' fill='%23e9eef5' stroke='%23141821' stroke-width='1.6' stroke-linejoin='round'/%3E%3Cpath d='M4.5 4.5l14 14' stroke='%23aab4c2' stroke-width='1'/%3E%3Cpath d='M14 25l11-11' stroke='%23141821' stroke-width='5.5' stroke-linecap='round'/%3E%3Cpath d='M14 25l11-11' stroke='%23d9a84a' stroke-width='3' stroke-linecap='round'/%3E%3Cpath d='M20.5 20.5l5 5' stroke='%23141821' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M20.5 20.5l5 5' stroke='%238a5a30' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='27' cy='27' r='3' fill='%23d9a84a' stroke='%23141821' stroke-width='1.6'/%3E%3C/g%3E%3Ccircle cx='22' cy='22' r='7.5' fill='%23ffffff' stroke='%23141821' stroke-width='1.4'/%3E%3Ccircle cx='22' cy='22' r='5.6' fill='none' stroke='%23e5484d' stroke-width='2.4'/%3E%3Cpath d='M18 26l8-8' stroke='%23e5484d' stroke-width='2.4'/%3E%3C/svg%3E") 2 2, not-allowed; }
 #map.over-target { cursor: pointer; }
 #map.dragging { cursor: grabbing; }
 .panel {
@@ -466,6 +470,7 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 .diplo-blds { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); padding: 6px 2px 12px; margin-bottom: 10px; border-bottom: 1px solid var(--border); }
 .diplo-blds b { color: var(--text); font-weight: 600; }
 .diplo-blds .sites { flex-basis: 100%; }
+.diplo-blds:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 2px; }
 .diplo-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 .diplo-btns .btn { flex: 1 1 45%; }
 .request {
@@ -499,6 +504,26 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
   left: 50%; bottom: 0; transform: translateX(-50%); padding: 10px; display: grid; border-bottom: none; border-radius: var(--radius) var(--radius) 0 0;
   grid-template-columns: auto 230px; grid-template-rows: auto auto; gap: 8px 14px; align-items: center;
 }
+/* rychlé menu diplomacie: záložka se jménem a tlačítka, přilepené nad lištou akcí */
+#qdiplo { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 8px); }
+#qdiplo:empty { display: none; }
+.qd-tab {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 8px 7px 12px; font-size: 14px;
+  background: var(--panel-solid); border: 1px solid var(--border); border-bottom: none; border-radius: 10px 10px 0 0;
+}
+.qd-tab b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qd-tab .dot { width: 12px; height: 12px; flex: none; }
+.qd-tab .badge { margin-left: 0; }
+.qd-x { border: none; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 2px 4px; border-radius: 6px; }
+.qd-x:hover { color: var(--text); background: rgba(255, 255, 255, 0.1); }
+.qd-body {
+  display: flex; gap: 8px; padding: 10px; background: var(--panel-solid); border: 1px solid var(--border);
+  border-radius: 0 var(--radius) var(--radius) var(--radius); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+.qd-btns { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.qd-btns .btn { flex: 1 1 0; min-width: 150px; padding-top: 10px; padding-bottom: 10px; }
+.qd-btns > span { flex: 1 1 0; min-width: 150px; text-align: center; }
+.qd-focus { flex: none; width: 48px; font-size: 20px; padding: 0; }
 .modes { display: flex; gap: 6px; }
 .mode {
   position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 76px;
