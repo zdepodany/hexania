@@ -278,6 +278,8 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 .badge.ally { background: rgba(79, 195, 247, 0.2); color: var(--ally); }
 .badge.truce { background: rgba(243, 194, 107, 0.18); color: var(--accent-2); }
 .badge.req { background: rgba(102, 187, 106, 0.2); color: var(--good); }
+.badge.pact { background: rgba(179, 157, 219, 0.2); color: #c5b3ec; }
+.badge.traitor { background: rgba(239, 83, 80, 0.2); color: var(--danger); }
 
 #diplo:not(:empty) {
   margin-top: 10px; padding: 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--border);
@@ -361,6 +363,7 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 .tooltip .ok { color: var(--good); }
 .tooltip .bad { color: #ff8a80; }
 .tooltip .warnc { color: var(--accent-2); }
+#diplo .warnc, .ally-note.warnc { color: var(--danger); }
 
 /* ------------------------------------------------------------ modály */
 .modal {

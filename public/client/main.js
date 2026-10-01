@@ -2,7 +2,7 @@ import { Net } from './net.js';
 import { Renderer, fmt } from './render.js';
 import { Minimap } from './minimap.js';
 import {
-  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, buildCost, hexCost, buildError, fortCovered, frontPriority,
+  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, hexCost, buildError, fortCovered, frontPriority,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -36,7 +36,7 @@ const G = {
   players: [], pid: -1, attacks: [], boats: [], phase: '', paused: false, canPause: false, time: 0, spawnLeft: 0, settings: {},
   buildingList: [], hover: -1, hoverAttack: -1, mode: 'attack', pct: 0.4, selected: -1, result: null,
   split: { army: 70, eco: 20, def: 10 },
-  laterReqs: new Set(), // nabídky aliance odložené tlačítkem „Později“
+  laterReqs: new Set(), // nabídky odložené tlačítkem „Později“, klíč `ally:id` / `pact:id`
   myBorder: new Set(),
   preview: null, previewOn: false, // odhad dobytého území pro hex pod myší
   hoverAct: null, // co udělá klik v režimu útoku: 'attack' | 'boat' | 'bad' (ikona u kurzoru)
@@ -64,8 +64,18 @@ function relation(q) {
     theyAsked: m.rq?.includes(q.id),
     iAsked: q.rq?.includes(m.id),
     truce: m.tc?.[q.id] || 0,
+    pact: m.pa?.[q.id] !== undefined,
+    pactEnd: m.pa?.[q.id] || 0, // 0 = platí, jinak za kolik sekund skončí (vypovězen)
+    pactTheyAsked: m.pq?.includes(q.id),
+    pactIAsked: q.pq?.includes(m.id),
   };
 }
+
+/** Nabídky aliance i paktu čekající na mě, nejstarší první. */
+function myRequests(m) {
+  return [...m.rq.map((id) => ({ k: 'ally', id })), ...(m.pq || []).map((id) => ({ k: 'pact', id }))];
+}
+const reqKey = (r) => `${r.k}:${r.id}`;
 
 // ------------------------------------------------------------------ obrazovky
 
@@ -331,7 +341,7 @@ function onInit(m) {
   G.pid = m.you;
   G.settings = m.settings;
   G.canPause = m.canPause;
-  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, al: [], rq: [], tc: {}, sp: -1, cap: -1, cl: 0 }));
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, factory: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, fa: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
   G.result = m.result;
   G.selected = -1;
   G.phase = '';
@@ -378,12 +388,14 @@ function applyTick(m, initial) {
     for (const pk of m.pk) for (const i of pk.h) G.cut[i] = 1;
     renderer.pocketsDirty = true;
   }
-  const prevReqs = new Set(me()?.rq || []);
+  const prevReqs = new Set(me() ? myRequests(me()).map(reqKey) : []);
   for (const p of m.pl) Object.assign(G.players[p.id], p);
+  const reqs = me() ? myRequests(me()) : [];
   if (!initial && me()?.alive) {
-    for (const id of me().rq) if (!prevReqs.has(id)) notifyAllyRequest(id);
+    for (const r of reqs) if (!prevReqs.has(reqKey(r))) notifyRequest(r);
   }
-  for (const id of G.laterReqs) if (!me()?.rq.includes(id)) G.laterReqs.delete(id);
+  const live = new Set(reqs.map(reqKey));
+  for (const k of G.laterReqs) if (!live.has(k)) G.laterReqs.delete(k);
   G.attacks = m.at;
   G.boats = m.bo;
   renderer.frontDirty = true; // vojáci i opevnění se mění každý tick → přebarvit hranici
@@ -443,8 +455,8 @@ function rates(p) {
   const spd = G.phase === 'play' ? SPEEDS[G.settings.speed] || 1 : 0;
   const full = G.phase === 'play' && p.tr >= p.mx;
   return {
-    army: full ? 0 : (p.pr * s.army / tot + p.tr * R.INTEREST) * spd,
-    gold: ((p.pr * s.eco / tot) * R.GOLD_RATE + p.mn * R.MINE_GOLD) * spd,
+    army: full ? 0 : (p.pr * s.army / tot + p.fa * R.FACTORY_TROOPS + p.tr * R.INTEREST) * spd,
+    gold: ((p.pr * s.eco / tot) * R.GOLD_RATE + p.mn * R.MINE_GOLD + p.fa * R.FACTORY_GOLD) * spd,
     def: (p.pr * s.def / tot) * R.DEF_RATE * spd,
     full,
   };
@@ -590,26 +602,29 @@ function renderSide() {
   setHTML($('#leaderboard'), sorted.map((q) => {
     const rel = relation(q);
     const badges = [
+      q.tu ? `<span class="badge traitor" title="Zrádce – nedávno zrušil alianci a hned zaútočil (zrad celkem: ${q.bt})">🗡️ zrádce</span>` : '',
       rel.ally ? '<span class="badge ally">spojenec</span>' : '',
+      rel.pact ? `<span class="badge pact">${rel.pactEnd ? `pakt končí ${rel.pactEnd}s` : 'pakt'}</span>` : '',
       rel.truce ? `<span class="badge truce">příměří ${rel.truce}s</span>` : '',
-      rel.theyAsked ? '<span class="badge req">nabídka!</span>' : '',
-      rel.iAsked ? '<span class="badge truce">čeká</span>' : '',
+      rel.theyAsked || rel.pactTheyAsked ? '<span class="badge req">nabídka!</span>' : '',
+      rel.iAsked || rel.pactIAsked ? '<span class="badge truce">čeká</span>' : '',
     ].join('');
     const cls = [q.id === G.pid ? 'me' : '', q.alive ? '' : 'dead', G.selected === q.id ? 'sel' : ''].join(' ');
     return `<li class="${cls}" data-act="sel" data-p="${q.id}">
       <span class="rank">${q.alive ? ++rank : '☠'}</span>
       <span class="dot" style="background:${q.color}"></span>
-      <span class="nm">${q.bot ? '🤖 ' : ''}${esc(q.name)}${badges}</span>
+      <span class="nm"${PERSONALITIES[q.pe] ? ` title="${PERSONALITIES[q.pe].name}"` : ''}>${q.bot ? `${PERSONALITIES[q.pe]?.icon || '🤖'} ` : ''}${esc(q.name)}${badges}</span>
       <span class="num">${num1(pctOf(q.l, G.landTotal))} % · ${fmt(q.tr)}</span></li>`;
   }).join(''));
   renderAllyLinks(sorted);
 
   // nabídky aliance
-  setHTML($('#requests'), (m?.alive ? m.rq : []).map((id) => {
+  setHTML($('#requests'), (m?.alive ? myRequests(m) : []).map(({ k, id }) => {
     const q = G.players[id];
-    return `<div class="request">🤝 <b style="color:${q.color}">${esc(q.name)}</b> ti nabízí alianci.
-      <div class="row"><button class="btn sm primary" data-act="ally" data-p="${id}">Přijmout</button>
-      <button class="btn sm" data-act="decline" data-p="${id}">Odmítnout</button></div></div>`;
+    const pact = k === 'pact';
+    return `<div class="request">${pact ? '📜' : '🤝'} <b style="color:${q.color}">${esc(q.name)}</b> ti nabízí ${pact ? 'pakt o neútočení' : 'alianci'}.
+      <div class="row"><button class="btn sm primary" data-act="${pact ? 'pact' : 'ally'}" data-p="${id}">Přijmout</button>
+      <button class="btn sm" data-act="${pact ? 'pactDecline' : 'decline'}" data-p="${id}">Odmítnout</button></div></div>`;
   }).join(''));
 
   // detail vybraného hráče
@@ -631,15 +646,31 @@ function renderSide() {
       } else {
         btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">🤝 Nabídnout alianci</button>`;
       }
+      if (!rel.ally) {
+        if (rel.pactTheyAsked) {
+          btns += `<button class="btn sm primary" data-act="pact" data-p="${q.id}">📜 Přijmout pakt</button>
+            <button class="btn sm" data-act="pactDecline" data-p="${q.id}">Odmítnout pakt</button>`;
+        } else if (rel.pact && rel.pactEnd) {
+          btns += `<span class="muted small">📜 Vypovězený pakt skončí za ${rel.pactEnd} s.</span>`;
+        } else if (rel.pact) {
+          btns += `<button class="btn sm danger" data-act="unpact" data-p="${q.id}" title="Pakt platí ještě ${R.PACT_NOTICE_S} s po vypovězení">📜 Vypovědět pakt</button>`;
+        } else if (rel.pactIAsked) {
+          btns += '<span class="muted small">Nabídka paktu čeká na odpověď…</span>';
+        } else {
+          btns += `<button class="btn sm" data-act="pact" data-p="${q.id}" title="Nesmíte na sebe útočit. Vypovězení platí až po ${R.PACT_NOTICE_S} s.">📜 Nabídnout pakt o neútočení</button>`;
+        }
+      }
     }
     btns += `<button class="btn sm" data-act="focus" data-p="${q.id}">🎯 Ukázat na mapě</button>`;
     const dens = q.tr / Math.max(1, q.l);
     setHTML($('#diplo'), `<div class="diplo-head"><span class="dot" style="background:${q.color}"></span>${q.bot ? '🤖 ' : ''}${esc(q.name)}
         ${q.alive ? '' : '<span class="muted small">(vyřazen)</span>'}</div>
+      ${PERSONALITIES[q.pe] ? `<div class="muted small" title="${PERSONALITIES[q.pe].desc}">${PERSONALITIES[q.pe].icon} ${PERSONALITIES[q.pe].name}</div>` : ''}
+      <div class="small ${q.tu ? 'warnc' : 'muted'}">${q.tu ? `🗡️ Zrádce ještě ${q.tu} s · ` : ''}Pověst: ${q.bt ? `zrad ${q.bt}` : 'bez zrady'}</div>
       <div class="diplo-stats">
         <span>Území <b>${num1(pctOf(q.l, G.landTotal))} %</b></span><span>Vojáci <b>${fmt(q.tr)}</b></span>
         <span>Na hex <b>${num1(dens)}</b></span><span>Opevnění <b>+${q.d} %</b></span>
-        <span>Města <b>${q.c.city}</b></span><span>Pevnosti <b>${q.c.fort}</b> · Přístavy <b>${q.c.port}</b></span>
+        <span>Města <b>${q.c.city}</b></span><span>Pevnosti <b>${q.c.fort}</b> · Přístavy <b>${q.c.port}</b></span><span>Továrny <b>${q.c.factory}</b></span>
         ${q.st.mine + q.st.shrine + q.st.pass ? `<span>${Object.entries(SITES).filter(([k]) => q.st[k]).map(([k, x]) => `${x.icon} <b>${q.st[k]}</b>`).join(' · ')}</span>` : ''}
       </div>
       <div class="diplo-btns">${btns}</div>`);
@@ -699,15 +730,15 @@ function flashTitle(text) {
   addEventListener('focus', stop);
 }
 
-function notifyAllyRequest(id) {
-  G.laterReqs.delete(id);
+function notifyRequest(r) {
+  G.laterReqs.delete(reqKey(r));
   chime();
-  flashTitle(`🤝 ${G.players[id].name} nabízí alianci!`);
+  flashTitle(r.k === 'pact' ? `📜 ${G.players[r.id].name} nabízí pakt!` : `🤝 ${G.players[r.id].name} nabízí alianci!`);
 }
 
 function renderAllyPopup() {
   const m = me();
-  const pending = m?.alive && G.phase === 'play' ? m.rq.filter((id) => !G.laterReqs.has(id)) : [];
+  const pending = m?.alive && G.phase === 'play' ? myRequests(m).filter((r) => !G.laterReqs.has(reqKey(r))) : [];
   const box = $('#ally-popup');
   box.classList.toggle('hidden', !pending.length);
   if (!pending.length) {
@@ -715,30 +746,36 @@ function renderAllyPopup() {
     box.innerHTML = '';
     return;
   }
-  const q = G.players[pending[pending.length - 1]];
+  const req = pending[pending.length - 1];
+  const q = G.players[req.id];
+  const pact = req.k === 'pact';
   const facts = [
     `území <b>${num1(pctOf(q.l, G.landTotal))} %</b>`,
     `vojáci <b>${fmt(q.tr)}</b>`,
     G.myBorder.has(q.id) ? '<b>tvůj soused</b>' : 'nesousedíte',
   ].join(' · ');
   // Kartu stavíme jen při změně nabídek, jinak by se animace otevření spouštěla každý tick
-  const key = pending.join(',');
+  const key = pending.map(reqKey).join(',');
   if (box._key === key) {
     setHTML(box.querySelector('.ally-meta'), facts);
     return;
   }
   box._key = key;
   const more = pending.length - 1;
+  const traitor = q.tu ? `<div class="ally-note warnc">🗡️ Pozor: ${esc(q.name)} je zrádce – nedávno zrušil alianci a hned zaútočil.</div>` : '';
   box.innerHTML = `<div class="ally-card" style="--pc:${q.color}">
-    <div class="ally-icon">🤝</div>
-    <div class="ally-kicker">NABÍDKA ALIANCE</div>
-    <div><div class="ally-title"><span style="color:${q.color}">${q.bot ? '🤖 ' : ''}${esc(q.name)}</span> ti nabízí alianci</div>
+    <div class="ally-icon">${pact ? '📜' : '🤝'}</div>
+    <div class="ally-kicker">${pact ? 'PAKT O NEÚTOČENÍ' : 'NABÍDKA ALIANCE'}</div>
+    <div><div class="ally-title"><span style="color:${q.color}">${q.bot ? '🤖 ' : ''}${esc(q.name)}</span> ti nabízí ${pact ? 'pakt o neútočení' : 'alianci'}</div>
       <div class="ally-meta">${facts}</div></div>
-    <div class="ally-note">Spojenci na sebe nemohou útočit a mohou si posílat vojáky i zlato. Zrušení aliance spustí ${R.TRUCE_S} s příměří.</div>
+    <div class="ally-note">${pact
+    ? `Nesmíte na sebe útočit, ale jinak zůstáváte samostatní (žádné posílání, žádná společná výhra). Vypovězený pakt platí ještě ${R.PACT_NOTICE_S} s.`
+    : `Spojenci na sebe nemohou útočit a mohou si posílat vojáky i zlato. Zrušení aliance spustí ${R.TRUCE_S} s příměří. Kdo po něm hned zaútočí, je zrádce.`}</div>
+    ${traitor}
     <div class="ally-actions">
-      <button class="btn primary" data-act="ally" data-p="${q.id}">🤝 Přijmout</button>
-      <button class="btn" data-act="decline" data-p="${q.id}">Odmítnout</button>
-      <button class="btn" data-act="later" data-p="${q.id}" title="Nabídka zůstane v panelu hráčů">Později</button>
+      <button class="btn primary" data-act="${pact ? 'pact' : 'ally'}" data-p="${q.id}">${pact ? '📜' : '🤝'} Přijmout</button>
+      <button class="btn" data-act="${pact ? 'pactDecline' : 'decline'}" data-p="${q.id}">Odmítnout</button>
+      <button class="btn" data-act="later" data-k="${req.k}" data-p="${q.id}" title="Nabídka zůstane v panelu hráčů">Později</button>
     </div>
     ${more > 0 ? `<div class="ally-more">+ ${more} ${more === 1 ? 'další nabídka' : 'další nabídky'} čeká</div>` : ''}
   </div>`;
@@ -755,7 +792,7 @@ function tooltipHtml(i) {
   if (t === T.WATER) return h;
   h += `<div class="tt-row">Příjem <b>${num1(tr.income)}</b> · Náročnost dobytí <b>×${num1(tr.cost)}</b></div>`;
   const q = o >= 0 ? G.players[o] : null;
-  h += `<div class="tt-row">Vlastník: ${q ? `<b style="color:${q.color}">${esc(q.name)}</b>${o === G.pid ? ' (ty)' : relation(q).ally ? ' · spojenec' : ''}` : '<b>neobsazeno</b>'}</div>`;
+  h += `<div class="tt-row">Vlastník: ${q ? `<b style="color:${q.color}">${esc(q.name)}</b>${o === G.pid ? ' (ty)' : relation(q).ally ? ' · spojenec' : relation(q).pact ? ' · pakt' : ''}` : '<b>neobsazeno</b>'}</div>`;
   const bid = G.building[i];
   const site = G.site[i] ? SITES[SITE_BY_ID[G.site[i]]] : null;
   const fort = fortCovered(i, G.owner, G.building, G.nb, G.site);
@@ -812,9 +849,11 @@ function tooltipHtml(i) {
   if (G.mode !== 'attack') return h + '<div class="tt-action bad">Stavět můžeš jen na svém území.</div>';
   const rel = relation(q);
   const send = Math.floor(p.tr * G.pct);
-  G.hoverAct = G.myBorder.has(o) && !rel.ally && !rel.truce ? 'attack'
-    : !rel.ally && !rel.truce && p.c.port > 0 && G.coastal[i] ? 'boat' : 'bad';
+  const peace = rel.ally || rel.truce || rel.pact;
+  G.hoverAct = G.myBorder.has(o) && !peace ? 'attack'
+    : !peace && p.c.port > 0 && G.coastal[i] ? 'boat' : 'bad';
   if (q && rel.ally) h += '<div class="tt-action bad">Spojenec – útok není možný.</div>';
+  else if (q && rel.pact) h += `<div class="tt-action ${rel.pactEnd ? 'warnc' : 'bad'}">${rel.pactEnd ? `Vypovězený pakt o neútočení platí ještě ${rel.pactEnd} s.` : 'Pakt o neútočení – útok není možný.'}</div>`;
   else if (q && rel.truce) h += `<div class="tt-action warnc">Příměří ještě ${rel.truce} s.</div>`;
   else if (G.myBorder.has(o)) {
     G.previewOn = true;
@@ -1008,8 +1047,11 @@ document.addEventListener('pointerdown', (e) => {
     case 'sel': G.selected = G.selected === p ? -1 : p; updateHud(); break;
     case 'ally': net.send({ t: 'ally', p }); break;
     case 'decline': net.send({ t: 'decline', p }); break;
-    case 'later': G.laterReqs.add(p); renderAllyPopup(); break;
+    case 'later': G.laterReqs.add(reqKey({ k: el.dataset.k, id: p })); renderAllyPopup(); break;
     case 'unally': net.send({ t: 'unally', p }); break;
+    case 'pact': net.send({ t: 'pact', p }); break;
+    case 'pactDecline': net.send({ t: 'pactDecline', p }); break;
+    case 'unpact': net.send({ t: 'unpact', p }); break;
     case 'donate': net.send({ t: 'donate', p, k: el.dataset.k, pct: 0.25 }); break;
     case 'cancel': net.send({ t: 'cancel', id: Number(el.dataset.id) }); break;
     case 'focus': {
@@ -1124,6 +1166,7 @@ addEventListener('keydown', (e) => {
   if (k === 'c') return setMode('city');
   if (k === 'f') return setMode('fort');
   if (k === 'p') return setMode('port');
+  if (k === 't') return setMode('factory');
   if (k === 'm') return toggleMinimap();
   if (k === 'b') return toggleFront();
   if (k === ' ') { e.preventDefault(); focusMe(); }
@@ -1189,6 +1232,7 @@ $('#building-list').innerHTML = Object.values(BUILDINGS)
   .map((b) => `<li><b>${b.icon} ${b.name}</b> (od ${b.baseCost} zlata) – ${b.desc}</li>`).join('')
   + '<li class="muted">Každá další budova stejného typu je dražší.</li>';
 $('#site-list').innerHTML = Object.values(SITES).map((x) => `<li><b>${x.icon} ${x.name}</b> – ${x.desc}</li>`).join('');
+$('#personality-list').innerHTML = Object.values(PERSONALITIES).map((x) => `<li><b>${x.icon} ${x.name}</b> – ${x.desc}</li>`).join('');
 
 function showOver() {
   const r = G.result;

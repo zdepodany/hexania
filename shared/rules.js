@@ -18,8 +18,9 @@ export const BUILDINGS = {
   city: { id: 1, name: 'Město', icon: '🏘️', baseCost: 150, grow: 0.6, desc: '+6 produkce/s a +300 k maximu vojáků.' },
   fort: { id: 2, name: 'Pevnost', icon: '🏰', baseCost: 120, grow: 0.4, desc: 'Tvé hexy do vzdálenosti 2 se brání 2× lépe.' },
   port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 100, grow: 0.5, desc: '+4 produkce/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
+  factory: { id: 4, name: 'Továrna', icon: '🏭', baseCost: 170, grow: 0.7, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
 };
-export const BUILDING_BY_ID = [null, 'city', 'fort', 'port'];
+export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory'];
 
 // Zajímavá místa: generují se s mapou, nedají se postavit ani zbořit a patří tomu, kdo drží jejich hex.
 export const SITES = {
@@ -28,6 +29,13 @@ export const SITES = {
   pass: { id: 3, name: 'Průsmyk', icon: '⛰️', desc: 'Jediná levná cesta přes hory. Kdo ho drží, brání ho jako pevností (×2).' },
 };
 export const SITE_BY_ID = [null, 'mine', 'shrine', 'pass'];
+
+// Povahy botů: server podle nich řídí chování, klient je jen zobrazuje.
+export const PERSONALITIES = {
+  aggressor: { name: 'Agresor', icon: '⚔️', desc: 'Útočí brzy a často, málo staví, aliance skoro nepřijímá a rád zradí.' },
+  builder: { name: 'Budovatel', icon: '🏗️', desc: 'Šetří, staví města, továrny a pevnosti a útočí, až když má převahu.' },
+  diplomat: { name: 'Diplomat', icon: '🕊️', desc: 'Sám nabízí aliance, ochotně je přijímá a spojence nezradí.' },
+};
 
 export const PLAYER_COLORS = [
   '#e53935', '#1e63d6', '#fdd835', '#8e24aa', '#fb8c00', '#00bcd4',
@@ -75,6 +83,10 @@ export const R = {
   BOAT_SPEED: 0.8, // hexů za tick
   MAX_BOATS: 3,
   TRUCE_S: 20, // příměří po zrušení aliance
+  MAX_PACTS: 3, // kolik paktů o neútočení bot nejvýš uzavře
+  PACT_NOTICE_S: 30, // vypovězený pakt platí ještě tak dlouho
+  BETRAY_WINDOW_S: 45, // útok do té doby po skončení příměří (po zrušení aliance) se počítá jako zrada
+  TRAITOR_S: 180, // jak dlouho visí na zrádci označení
 
   // Hlavní město a zásobování
   CAPITAL_LOSS_S: 60, // jak dlouho trvá postih po ztrátě hlavního města
@@ -87,6 +99,10 @@ export const R = {
   // Zajímavá místa
   MINE_GOLD: 1.2, // zlata za sekundu z každého zásobovaného dolu
   SHRINE_MAX: 0.15, // +15 % k maximu vojáků za každou svatyni
+
+  // Továrna
+  FACTORY_GOLD: 1.5, // zlata za sekundu z každé zásobované továrny
+  FACTORY_TROOPS: 1.5, // vojáků za sekundu z každé zásobované továrny
 };
 
 /** Pořadí dobývání hexů na frontě: nižší = dřív. Útok míří k cíli a upřednostňuje levný terén. */

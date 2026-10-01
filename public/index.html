@@ -194,6 +194,7 @@
         <button class="mode" data-mode="city" title="Město (C)"><span class="mode-icon">🏘️</span><span>Město</span><small data-cost="city"></small><kbd>C</kbd></button>
         <button class="mode" data-mode="fort" title="Pevnost (F)"><span class="mode-icon">🏰</span><span>Pevnost</span><small data-cost="fort"></small><kbd>F</kbd></button>
         <button class="mode" data-mode="port" title="Přístav (P)"><span class="mode-icon">⚓</span><span>Přístav</span><small data-cost="port"></small><kbd>P</kbd></button>
+        <button class="mode" data-mode="factory" title="Továrna (T)"><span class="mode-icon">🏭</span><span>Továrna</span><small data-cost="factory"></small><kbd>T</kbd></button>
       </div>
       <div class="strength">
         <div class="strength-head">
@@ -213,7 +214,7 @@
       <input id="chat" maxlength="200" placeholder="Enter = napsat zprávu…" autocomplete="off" />
     </div>
 
-    <!-- Nabídka aliance (vyskakovací) -->
+    <!-- Nabídka aliance / paktu (vyskakovací) -->
     <div id="ally-popup" class="hidden"></div>
 
     <!-- Minimapa -->
@@ -274,6 +275,8 @@
           <h3>✨ Zajímavá místa</h3>
           <ul class="plain" id="site-list"></ul>
           <p class="muted small">Vznikají s mapou a patří tomu, kdo drží jejich hex. Odříznutý důl nevynáší. Stavět se na nich nedá.</p>
+          <h3>🤖 Povahy botů</h3>
+          <ul class="plain" id="personality-list"></ul>
         </section>
         <section>
           <h3>💹 Příjem</h3>
@@ -290,10 +293,11 @@
           <p><b>Barevná záře u tvé hranice</b> ukazuje poměr sil se sousedem na daném úseku (vojáci, terén, opevnění, pevnosti): <b style="color:#22c55e">zelená</b> = jsi výrazně silnější, <b style="color:#d4b000">žlutá</b> = vyrovnané, <b style="color:#ff3b30">červená</b> = soused tě snadno přečíslí. Přepíná se klávesou <kbd>B</kbd>.</p>
           <h3>🤝 Diplomacie</h3>
           <p>Klikni na hráče v žebříčku: můžeš mu nabídnout alianci a spojencům posílat vojáky nebo zlato. Spojenci na sebe útočit nemohou. Zrušení aliance spustí <b>příměří na 20 s</b>, takže zrada není okamžitá.</p>
+          <p>Lehčí dohodou je <b>pakt o neútočení</b>: nesmíte na sebe útočit, ale nic si neposíláte a společně nevyhráváte. Vypovězený pakt platí ještě <b>30 s</b>. Kdo zruší alianci a do 45 s po skončení příměří na bývalého spojence zaútočí, dostane na 3 minuty označení <b>🗡️ zrádce</b>, které vidí všichni. Boti zrádcům nenabízejí ani nepřijímají aliance a pakty.</p>
           <h3>⌨️ Ovládání</h3>
           <ul class="plain">
             <li>Tažení myší nebo <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / šipky = posun mapy (se <kbd>Shift</kbd> rychleji), kolečko = zoom</li>
-            <li><kbd>Q</kbd> útok, <kbd>C</kbd> město, <kbd>F</kbd> pevnost, <kbd>P</kbd> přístav</li>
+            <li><kbd>Q</kbd> útok, <kbd>C</kbd> město, <kbd>F</kbd> pevnost, <kbd>P</kbd> přístav, <kbd>T</kbd> továrna</li>
             <li><kbd>1</kbd>–<kbd>0</kbd> síla útoku, <kbd>Mezerník</kbd> zaměřit na sebe</li>
             <li><kbd>M</kbd> minimapa – klik nebo tažení v ní posune pohled</li>
             <li><kbd>B</kbd> barvy síly na hranici zap/vyp</li>

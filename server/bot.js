@@ -9,9 +9,51 @@ const LEVELS = {
   hard: { interval: 5, attackAt: 0.4, send: 0.6, boldness: 1.3, build: 1 },
 };
 
+// Povahy upravují úroveň obtížnosti: attackAt/send/boldness/build jsou násobitele, split je rozdělení produkce
+// (normální / při plné armádě), accept = šance přijmout alianci, factories/forts = kolik budov na jedno město,
+// propose = šance za přemýšlení nabídnout alianci sousedovi, betray = šance za přemýšlení zradit slabého spojence,
+// pactAccept / pactPropose = ochota k paktu o neútočení, pactBreak = šance vypovědět pakt slabšímu sousedovi.
+const PERSONALITY = {
+  aggressor: {
+    attackAt: 0.9, send: 1.1, boldness: 1.35, build: 0.85, accept: 0.12, bigger: 1.8,
+    split: { army: 70, eco: 22, def: 8 }, splitFull: { army: 40, eco: 52, def: 8 },
+    factories: 0.7, forts: 0.5, propose: 0, betray: 0.02, pactAccept: 0.7, pactPropose: 0.04, pactBreak: 0.04,
+  },
+  builder: {
+    attackAt: 1.2, send: 0.9, boldness: 0.75, build: 1.4, accept: 0.4, bigger: 1.3,
+    split: { army: 55, eco: 33, def: 12 }, splitFull: { army: 25, eco: 62, def: 13 },
+    factories: 1.5, forts: 1, propose: 0.01, betray: 0.004, pactAccept: 0.85, pactPropose: 0.04, pactBreak: 0.005,
+  },
+  diplomat: {
+    attackAt: 1, send: 1, boldness: 0.9, build: 0.9, accept: 0.7, bigger: 1.1,
+    split: { army: 62, eco: 26, def: 12 }, splitFull: { army: 35, eco: 52, def: 13 },
+    factories: 1, forts: 1, propose: 0.03, betray: 0, pactAccept: 0.65, pactPropose: 0.015, pactBreak: 0,
+  },
+};
+const DEFAULT_PERSONALITY = { ...PERSONALITY.builder, attackAt: 1, send: 1, boldness: 1, build: 1, accept: 0.35, bigger: 1.4, split: { army: 65, eco: 25, def: 10 }, splitFull: { army: 35, eco: 55, def: 10 }, factories: 1, propose: 0, betray: 0.01, pactAccept: 0.6, pactPropose: 0, pactBreak: 0.01 };
+const persOf = (p) => PERSONALITY[p.personality] || DEFAULT_PERSONALITY;
+
+const aliveCount = (g) => g.players.reduce((n, q) => n + (q.alive ? 1 : 0), 0);
+
+const isTraitor = (g, q) => q.traitorUntil > g.time;
+
+/** Bot bere nejvýš 2 spojence a ke konci hry (≤ 5 přeživších) už nové aliance neuzavírá. Zrádcům nevěří. */
+function allianceOk(g, p, q) {
+  return p.allies.size < 2 && aliveCount(g) > 5 && !(q && isTraitor(g, q));
+}
+
+export function botOnPactRequest(g, bot, fromId) {
+  const from = g.players[fromId];
+  const pe = persOf(bot);
+  const accept = bot.pacts.size < R.MAX_PACTS && !isTraitor(g, from)
+    && (from.land > bot.land * 1.5 || Math.random() < pe.pactAccept);
+  bot.pendingAlly.push({ from: fromId, at: g.tickCount + 8 + Math.floor(Math.random() * 12), accept, pact: true });
+}
+
 export function botOnAllyRequest(g, bot, fromId) {
   const from = g.players[fromId];
-  const accept = from.land > bot.land * 1.4 || Math.random() < 0.35;
+  const pe = persOf(bot);
+  const accept = allianceOk(g, bot, from) && (from.land > bot.land * pe.bigger || Math.random() < pe.accept);
   bot.pendingAlly.push({ from: fromId, at: g.tickCount + 8 + Math.floor(Math.random() * 12), accept });
 }
 
@@ -40,12 +82,26 @@ function siteTarget(g, border, o, maxD) {
 
 export function botThink(g, p) {
   if (g.tickCount < p.nextThink) return;
-  const cfg = LEVELS[g.settings.botLevel] || LEVELS.normal;
+  const lv = LEVELS[g.settings.botLevel] || LEVELS.normal;
+  const pe = persOf(p);
+  const cfg = {
+    interval: lv.interval,
+    attackAt: Math.min(0.95, lv.attackAt * pe.attackAt),
+    send: Math.min(0.9, lv.send * pe.send),
+    boldness: lv.boldness * pe.boldness,
+    build: Math.min(1, lv.build * pe.build),
+  };
   p.nextThink = g.tickCount + cfg.interval + Math.floor(Math.random() * 4);
 
   // Odpovědi na nabídky aliance
   p.pendingAlly = p.pendingAlly.filter((req) => {
     if (req.at > g.tickCount) return true;
+    if (req.pact) {
+      if (!p.pactReqs.has(req.from)) return false;
+      if (req.accept) g.proposePact(p.id, req.from);
+      else g.declinePact(p.id, req.from);
+      return false;
+    }
     if (!p.reqs.has(req.from)) return false;
     if (req.accept) g.proposeAlly(p.id, req.from);
     else g.declineAlly(p.id, req.from);
@@ -74,7 +130,7 @@ export function botThink(g, p) {
   }
 
   const fill = p.troops / Math.max(1, p.max);
-  p.split = fill > 0.92 ? { army: 35, eco: 55, def: 10 } : { army: 65, eco: 25, def: 10 };
+  p.split = fill > 0.92 ? pe.splitFull : pe.split;
 
   let active = 0;
   for (const at of g.attacks.values()) if (at.a === p.id) active++;
@@ -87,8 +143,7 @@ export function botThink(g, p) {
     } else {
       let best = null, bestScore = 0;
       for (const [o, e] of info) {
-        if (o < 0 || p.allies.has(o)) continue;
-        if ((p.truce.get(o) || 0) > g.time) continue;
+        if (o < 0 || g.peaceReason(p.id, o)) continue;
         const q = g.players[o];
         const est = (R.ATTACK_BASE + g.density(q) * R.DENSITY_MULT) * (1 + q.def) * 1.6;
         const canTake = (p.troops * cfg.send) / est;
@@ -102,7 +157,7 @@ export function botThink(g, p) {
         for (let k = 0; k < 60; k++) {
           const i = Math.floor(Math.random() * N);
           const o = owner[i];
-          if (!g.coastal[i] || o === p.id || (o >= 0 && (p.allies.has(o) || (p.truce.get(o) || 0) > g.time))) continue;
+          if (!g.coastal[i] || o === p.id || (o >= 0 && g.peaceReason(p.id, o))) continue;
           g.launchAttack(p.id, i, cfg.send * 0.7);
           break;
         }
@@ -116,15 +171,57 @@ export function botThink(g, p) {
       tryBuild(g, p, 'port', coast);
     } else if (p.counts.port > 0 && p.counts.port <= p.counts.city / 2 && coast.length && p.gold >= buildCost('port', p.counts.port)) {
       tryBuild(g, p, 'port', coast);
+    } else if (p.counts.city >= 1 && p.counts.factory < p.counts.city * pe.factories && p.gold >= buildCost('factory', p.counts.factory)) {
+      tryBuild(g, p, 'factory', interior.length ? interior : border);
     } else if (p.gold >= buildCost('city', p.counts.city)) {
       tryBuild(g, p, 'city', interior.length ? interior : border);
-    } else if (p.counts.fort < p.counts.city && p.gold >= buildCost('fort', p.counts.fort)) {
+    } else if (p.counts.fort < p.counts.city * pe.forts && p.gold >= buildCost('fort', p.counts.fort)) {
       tryBuild(g, p, 'fort', border);
     }
   }
 
-  // Občas zradí mnohem slabšího spojence
-  if (g.settings.botLevel === 'hard' && Math.random() < 0.01) {
+  // Diplomat (a občas budovatel) nabízí alianci sousedovi, se kterým ještě spojený není
+  if (g.phase === 'play' && Math.random() < pe.propose && allianceOk(g, p)) {
+    const cands = [...info.keys()].filter((o) => o >= 0 && !p.allies.has(o) && !p.reqs.has(o)
+      && !g.players[o].reqs.has(p.id) && g.players[o].alive);
+    if (cands.length) g.proposeAlly(p.id, cands[Math.floor(Math.random() * cands.length)]);
+  }
+
+  // Pakt o neútočení se silnějším sousedem kryje záda; zrádcům boti pakt nenabízí
+  if (g.phase === 'play' && p.pacts.size < R.MAX_PACTS && Math.random() < pe.pactPropose) {
+    const cands = [...info.keys()].filter((o) => {
+      if (o < 0) return false;
+      const q = g.players[o];
+      return q.alive && !p.allies.has(o) && !p.pacts.has(o) && !p.pactReqs.has(o) && !q.pactReqs.has(p.id)
+        && !isTraitor(g, q) && q.land > p.land * 0.8;
+    });
+    if (cands.length) g.proposePact(p.id, cands[Math.floor(Math.random() * cands.length)]);
+  }
+
+  // Vypovězení paktu: buď soused výrazně zeslábl, nebo bot nemá kam jinam růst (jinak by hra zamrzla)
+  if (p.pacts.size) {
+    const open = [...info.keys()].some((o) => o < 0 || !g.peaceReason(p.id, o));
+    let weakest = -1;
+    for (const [o, end] of p.pacts) {
+      if (end !== Infinity || !info.has(o)) continue;
+      if (weakest < 0 || g.players[o].land < g.players[weakest].land) weakest = o;
+    }
+    if (weakest >= 0) {
+      const weak = g.players[weakest].land < p.land * 0.6 && Math.random() < pe.pactBreak;
+      const stuck = !open && fill > cfg.attackAt && Math.random() < 0.2;
+      if (weak || stuck) g.cancelPact(p.id, weakest);
+    }
+  }
+
+  // Ve finále (≤ 5 přeživších) boti ruší aliance s jinými boty, jinak by hra skončila předčasnou společnou výhrou botů.
+  // Aliance s lidmi drží dál – společná výhra s člověkem je legitimní konec.
+  if (p.allies.size && aliveCount(g) <= 5 && Math.random() < 0.3) {
+    for (const a of p.allies) if (g.players[a].bot) { g.breakAlly(p.id, a); break; }
+  }
+
+  // Občas zradí mnohem slabšího spojence (na těžkou obtížnost častěji)
+  const betray = pe.betray * (g.settings.botLevel === 'hard' ? 1.5 : g.settings.botLevel === 'easy' ? 0.3 : 1);
+  if (Math.random() < betray) {
     for (const a of p.allies) {
       if (g.players[a].land < p.land * 0.35) { g.breakAlly(p.id, a); break; }
     }

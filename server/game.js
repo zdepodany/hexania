@@ -1,10 +1,10 @@
 import {
-  T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS,
+  T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
   attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, fortCovered, buildError, siegeTime,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
-import { botThink, botOnAllyRequest } from './bot.js';
+import { botThink, botOnAllyRequest, botOnPactRequest } from './bot.js';
 
 export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86] };
 
@@ -63,8 +63,9 @@ export class Game {
     const used = new Set(humans.map((hu) => hu.color));
     const free = PLAYER_COLORS.filter((c) => !used.has(c));
     const names = shuffle([...BOT_NAMES]);
+    const kinds = shuffle(Object.keys(PERSONALITIES)); // střídání povah, aby byly zastoupené všechny
     for (let k = 0; k < settings.bots; k++) {
-      this.addPlayer(names[k % names.length], free[k % free.length] || '#999999', true);
+      this.addPlayer(names[k % names.length], free[k % free.length] || '#999999', true, kinds[k % kinds.length]);
     }
 
     this.phase = 'spawn';
@@ -82,18 +83,20 @@ export class Game {
     for (const p of this.players) if (p.bot) this.randomSpawn(p);
   }
 
-  addPlayer(name, color, bot) {
+  addPlayer(name, color, bot, personality = null) {
     const id = this.players.length;
     this.players.push({
-      id, name, color, bot,
+      id, name, color, bot, personality,
       alive: true, spawn: -1, capital: -1, capLostUntil: 0,
       troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
-      cutIncome: 0, cutCounts: { city: 0, port: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
-      counts: { city: 0, fort: 0, port: 0 },
+      cutIncome: 0, cutCounts: { city: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
+      counts: { city: 0, fort: 0, port: 0, factory: 0 },
       sites: { mine: 0, shrine: 0, pass: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
+      pacts: new Map(), pactReqs: new Set(), // pakt: hráč -> konec platnosti (Infinity = nevypovězen)
+      brokeWith: new Map(), betrayals: 0, traitorUntil: 0, // bývalý spojenec -> do kdy by útok na něj byl zradou
       pendingAlly: [], nextThink: 0,
       peakLand: 0, kills: 0, eliminatedAt: null,
     });
@@ -209,7 +212,7 @@ export class Game {
     const queue = new Int32Array(N);
     const mainPort = new Uint8Array(players.length);
     for (const p of players) {
-      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.port = 0; p.cutCounts.mine = 0;
+      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.port = 0; p.cutCounts.factory = 0; p.cutCounts.mine = 0;
       const c = p.capital;
       if (!p.alive || c < 0 || owner[c] !== p.id) continue;
       let qh = 0, qt = 0;
@@ -269,6 +272,7 @@ export class Game {
         p.cutIncome += TERRAIN[terrain[i]].income;
         if (building[i] === BUILDINGS.city.id) p.cutCounts.city++;
         else if (building[i] === BUILDINGS.port.id) p.cutCounts.port++;
+        else if (building[i] === BUILDINGS.factory.id) p.cutCounts.factory++;
         if (this.site[i] === SITES.mine.id) p.cutCounts.mine++;
       }
       pockets.push({ o, hexes, to, end });
@@ -309,8 +313,8 @@ export class Game {
     p.eliminatedAt = this.time;
     for (const at of [...this.attacks.values()]) if (at.a === pid || at.t === pid) this.endAttack(at, at.a !== pid);
     this.boats = this.boats.filter((b) => b.o !== pid);
-    for (const q of this.players) { q.allies.delete(pid); q.reqs.delete(pid); }
-    p.allies.clear();
+    for (const q of this.players) { q.allies.delete(pid); q.reqs.delete(pid); q.pacts.delete(pid); q.pactReqs.delete(pid); }
+    p.allies.clear(); p.pacts.clear(); p.pactReqs.clear();
     if (by >= 0) this.players[by].kills++;
     const byText = by >= 0 ? ` – dobyl ho ${this.players[by].name}` : '';
     this.event(null, `☠️ ${p.name} byl vyřazen${byText}.`, 'big');
@@ -320,6 +324,9 @@ export class Game {
 
   /** Doly spojené s hlavním městem (odříznuté kapsy se přepočítávají se zpožděním, proto max). */
   activeMines(p) { return Math.max(0, p.sites.mine - p.cutCounts.mine); }
+
+  /** Továrny spojené s hlavním městem. */
+  activeFactories(p) { return Math.max(0, p.counts.factory - p.cutCounts.factory); }
 
   density(p) { return p.troops / Math.max(1, p.land); }
 
@@ -406,7 +413,7 @@ export class Game {
       for (const at of [...this.attacks.values()]) if (!at.dead) this.processAttack(at);
       this.moveBoats();
       for (const p of this.players) if (p.bot && p.alive) botThink(this, p);
-      if (this.tickCount % 4 === 0) this.checkVictory();
+      if (this.tickCount % 4 === 0) { this.expirePacts(); this.checkVictory(); }
     }
     this.broadcast();
   }
@@ -420,12 +427,13 @@ export class Game {
       const s = p.split;
       const tot = s.army + s.eco + s.def || 1;
       p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
+      const fac = this.activeFactories(p) * penalty;
       if (p.troops < p.max) {
-        p.troops = Math.min(p.max, p.troops + (P * s.army / tot + p.troops * R.INTEREST) * dt);
+        p.troops = Math.min(p.max, p.troops + (P * s.army / tot + fac * R.FACTORY_TROOPS + p.troops * R.INTEREST) * dt);
       } else {
         p.troops -= (p.troops - p.max) * 0.03 * dt;
       }
-      p.gold += ((P * s.eco / tot) * R.GOLD_RATE + this.activeMines(p) * R.MINE_GOLD) * dt;
+      p.gold += ((P * s.eco / tot) * R.GOLD_RATE + this.activeMines(p) * R.MINE_GOLD + fac * R.FACTORY_GOLD) * dt;
       p.defPts += (P * s.def / tot) * R.DEF_RATE * dt;
       p.defPts -= p.defPts * R.DEF_DECAY * dt;
       p.defPts = Math.min(p.defPts, defCap(p.land));
@@ -443,13 +451,13 @@ export class Game {
     const t = this.owner[idx];
     if (t === pid) return this.err(pid, 'To je tvoje území.');
     if (t >= 0) {
-      if (p.allies.has(t)) return this.err(pid, 'To je tvůj spojenec.');
-      const tr = p.truce.get(t);
-      if (tr && tr > this.time) return this.err(pid, `Příměří s tímto hráčem trvá ještě ${Math.ceil(tr - this.time)} s.`);
+      const peace = this.peaceReason(pid, t);
+      if (peace) return this.err(pid, peace);
     }
     pct = Math.min(1, Math.max(0.01, Number(pct) || 0.4));
     const amount = Math.floor(p.troops * pct);
     if (amount < 1) return this.err(pid, 'Nemáš dost vojáků.');
+    if (t >= 0) this.checkBetrayal(pid, t);
     if (!this.borders(pid, t)) return this.launchBoat(pid, idx, amount);
     p.troops -= amount;
     this.createAttack(pid, t, amount, idx);
@@ -602,7 +610,7 @@ export class Game {
     if (!p.alive) return;
     const i = b.target;
     const t = this.owner[i];
-    if (t === b.o || (t >= 0 && (p.allies.has(t) || (p.truce.get(t) || 0) > this.time))) {
+    if (t === b.o || (t >= 0 && this.peaceReason(b.o, t))) {
       p.troops += b.troops;
       this.event(b.o, '⛵ Loď se vrátila, cíl už nebyl nepřátelský.', 'info');
       return;
@@ -670,6 +678,8 @@ export class Game {
   formAlliance(a, b) {
     const pa = this.players[a], pb = this.players[b];
     pa.reqs.delete(b); pb.reqs.delete(a);
+    pa.pacts.delete(b); pb.pacts.delete(a); pa.pactReqs.delete(b); pb.pactReqs.delete(a); // aliance pakt nahrazuje
+    pa.brokeWith.delete(b); pb.brokeWith.delete(a);
     pa.allies.add(b); pb.allies.add(a);
     for (const at of [...this.attacks.values()]) {
       if ((at.a === a && at.t === b) || (at.a === b && at.t === a)) this.endAttack(at, true);
@@ -683,7 +693,83 @@ export class Game {
     pa.allies.delete(b); pb.allies.delete(a);
     const until = this.time + R.TRUCE_S;
     pa.truce.set(b, until); pb.truce.set(a, until);
+    pa.brokeWith.set(b, until + R.BETRAY_WINDOW_S);
     this.event(null, `💔 ${pa.name} zrušil alianci s hráčem ${pb.name}. Příměří ${R.TRUCE_S} s.`, 'danger');
+  }
+
+  /** Proč `a` nesmí zaútočit na hráče `t` (aliance, příměří, pakt), nebo null. */
+  peaceReason(a, t) {
+    const p = this.players[a];
+    if (p.allies.has(t)) return 'To je tvůj spojenec.';
+    const tr = p.truce.get(t);
+    if (tr && tr > this.time) return `Příměří s tímto hráčem trvá ještě ${Math.ceil(tr - this.time)} s.`;
+    const pact = p.pacts.get(t);
+    if (pact === Infinity) return 'S tímto hráčem máš pakt o neútočení. Nejdřív ho vypověz.';
+    if (pact) return `Vypovězený pakt o neútočení platí ještě ${Math.ceil(pact - this.time)} s.`;
+    return null;
+  }
+
+  /** Útok krátce po zrušení aliance = zrada, kterou uvidí všichni. */
+  checkBetrayal(a, t) {
+    const pa = this.players[a];
+    const until = pa.brokeWith.get(t);
+    if (until === undefined) return;
+    pa.brokeWith.delete(t);
+    if (until < this.time) return;
+    pa.betrayals++;
+    pa.traitorUntil = this.time + R.TRAITOR_S;
+    this.event(null, `🗡️ ${pa.name} zradil hráče ${this.players[t].name} – zrušil s ním alianci a hned zaútočil.`, 'danger');
+  }
+
+  proposePact(a, b) {
+    const pa = this.players[a], pb = this.players[b];
+    if (!pb || a === b || !pa.alive || !pb.alive) return;
+    if (pa.allies.has(b)) return this.err(a, 'Se spojencem pakt nepotřebuješ.');
+    if (pa.pacts.get(b) === Infinity) return;
+    if (pa.pacts.has(b)) return this.err(a, 'Vypovězený pakt ještě běží. Nový uzavřete až po jeho skončení.');
+    if (pa.pactReqs.has(b)) return this.formPact(a, b);
+    if (pb.pactReqs.has(a)) return this.err(a, 'Nabídka už byla odeslána.');
+    pb.pactReqs.add(a);
+    this.event(b, `📜 ${pa.name} ti nabízí pakt o neútočení.`, 'ally');
+    this.event(a, `Nabídka paktu o neútočení odeslána hráči ${pb.name}.`, 'info');
+    if (pb.bot) botOnPactRequest(this, pb, a);
+  }
+
+  declinePact(a, b) {
+    const pa = this.players[a];
+    if (!pa.pactReqs.delete(b)) return;
+    this.event(b, `${pa.name} odmítl tvou nabídku paktu o neútočení.`, 'info');
+  }
+
+  formPact(a, b) {
+    const pa = this.players[a], pb = this.players[b];
+    pa.pactReqs.delete(b); pb.pactReqs.delete(a);
+    pa.pacts.set(b, Infinity); pb.pacts.set(a, Infinity);
+    pa.brokeWith.delete(b); pb.brokeWith.delete(a);
+    for (const at of [...this.attacks.values()]) {
+      if ((at.a === a && at.t === b) || (at.a === b && at.t === a)) this.endAttack(at, true);
+    }
+    this.event(null, `📜 ${pa.name} a ${pb.name} uzavřeli pakt o neútočení.`, 'ally');
+  }
+
+  /** Vypovězení paktu: platí ještě PACT_NOTICE_S. Lhůta je férové varování, takže následný útok zradou není. */
+  cancelPact(a, b) {
+    const pa = this.players[a], pb = this.players[b];
+    if (!pb || pa.pacts.get(b) !== Infinity) return;
+    const end = this.time + R.PACT_NOTICE_S;
+    pa.pacts.set(b, end); pb.pacts.set(a, end);
+    this.event(null, `📜 ${pa.name} vypověděl pakt o neútočení s hráčem ${pb.name}. Platí ještě ${R.PACT_NOTICE_S} s.`, 'danger');
+  }
+
+  expirePacts() {
+    for (const p of this.players) {
+      for (const [q, end] of p.pacts) {
+        if (end > this.time) continue;
+        p.pacts.delete(q);
+        this.event(p.id, `📜 Pakt o neútočení s hráčem ${this.players[q].name} skončil.`, 'danger');
+      }
+      for (const [q, until] of p.brokeWith) if (until < this.time) p.brokeWith.delete(q);
+    }
   }
 
   donate(a, b, kind, pct) {
@@ -761,6 +847,9 @@ export class Game {
       case 'ally': return this.proposeAlly(pid, m.p | 0);
       case 'decline': return this.declineAlly(pid, m.p | 0);
       case 'unally': return this.breakAlly(pid, m.p | 0);
+      case 'pact': return this.proposePact(pid, m.p | 0);
+      case 'pactDecline': return this.declinePact(pid, m.p | 0);
+      case 'unpact': return this.cancelPact(pid, m.p | 0);
       case 'donate': return this.donate(pid, m.p | 0, m.k, m.pct);
     }
   }
@@ -775,13 +864,16 @@ export class Game {
   playerState(p) {
     const truce = {};
     for (const [q, until] of p.truce) if (until > this.time) truce[q] = Math.ceil(until - this.time);
+    const pacts = {}; // 0 = platí, jinak za kolik sekund skončí
+    for (const [q, end] of p.pacts) pacts[q] = end === Infinity ? 0 : Math.max(1, Math.ceil(end - this.time));
     return {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital,
       cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
       tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
-      s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p),
-      al: [...p.allies], rq: [...p.reqs], tc: truce,
+      s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * (p.capLostUntil > this.time ? R.CAPITAL_LOSS_PROD : 1),
+      al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs],
+      bt: p.betrayals, tu: p.traitorUntil > this.time ? Math.ceil(p.traitorUntil - this.time) : 0,
     };
   }
 
@@ -830,7 +922,7 @@ export class Game {
       sites: this.siteList(),
       owner: Array.from(this.owner),
       building: Array.from(this.building),
-      players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })),
+      players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot, pe: p.personality })),
       settings: this.settings,
       canPause: this.canPause,
       landTotal: this.landTotal,
