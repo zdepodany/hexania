@@ -3,6 +3,7 @@ import { T, TERRAIN } from '/shared/rules.js';
 import { S } from './render.js';
 
 const CSS_W = 220;
+const BASE_MIN_MS = 500;
 
 // Zjednodušená mapa celého světa: podklad se překresluje jen při změně území,
 // výřez kamery a lodě se kreslí každý snímek.
@@ -13,6 +14,7 @@ export class Minimap {
     this.r = renderer;
     this.base = document.createElement('canvas');
     this.version = -1;
+    this.baseAt = -Infinity;
     this.G = null;
 
     const move = (e) => {
@@ -42,6 +44,7 @@ export class Minimap {
     this.canvas.height = this.base.height = Math.round(cssH * dpr);
     this.k = this.canvas.width / this.r.worldW;
     this.version = -1;
+    this.baseAt = -Infinity;
   }
 
   redrawBase() {
@@ -67,8 +70,11 @@ export class Minimap {
   draw() {
     const { G, ctx, k } = this;
     if (!G || !G.owner) return;
-    if (this.version !== this.r.ownersVersion) {
+    const now = performance.now();
+    // podklad je malý a změny území na něm nejsou poznat hned → stačí 2× za sekundu
+    if (this.version !== this.r.ownersVersion && now - this.baseAt >= BASE_MIN_MS) {
       this.version = this.r.ownersVersion;
+      this.baseAt = now;
       this.redrawBase();
     }
     ctx.drawImage(this.base, 0, 0);
@@ -94,7 +100,6 @@ export class Minimap {
     }
 
     // útoky na mě: pulzující rudé vlny, při nové ztrátě zrudne rámeček
-    const now = performance.now();
     const dpr = this.canvas.width / CSS_W;
     let hot = 0;
     for (const a of this.r.alerts) {

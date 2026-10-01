@@ -6,7 +6,7 @@ import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
 import { botThink, botOnAllyRequest, botOnPactRequest } from './bot.js';
 
-export const CHEATS = ['motherlode', 'aezakmi'];
+export const CHEATS = ['motherlode', 'aezakmi', 'fps'];
 
 export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86] };
 

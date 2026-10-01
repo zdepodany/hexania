@@ -12,6 +12,11 @@ const ALERT_MS = 3500; // jak dlouho varování o útoku přetrvá po poslední 
 const ALERT_MERGE = S * 22; // ztráty blíž než tohle se slévají do jednoho varování
 const CLASH_MS = 1800; // jak dlouho je vidět střet útoku s protiútokem
 const HIT_MS = 1200; // jak dlouho štítek útoku po střetu svítí
+const TILE_C = 12, TILE_R = 12; // dlaždice vrstvy vlastníků (sloupce × řádky hexů), překreslují se jen změněné
+const FRONT_MIN_MS = 500; // záře na hranici se přebarvuje nejvýš 2× za sekundu
+const FLASH_STEPS = 8; // záblesky se seskupují podle stáří, ať se nekreslí každý hex zvlášť
+const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+const SW = S * SQRT3; // vodorovná vzdálenost středů sousedních hexů
 
 // ------------------------------------------------------------------ barvy
 
@@ -64,6 +69,11 @@ export class Renderer {
     this.pocketsDirty = true; // přestavět obrysy odříznutých kapes
     this.pocketCut = null; // Path2D všech odříznutých hexů
     this.sieges = []; // obklíčené kapsy: { pk, path, x, y }
+    this.dirtyTiles = new Set(); // dlaždice vrstvy vlastníků k překreslení
+    this.frontAt = -Infinity; // kdy se naposledy přebarvila záře na hranici
+    this.frontKs = null; // barvy hran při posledním přebarvení
+    this.sprites = new Map(); // předkreslené emoji: ikona + velikost -> plátno
+    this.stats = { owner: 0, ownerN: 0, tiles: 0, front: 0, frontN: 0 }; // pro ukazatel FPS
     this.resize();
     addEventListener('resize', () => this.resize());
   }
@@ -98,8 +108,7 @@ export class Renderer {
     ctx.fill();
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#000';
-    ctx.fillText(icon, x, y + 1);
+    this.icon(ctx, icon, x, y, S * 0.9);
     ctx.globalAlpha = 1;
   }
 
@@ -118,13 +127,19 @@ export class Renderer {
     this.res = Math.min(2, 4096 / this.worldW, 4096 / this.worldH);
     this.terrainLayer = this.makeLayer();
     this.ownerLayer = this.makeLayer();
+    this.tilesX = Math.ceil(this.worldW / (SW * TILE_C));
+    this.tilesY = Math.ceil(this.worldH / (S * 1.5 * TILE_R));
+    this.dirtyTiles.clear();
+    this.hexStamp = new Uint32Array(G.w * G.h);
+    this.stampSeq = 0;
     this.flashes.clear();
     this.alerts = [];
     this.clashes = [];
     this.atLabels.clear();
     this.boatPos.clear();
-    this.frontEdges = this.frontLayer = null;
+    this.frontEdges = this.frontLayer = this.frontKs = null;
     this.frontDirty = true;
+    this.frontAt = -Infinity;
     this.pocketsDirty = true;
     this.drawTerrain();
     this.ownersDirty = true;
@@ -271,26 +286,26 @@ export class Renderer {
     ctx.stroke();
   }
 
-  redrawOwners() {
-    const G = this.G;
-    const { w, h, owner, nb, players } = G;
-    const N = w * h;
-    const ctx = this.ownerLayer.getContext('2d');
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.ownerLayer.width, this.ownerLayer.height);
-    ctx.setTransform(this.res, 0, 0, this.res, 0, 0);
+  /** Hex změnil vlastníka → označí dlaždice, kterých se dotýká jeho výplň i hranice. */
+  markOwner(i) {
+    const [x, y] = this.center(i);
+    const m = S * 1.5, tw = SW * TILE_C, th = S * 1.5 * TILE_R;
+    const tx0 = Math.max(0, Math.floor((x - m) / tw)), tx1 = Math.min(this.tilesX - 1, Math.floor((x + m) / tw));
+    const ty0 = Math.max(0, Math.floor((y - m) / th)), ty1 = Math.min(this.tilesY - 1, Math.floor((y + m) / th));
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) this.dirtyTiles.add(ty * this.tilesX + tx);
+  }
 
+  /** Výplně a hranice daných hexů. Ořez a transformaci nastaví volající. */
+  paintOwners(ctx, hexes) {
+    const { owner, nb, players, pid } = this.G;
     const fills = new Map(), borders = new Map();
-    const sums = new Map();
-    for (let i = 0; i < N; i++) {
+    for (const i of hexes) {
       const o = owner[i];
       if (o < 0) continue;
       const [x, y] = this.center(i);
       let f = fills.get(o);
-      if (!f) { f = new Path2D(); fills.set(o, f); borders.set(o, new Path2D()); sums.set(o, [0, 0, 0]); }
+      if (!f) { f = new Path2D(); fills.set(o, f); borders.set(o, new Path2D()); }
       this.hexPath(f, x, y, 1.02);
-      const s = sums.get(o);
-      s[0] += x; s[1] += y; s[2]++;
       const b = borders.get(o);
       for (let d = 0; d < 6; d++) {
         const n = nb[i * 6 + d];
@@ -300,36 +315,97 @@ export class Renderer {
         b.lineTo(x + CORNERS[cb][0], y + CORNERS[cb][1]);
       }
     }
-    for (const [o, f] of fills) {
+    // pevné pořadí podle id → překreslená dlaždice vypadá stejně jako celá vrstva (výplně se nepatrně překrývají)
+    const ids = [...fills.keys()].sort((a, b) => a - b);
+    for (const o of ids) {
       ctx.fillStyle = rgba(players[o].color, 0.52);
-      ctx.fill(f);
+      ctx.fill(fills.get(o));
     }
     ctx.lineCap = 'round';
-    for (const [o, b] of borders) {
+    for (const o of ids) {
+      const b = borders.get(o);
       ctx.strokeStyle = shade(players[o].color, 0.55);
       ctx.lineWidth = 2.4;
       ctx.stroke(b);
-      if (o === G.pid) {
+      if (o === pid) {
         ctx.strokeStyle = 'rgba(255,255,255,0.9)';
         ctx.lineWidth = 1.2;
         ctx.stroke(b);
       }
     }
+  }
 
-    // pozice jmen: vlastní hex nejblíže těžišti území
+  redrawOwners() {
+    const ctx = this.ownerLayer.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.ownerLayer.width, this.ownerLayer.height);
+    ctx.setTransform(this.res, 0, 0, this.res, 0, 0);
+    this.paintOwners(ctx, this.G.owner.keys());
+    this.dirtyTiles.clear();
+  }
+
+  /** Překreslí jen označené dlaždice; ořez je v celých pixelech vrstvy, takže nevznikají švy. */
+  redrawOwnerTiles() {
+    const { w, h } = this.G;
+    const ctx = this.ownerLayer.getContext('2d');
+    const res = this.res, tw = SW * TILE_C, th = S * 1.5 * TILE_R;
+    const stamp = this.hexStamp, seq = ++this.stampSeq;
+    const hexes = [], clip = new Path2D();
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const t of this.dirtyTiles) {
+      const tx = t % this.tilesX, ty = (t / this.tilesX) | 0;
+      const x0 = tx * tw, y0 = ty * th, x1 = x0 + tw, y1 = y0 + th;
+      const px = Math.floor(x0 * res), py = Math.floor(y0 * res);
+      const pw = Math.ceil(x1 * res) - px, ph = Math.ceil(y1 * res) - py;
+      ctx.clearRect(px, py, pw, ph);
+      clip.rect(px, py, pw, ph);
+      // hexy, jejichž výplň nebo hranice může do dlaždice zasahovat (rezerva 2 hexy)
+      const c0 = Math.max(0, Math.floor(x0 / SW) - 2), c1 = Math.min(w - 1, Math.ceil(x1 / SW) + 2);
+      const r0 = Math.max(0, Math.floor(y0 / (S * 1.5)) - 2), r1 = Math.min(h - 1, Math.ceil(y1 / (S * 1.5)) + 2);
+      for (let r = r0; r <= r1; r++) {
+        for (let c = c0; c <= c1; c++) {
+          const i = r * w + c;
+          if (stamp[i] !== seq) { stamp[i] = seq; hexes.push(i); }
+        }
+      }
+    }
+    ctx.clip(clip);
+    ctx.setTransform(res, 0, 0, res, 0, 0);
+    this.paintOwners(ctx, hexes);
+    ctx.restore();
+    this.stats.tiles += this.dirtyTiles.size;
+    this.dirtyTiles.clear();
+  }
+
+  /** Pozice jmen: vlastní hex nejblíže těžišti území. */
+  computeLabels() {
+    const { w, h, owner } = this.G;
+    const sums = new Map();
+    for (let r = 0, i = 0; r < h; r++) {
+      for (let c = 0; c < w; c++, i++) {
+        const o = owner[i];
+        if (o < 0) continue;
+        let s = sums.get(o);
+        if (!s) { s = [0, 0, 0]; sums.set(o, s); }
+        s[0] += SW * (c + 0.5 * (r & 1)) + SW / 2;
+        s[1] += S * 1.5 * r + S;
+        s[2]++;
+      }
+    }
     const best = new Map();
     for (const [o, s] of sums) best.set(o, { cx: s[0] / s[2], cy: s[1] / s[2], d: Infinity, x: 0, y: 0, n: s[2] });
-    for (let i = 0; i < N; i++) {
-      const o = owner[i];
-      if (o < 0) continue;
-      const b = best.get(o);
-      const [x, y] = this.center(i);
-      const d = (x - b.cx) ** 2 + (y - b.cy) ** 2;
-      if (d < b.d) { b.d = d; b.x = x; b.y = y; }
+    for (let r = 0, i = 0; r < h; r++) {
+      for (let c = 0; c < w; c++, i++) {
+        const o = owner[i];
+        if (o < 0) continue;
+        const b = best.get(o);
+        const x = SW * (c + 0.5 * (r & 1)) + SW / 2, y = S * 1.5 * r + S;
+        const d = (x - b.cx) ** 2 + (y - b.cy) ** 2;
+        if (d < b.d) { b.d = d; b.x = x; b.y = y; }
+      }
     }
     this.labels = [...best].map(([o, b]) => ({ o, x: b.x, y: b.y, n: b.n }));
-    this.ownersVersion++;
-    this.frontEdges = null;
   }
 
   // ------------------------------------------------------------------ síla na hranici
@@ -359,39 +435,58 @@ export class Renderer {
    * Obojí počítá hexCost ze sdílených pravidel, takže zahrnuje terén, hustotu vojáků, opevnění i pevnosti.
    * Hrany se tlustě vykreslí do malé vrstvy, rozmažou a ořízne je moje území → záře od hranice dovnitř.
    */
-  buildFront() {
+  buildFront(now) {
     this.frontDirty = false;
+    this.frontAt = now;
     const G = this.G;
     if (!this.frontLayer) {
-      this.frontRes = Math.min(0.4, 1400 / this.worldW, 1400 / this.worldH);
+      this.frontRes = Math.min(0.3, 1100 / this.worldW, 1100 / this.worldH);
       this.frontLayer = document.createElement('canvas');
       this.frontLayer.width = Math.ceil(this.worldW * this.frontRes);
       this.frontLayer.height = Math.ceil(this.worldH * this.frontRes);
     }
     const ctx = this.frontLayer.getContext('2d');
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.frontLayer.width, this.frontLayer.height);
     const me = G.players[G.pid];
-    this.frontEmpty = true;
-    if (!me?.alive || G.phase !== 'play') return;
-    if (!this.frontEdges) this.collectFrontEdges();
+    if (!me?.alive || G.phase !== 'play') {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, this.frontLayer.width, this.frontLayer.height);
+      this.frontEmpty = true;
+      this.frontKs = null;
+      return;
+    }
+    const fresh = !this.frontEdges;
+    if (fresh) this.collectFrontEdges();
     const { owner, terrain, building, nb } = G;
     const costOn = (i, q) => hexCost(terrain[i], false, q.tr / Math.max(1, q.l), q.d / 100, fortCovered(i, owner, building, nb, G.site), G.cut[i] === 1);
-    const paths = FRONT_COLORS.map(() => new Path2D());
-    for (const { i, n, d } of this.frontEdges) {
+    const edges = this.frontEdges;
+    const ks = new Int8Array(edges.length); // -1 = hrana se nekreslí (spojenec, mrtvý hráč)
+    edges.forEach(({ i, n }, e) => {
       const q = G.players[owner[n]];
-      if (!q?.alive || me.al?.includes(q.id)) continue;
+      if (!q?.alive || me.al?.includes(q.id)) { ks[e] = -1; return; }
       // já na něj: me.tr / cena jeho hexu; on na mě: q.tr / cena mého hexu
       const mine = me.tr * costOn(i, me), theirs = q.tr * costOn(n, q);
       const lr = theirs <= 0 ? 9 : mine <= 0 ? -9 : Math.log2(mine / theirs);
       let k = 0;
       while (k < FRONT_STEPS.length && lr > FRONT_STEPS[k]) k++;
+      ks[e] = k;
+    });
+    // stejné hrany ve stejných barvách → vrstva by vyšla stejně, rozmazání je drahé
+    const prev = this.frontKs;
+    this.frontKs = ks;
+    if (!fresh && prev && prev.length === ks.length && prev.every((k, e) => k === ks[e])) return;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.frontLayer.width, this.frontLayer.height);
+    const paths = FRONT_COLORS.map(() => new Path2D());
+    this.frontEmpty = true;
+    edges.forEach(({ i, d }, e) => {
+      if (ks[e] < 0) return;
       const [x, y] = this.center(i);
       const [ca, cb] = EDGE_CORNERS[d];
-      paths[k].moveTo(x + CORNERS[ca][0], y + CORNERS[ca][1]);
-      paths[k].lineTo(x + CORNERS[cb][0], y + CORNERS[cb][1]);
+      paths[ks[e]].moveTo(x + CORNERS[ca][0], y + CORNERS[ca][1]);
+      paths[ks[e]].lineTo(x + CORNERS[cb][0], y + CORNERS[cb][1]);
       this.frontEmpty = false;
-    }
+    });
     if (this.frontEmpty) return;
     const fr = this.frontRes;
     ctx.setTransform(fr, 0, 0, fr, 0, 0);
@@ -407,9 +502,14 @@ export class Renderer {
     ctx.globalCompositeOperation = 'source-over';
   }
 
-  drawFront(ctx) {
+  drawFront(ctx, now) {
     if (!this.frontOn) return;
-    if (this.frontDirty || !this.frontLayer) this.buildFront();
+    if (!this.frontLayer || (this.frontDirty && now - this.frontAt >= FRONT_MIN_MS)) {
+      const t0 = performance.now();
+      this.buildFront(now);
+      this.stats.front += performance.now() - t0;
+      this.stats.frontN++;
+    }
     if (this.frontEmpty) return;
     ctx.globalAlpha = FRONT_ALPHA;
     ctx.drawImage(this.frontLayer, 0, 0, this.worldW, this.worldH);
@@ -610,29 +710,47 @@ export class Renderer {
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     const G = this.G;
     if (!G) return;
-    if (this.ownersDirty) { this.redrawOwners(); this.ownersDirty = false; }
+    if (this.ownersDirty || this.dirtyTiles.size) {
+      const t0 = performance.now();
+      if (this.ownersDirty) this.redrawOwners(); else this.redrawOwnerTiles();
+      this.ownersDirty = false;
+      this.computeLabels();
+      this.ownersVersion++;
+      this.frontEdges = null;
+      this.stats.owner += performance.now() - t0;
+      this.stats.ownerN++;
+    }
 
     const now = performance.now();
+    // viditelný výřez světa s rezervou; co je mimo, se nekreslí
+    const m = S * 2;
+    const vx0 = this.cam.x - m, vy0 = this.cam.y - m;
+    const vx1 = this.cam.x + this.vw / this.cam.z + m, vy1 = this.cam.y + this.vh / this.cam.z + m;
+    const vis = (x, y) => x >= vx0 && x <= vx1 && y >= vy0 && y <= vy1;
     if (this.alerts.length) this.alerts = this.alerts.filter((a) => now - a.tLast < ALERT_MS);
     const z = this.cam.z * this.dpr;
     ctx.setTransform(z, 0, 0, z, -this.cam.x * z, -this.cam.y * z);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.terrainLayer, 0, 0, this.worldW, this.worldH);
     ctx.drawImage(this.ownerLayer, 0, 0, this.worldW, this.worldH);
-    this.drawFront(ctx);
+    this.drawFront(ctx, now);
     this.drawPockets(ctx, now);
 
     // záblesky čerstvě dobytých hexů
     if (this.flashes.size) {
+      const steps = [];
       for (const [i, t] of this.flashes) {
         const age = now - t;
         if (age > FLASH_MS) { this.flashes.delete(i); continue; }
         const [x, y] = this.center(i);
-        ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - age / FLASH_MS)})`;
-        ctx.beginPath();
-        this.hexPath(ctx, x, y, 1);
-        ctx.fill();
+        if (!vis(x, y)) continue;
+        const k = Math.min(FLASH_STEPS - 1, Math.floor((age / FLASH_MS) * FLASH_STEPS));
+        this.hexPath(steps[k] ??= new Path2D(), x, y, 1);
       }
+      steps.forEach((p, k) => {
+        ctx.fillStyle = `rgba(255,255,255,${0.55 * (1 - (k + 0.5) / FLASH_STEPS)})`;
+        ctx.fill(p);
+      });
     }
 
     // náhled: odhad území, které útok dobude
@@ -686,9 +804,9 @@ export class Renderer {
     ctx.textBaseline = 'middle';
 
     // zajímavá místa: zlatý kosočtverec, u obsazených s okrajem v barvě vlastníka
-    ctx.font = `${S * 0.8}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
     for (const { i, s } of G.siteList) {
       const [x, y] = this.center(i);
+      if (!vis(x, y)) continue;
       const o = G.owner[i];
       const r = S * 0.82;
       ctx.fillStyle = 'rgba(255,244,210,0.94)';
@@ -699,14 +817,13 @@ export class Renderer {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#000';
-      ctx.fillText(SITES[SITE_BY_ID[s]].icon, x, y + 1);
+      this.icon(ctx, SITES[SITE_BY_ID[s]].icon, x, y, S * 0.8);
     }
 
     // budovy
-    ctx.font = `${S * 0.95}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
     for (const { i, b } of G.buildingList) {
       const [x, y] = this.center(i);
+      if (!vis(x, y)) continue;
       const o = G.owner[i];
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.strokeStyle = o >= 0 ? G.players[o].color : '#888';
@@ -715,17 +832,16 @@ export class Renderer {
       ctx.arc(x, y, S * 0.72, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#000';
-      ctx.fillText(BUILDINGS[BUILDING_BY_ID[b]].icon, x, y + 1);
+      this.icon(ctx, BUILDINGS[BUILDING_BY_ID[b]].icon, x, y, S * 0.95);
     }
 
     // hlavní města
-    ctx.font = `${S * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
     for (const p of G.players) {
       if (!p.alive || p.cap == null || p.cap < 0 || G.owner[p.cap] !== p.id) continue;
       let [x, y] = this.center(p.cap);
+      if (!vis(x, y)) continue;
       const small = G.building[p.cap] > 0 || G.site[p.cap] > 0; // na hexu stojí budova / místo → korunka menší, vedle ní
-      if (small) { x += S * 0.62; y -= S * 0.62; ctx.font = `${S * 0.55}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; }
+      if (small) { x += S * 0.62; y -= S * 0.62; }
       ctx.fillStyle = shade(p.color, 0.55);
       ctx.strokeStyle = '#ffd54a';
       ctx.lineWidth = 2.2;
@@ -733,9 +849,7 @@ export class Renderer {
       ctx.arc(x, y, S * (small ? 0.42 : 0.7), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#000';
-      ctx.fillText('👑', x, y + 1);
-      if (small) ctx.font = `${S * 0.9}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      this.icon(ctx, '👑', x, y, S * (small ? 0.55 : 0.9));
     }
 
     // vybraný přístav, ze kterého poplují lodě
@@ -911,6 +1025,31 @@ export class Renderer {
       ctx.lineWidth = w;
       ctx.strokeRect(w / 2, w / 2, this.vw - w, this.vh - w);
     }
+  }
+
+  /**
+   * Emoji přes fillText jsou drahé, takže se každá ikona vykreslí jednou do malého plátna
+   * (velikost zaokrouhlená na mocninu dvou podle zoomu) a dál se jen kopíruje.
+   */
+  icon(ctx, str, x, y, size) {
+    const px = size * this.cam.z * this.dpr;
+    if (px < 3) return; // při velkém oddálení by stejně nebyla vidět
+    const b = Math.min(256, 2 ** Math.ceil(Math.log2(Math.max(8, px))));
+    const key = str + b;
+    let c = this.sprites.get(key);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = c.height = Math.ceil(b * 1.3);
+      const g = c.getContext('2d');
+      g.font = `${b}px ${EMOJI_FONT}`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#000';
+      g.fillText(str, c.width / 2, c.width / 2 + b / 13); // posun jako dřív „y + 1“ u velikosti ~S
+      this.sprites.set(key, c);
+    }
+    const s = size * 1.3;
+    ctx.drawImage(c, x - s / 2, y - s / 2, s, s);
   }
 
   text(ctx, str, x, y, size, color, weight = 500) {

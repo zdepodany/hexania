@@ -235,6 +235,8 @@ wss.on('connection', (ws) => {
         // Při vypnutých je to obyčejná zpráva, takže ostatní nepoznají, že cheaty existují.
         const code = text.toLowerCase();
         if (room.cheats && CHEATS.includes(code)) {
+          // ukazatel FPS je čistě klientský, takže funguje i divákům
+          if (code === 'fps') return reply({ t: 'event', text: '🧪 Cheat: ukazatel FPS přepnut.', kind: 'cheat', fps: true });
           const res = room.game && member.pid >= 0 ? room.game.cheat(member.pid, code) : 'Cheaty fungují jen pro hráče v běžící hře.';
           return reply({ t: 'event', text: res, kind: 'cheat' });
         }

@@ -306,8 +306,16 @@ function onMessage(m) {
       renderLobby();
       break;
     case 'init': onInit(m); break;
-    case 'tick': if (G.owner) applyTick(m, false); break;
+    case 'tick':
+      if (G.owner) {
+        const t0 = performance.now();
+        applyTick(m, false);
+        perf.tick += performance.now() - t0;
+        perf.ticks++;
+      }
+      break;
     case 'event':
+      if (m.fps) toggleFps();
       if (m.kind === 'error') toast(m.text, 'error');
       else {
         addLog(esc(m.text), m.kind);
@@ -406,9 +414,11 @@ function applyTick(m, initial) {
       renderer.alert(x, y, o, 'land');
     }
     G.owner[i] = o;
+    if (!initial) renderer.markOwner(i);
     if (!initial && m.phase !== 'spawn') renderer.flash(i);
   }
-  if (ch.length || initial) { renderer.ownersDirty = true; G.ownerVer++; }
+  if (initial) renderer.ownersDirty = true;
+  if (ch.length || initial) G.ownerVer++;
   if (m.bch.length) {
     for (let k = 0; k < m.bch.length; k += 2) G.building[m.bch[k]] = m.bch[k + 1];
     rebuildBuildingList();
@@ -1506,14 +1516,57 @@ let keyShift = false;
 addEventListener('keydown', (e) => { keyShift = e.shiftKey; });
 addEventListener('keyup', (e) => { keyShift = e.shiftKey; });
 
+// ------------------------------------------------------------------ ukazatel FPS (cheat „fps“)
+
+const perf = { on: false, el: null, t0: 0, frames: 0, work: 0, max: 0, tick: 0, ticks: 0 };
+
+function toggleFps() {
+  perf.on = !perf.on;
+  if (!perf.el) {
+    perf.el = document.createElement('div');
+    perf.el.id = 'fps';
+    $('#game').append(perf.el);
+  }
+  perf.el.classList.toggle('hidden', !perf.on);
+  resetPerf(performance.now());
+}
+
+function resetPerf(now) {
+  Object.assign(perf, { t0: now, frames: 0, work: 0, max: 0, tick: 0, ticks: 0 });
+  Object.assign(renderer.stats, { owner: 0, ownerN: 0, tiles: 0, front: 0, frontN: 0 });
+}
+
+// Časy jsou jen práce JavaScriptu na hlavním vlákně; kompozici na GPU nezachytí.
+function updatePerf(now, ms) {
+  perf.frames++;
+  perf.work += ms;
+  perf.max = Math.max(perf.max, ms);
+  const dt = now - perf.t0;
+  if (dt < 1000) return;
+  const st = renderer.stats;
+  const avg = (sum, n) => (n ? sum / n : 0).toFixed(1);
+  perf.el.innerHTML = `<b>${Math.round((perf.frames * 1000) / dt)} FPS</b>`
+    + ` · snímek ${avg(perf.work, perf.frames)} ms (max ${perf.max.toFixed(1)})`
+    + `<br>tick ${avg(perf.tick, perf.ticks)} ms · území ${avg(st.owner, st.ownerN)} ms (${st.ownerN}×, ${st.tiles} dlaždic)`
+    + ` · hranice ${avg(st.front, st.frontN)} ms (${st.frontN}×)`;
+  resetPerf(now);
+}
+
+// Na 120Hz displejích (ProMotion) by se kreslilo dvakrát častěji, než je potřeba → strop 60 FPS.
+const FRAME_MIN_MS = 1000 / 60 - 1;
+let lastDraw = 0;
 function frame(now) {
+  requestAnimationFrame(frame);
+  if (now - lastDraw < FRAME_MIN_MS) return;
+  lastDraw = now;
   if (screen === 'game') {
+    const t0 = performance.now();
     keyPan(now);
     renderer.draw();
     renderAlertArrows();
     if (!$('#game').classList.contains('mm-off')) minimap.draw();
+    if (perf.on) updatePerf(now, performance.now() - t0);
   }
   else lastFrame = now;
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

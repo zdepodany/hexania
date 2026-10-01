@@ -14,6 +14,7 @@ Testovací cheaty pro rychlejší zkoušení hry ve skutečném zápase.
 |---|---|
 | `motherlode` | +5000 zlata hráči, který kód zadal |
 | `aezakmi` | Doplní vojáky hráče, který kód zadal, na jeho aktuální maximum |
+| `fps` | Zapne/vypne ukazatel výkonu: FPS, čas snímku a ticku, kolik stojí překreslení území a záře na hranici. Funguje i divákům. Časy jsou jen práce JavaScriptu, kreslení na GPU v nich není. |
 
 ## Jak se chovají
 
