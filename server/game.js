@@ -1,6 +1,6 @@
 import {
   T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, frontLengths, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, frontLengths, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -501,30 +501,69 @@ export class Game {
 
   createAttack(pid, t, amount, idx) {
     const p = this.players[pid];
-    if (t >= 0) {
-      for (const at of this.attacks.values()) {
-        if (at.a !== t || at.t !== pid) continue;
-        // střet s protiútokem – armády se navzájem vyruší
-        const m = Math.min(at.troops, amount);
-        at.troops -= m;
-        amount -= m;
-        if (at.troops < 1) this.endAttack(at, false);
-        if (amount < 1) {
-          this.event(pid, `Tvůj útok se střetl s protiútokem hráče ${this.players[t].name}.`, 'info');
-          return;
-        }
+    // střet s protiútokem – armády se navzájem vyruší, přeživší útok se na chvíli zpomalí
+    // clash: i = hex střetu, n = zničeno na každé straně, p = nový útočník, q = protivník,
+    // s = majitel přeživšího útoku (-1 = oba zničeny), id = přeživší útok, sl = jeho nové zpomalení
+    let clash = null, newSlow = 0;
+    const rev = t >= 0 && [...this.attacks.values()].find((at) => at.a === t && at.t === pid);
+    if (rev) {
+      const m = Math.min(rev.troops, amount);
+      clash = { t: 'clash', i: rev.last >= 0 ? rev.last : this.clashHex(t, pid, idx), n: Math.floor(m), p: pid, q: t, s: -1, id: -1, sl: 0 };
+      newSlow = clashSlow(m, amount);
+      const before = rev.troops;
+      rev.troops -= m;
+      amount -= m;
+      if (rev.troops >= 1) this.slowAttack(rev, clashSlow(m, before), clash);
+      else this.endAttack(rev, false);
+      if (amount < 1) return this.emit(null, clash);
+    }
+    let at = [...this.attacks.values()].find((a) => a.a === pid && a.t === t);
+    if (at) {
+      at.troops += amount;
+      at.target = idx;
+    } else {
+      // last = kde útok naposledy postoupil (štítek síly u fronty); po průlomu začíná v místě střetu
+      at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, progress: 0.5, dead: false, last: clash ? clash.i : -1, slow: 0, slowEnd: 0 };
+      this.attacks.set(at.id, at);
+      if (t >= 0) this.event(t, `⚠️ ${p.name} na tebe útočí (${Math.floor(amount)} vojáků)!`, 'danger');
+    }
+    if (clash) {
+      this.slowAttack(at, newSlow, clash);
+      this.emit(null, clash);
+    }
+  }
+
+  /** Zpomalí útok po střetu. Zpomalení se nesčítá – platí silnější z aktuálního a nového. */
+  slowAttack(at, slow, clash) {
+    clash.s = at.a;
+    clash.id = at.id;
+    if (slow <= this.attackSlow(at)) return;
+    at.slow = slow;
+    at.slowEnd = this.time + R.CLASH_SLOW_S;
+    clash.sl = slow;
+  }
+
+  /** Aktuální zpomalení útoku (0–1), lineárně odeznívá. */
+  attackSlow(at) {
+    const left = at.slowEnd - this.time;
+    return left > 0 ? at.slow * left / R.CLASH_SLOW_S : 0;
+  }
+
+  /** Hex hráče `b` na hranici s hráčem `a` nejblíž k `near` – místo střetu, když útok ještě nic nedobyl. */
+  clashHex(a, b, near) {
+    const { owner, nb, N, w } = this;
+    let best = near, bd = Infinity;
+    for (let i = 0; i < N; i++) {
+      if (owner[i] !== b) continue;
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n < 0 || owner[n] !== a) continue;
+        const dist = hexDist(i, near, w);
+        if (dist < bd) { bd = dist; best = i; }
+        break;
       }
     }
-    for (const at of this.attacks.values()) {
-      if (at.a === pid && at.t === t) {
-        at.troops += amount;
-        at.target = idx;
-        return;
-      }
-    }
-    const at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, progress: 0.5, dead: false };
-    this.attacks.set(at.id, at);
-    if (t >= 0) this.event(t, `⚠️ ${p.name} na tebe útočí (${Math.floor(amount)} vojáků)!`, 'danger');
+    return best;
   }
 
   endAttack(at, returnTroops) {
@@ -557,7 +596,7 @@ export class Game {
     }
     if (!front.length) return this.endAttack(at, true);
 
-    at.progress += attackRate(front.length) * this.speed;
+    at.progress += attackRate(front.length) * this.speed * (1 - this.attackSlow(at));
     let n = Math.floor(at.progress);
     if (n < 1) return;
     at.progress -= n;
@@ -577,6 +616,7 @@ export class Game {
       at.troops -= c;
       if (def) def.troops = Math.max(0, def.troops - this.density(def) * R.DEF_LOSS);
       this.setOwner(i, at.a);
+      at.last = i;
       if (at.dead) return;
     }
   }
@@ -958,7 +998,7 @@ export class Game {
       // kapsy jen při změně (a vždy v init): [{ o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }]
       pk: !withChanges || this.pocketsDirty ? this.pockets.map((pk) => ({ o: pk.o, h: pk.hexes, to: pk.to, end: pk.end })) : undefined,
       pl: this.players.map((p) => this.playerState(p)),
-      at: [...this.attacks.values()].map((a) => ({ id: a.id, a: a.a, t: a.t, tr: Math.floor(a.troops), tg: a.target })),
+      at: [...this.attacks.values()].map((a) => ({ id: a.id, a: a.a, t: a.t, tr: Math.floor(a.troops), tg: a.target, fx: a.last, sl: Math.round(this.attackSlow(a) * 100) })),
       bo: this.boats.map((b) => {
         const k = Math.min(b.path.length - 2, Math.floor(b.pos));
         return { id: b.id, o: b.o, t: b.t, tr: Math.floor(b.troops), a: b.path[k], b: b.path[k + 1], f: b.pos - k, tg: b.target };

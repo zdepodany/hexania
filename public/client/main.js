@@ -314,6 +314,7 @@ function onMessage(m) {
         if (m.kind === 'danger' || (m.kind === 'ally' && !m.text.includes('nabízí'))) toast(m.text, m.kind);
       }
       break;
+    case 'clash': onClash(m); break;
     case 'chat':
       addLog(`<span class="who" style="color:${m.color}">${esc(m.name)}:</span> ${esc(m.text)}`, 'chat');
       break;
@@ -322,6 +323,28 @@ function onMessage(m) {
       showOver();
       break;
   }
+}
+
+// Střet útoku s protiútokem: efekt na mapě pro všechny, zpráva jen pro zúčastněné.
+function onClash(m) {
+  if (!G.owner) return;
+  renderer.clash(m);
+  if (G.pid !== m.p && G.pid !== m.q) return;
+  const foe = G.players[G.pid === m.p ? m.q : m.p].name;
+  const slow = m.sl > 0 ? ` a je na chvíli zpomalen o ${Math.round(m.sl * 100)} %` : '';
+  let text, kind;
+  if (m.s < 0) {
+    text = `💥 Střet s armádou hráče ${foe}: oba útoky se navzájem zničily (−${m.n} vojáků).`;
+    kind = 'info';
+  } else if (m.s === G.pid) {
+    text = `💥 Střet s armádou hráče ${foe}: ztratil jsi ${m.n} vojáků. Tvůj útok pokračuje${slow}.`;
+    kind = 'danger';
+  } else {
+    text = `💥 Střet s armádou hráče ${foe}: zničil jsi mu ${m.n} vojáků. Jeho útok pokračuje${slow}.`;
+    kind = 'good';
+  }
+  addLog(esc(text), kind);
+  toast(text, kind);
 }
 
 function onInit(m) {

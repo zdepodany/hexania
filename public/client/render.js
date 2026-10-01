@@ -10,6 +10,8 @@ const FLASH_MS = 700;
 const BOAT_LERP_MS = 250;
 const ALERT_MS = 3500; // jak dlouho varování o útoku přetrvá po poslední ztrátě
 const ALERT_MERGE = S * 22; // ztráty blíž než tohle se slévají do jednoho varování
+const CLASH_MS = 1800; // jak dlouho je vidět střet útoku s protiútokem
+const HIT_MS = 1200; // jak dlouho štítek útoku po střetu svítí
 
 // ------------------------------------------------------------------ barvy
 
@@ -51,6 +53,8 @@ export class Renderer {
     this.boatPos = new Map();
     this.alerts = []; // varování o útocích na mě: { id, key, o, kind, x, y, t0, tHit, tLast }
     this.alertSeq = 0;
+    this.clashes = []; // střety útoků: { x, y, n, t0 }
+    this.atLabels = new Map(); // id útoku -> { x, y, v (zobrazený počet), hit (čas střetu) }
     this.frontOn = true;
     this.frontEdges = null; // moje hranice s hráči: { i, n, d }; null = přepočítat
     this.frontMask = null; // Path2D mého území, ořezává záři
@@ -116,6 +120,8 @@ export class Renderer {
     this.ownerLayer = this.makeLayer();
     this.flashes.clear();
     this.alerts = [];
+    this.clashes = [];
+    this.atLabels.clear();
     this.boatPos.clear();
     this.frontEdges = this.frontLayer = null;
     this.frontDirty = true;
@@ -476,6 +482,16 @@ export class Renderer {
     this.flashes.set(i, performance.now());
   }
 
+  // Střet útoku s protiútokem: záblesk v místě srážky a plovoucí ztráta; přeživší útok krátce zrudne.
+  clash(m) {
+    const now = performance.now();
+    const [x, y] = this.center(m.i);
+    this.clashes.push({ x, y, n: m.n, t0: now });
+    const l = m.id >= 0 && this.atLabels.get(m.id);
+    if (l) l.hit = now;
+    else if (m.id >= 0) this.atLabels.set(m.id, { x, y, v: null, hit: now });
+  }
+
   // Nahlásí útok na mě ve světových souřadnicích. Blízká varování téhož útočníka se slévají.
   // `hit` = skutečná ztráta (rozsvítí výrazný záblesk), jinak jen udržuje varování naživu.
   alert(x, y, o, kind, key = null, hit = true) {
@@ -769,6 +785,9 @@ export class Renderer {
       this.text(ctx, fmt(b.tr), x, y - S * 1.35, S * 0.75, '#fff');
     }
 
+    this.drawAttackLabels(ctx, now);
+    if (this.clashes.length) this.drawClashes(ctx, now);
+
     // jména a vojáci
     for (const l of this.labels) {
       const p = G.players[l.o];
@@ -786,6 +805,65 @@ export class Renderer {
     }
 
     if (this.alerts.length) this.drawAlerts(ctx, now);
+  }
+
+  // Síla útoků mezi hráči, kterých se účastním (divák vidí všechny), u místa, kde útok naposledy postoupil.
+  drawAttackLabels(ctx, now) {
+    const G = this.G;
+    const live = new Set();
+    const fs = Math.max(S * 0.8, 12 / this.cam.z);
+    for (const at of G.attacks) {
+      if (at.t < 0 || at.fx < 0 || (G.pid >= 0 && at.a !== G.pid && at.t !== G.pid)) continue;
+      live.add(at.id);
+      const [tx, ty] = this.center(at.fx);
+      let l = this.atLabels.get(at.id);
+      if (!l) { l = { x: tx, y: ty, v: at.tr, hit: 0 }; this.atLabels.set(at.id, l); }
+      if (l.v == null) l.v = at.tr;
+      l.x += (tx - l.x) * 0.08;
+      l.y += (ty - l.y) * 0.08;
+      l.v += (at.tr - l.v) * 0.15;
+      const hit = Math.max(0, 1 - (now - l.hit) / HIT_MS);
+      const size = fs * (1 + 0.35 * hit);
+      const y = l.y - S * 1.3;
+      const base = at.a === G.pid ? '#ffffff' : '#ffb4b4';
+      const str = `⚔ ${fmt(l.v)}`;
+      this.text(ctx, str, l.x, y, size, hit > 0 ? mix(base, '#ff3b30', Math.min(1, hit * 1.5)) : base, 700);
+      // podtržení barvou útočníka, ať je jasné, čí útok to je
+      ctx.strokeStyle = G.players[at.a].color;
+      ctx.lineWidth = Math.max(1.5, size * 0.12);
+      const tw = ctx.measureText(str).width;
+      ctx.beginPath();
+      ctx.moveTo(l.x - tw / 2, y + size * 0.62);
+      ctx.lineTo(l.x + tw / 2, y + size * 0.62);
+      ctx.stroke();
+      if (at.sl > 0) this.text(ctx, `🐌 −${at.sl} %`, l.x, y + size * 1.15, size * 0.7, '#ffb74d', 700);
+    }
+    for (const id of this.atLabels.keys()) if (!live.has(id) && now - this.atLabels.get(id).hit > HIT_MS) this.atLabels.delete(id);
+  }
+
+  drawClashes(ctx, now) {
+    this.clashes = this.clashes.filter((c) => now - c.t0 < CLASH_MS);
+    for (const c of this.clashes) {
+      const k = (now - c.t0) / CLASH_MS;
+      // rázová vlna
+      const ring = Math.min(1, k * 3);
+      ctx.strokeStyle = `rgba(255,200,80,${0.9 * (1 - ring)})`;
+      ctx.lineWidth = (5 * (1 - ring) + 1) / this.cam.z + 1;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, S * (0.6 + 3.2 * ring), 0, Math.PI * 2);
+      ctx.stroke();
+      if (k < 0.25) {
+        ctx.fillStyle = `rgba(255,240,200,${0.8 * (1 - k * 4)})`;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, S * (0.5 + 1.2 * k * 4), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // plovoucí ztráta
+      const fs = Math.max(S * 1.1, 16 / this.cam.z) * (k < 0.12 ? 0.6 + k / 0.12 * 0.6 : 1.2 - 0.2 * Math.min(1, (k - 0.12) * 3));
+      ctx.globalAlpha = k > 0.65 ? (1 - k) / 0.35 : 1;
+      this.text(ctx, `💥 −${fmt(c.n)}`, c.x, c.y - S * (0.8 + 2.4 * k), fs, '#ff6b5a', 800);
+      ctx.globalAlpha = 1;
+    }
   }
 
   // Varování o útocích: na mapě rudé vlny, mimo výhled rudá záře na okraji obrazovky

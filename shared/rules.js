@@ -106,11 +106,24 @@ export const R = {
   // Továrna
   FACTORY_GOLD: 1.5, // zlata za sekundu z každé zásobované továrny
   FACTORY_TROOPS: 1.5, // vojáků za sekundu z každé zásobované továrny
+
+  // Střet útoku s protiútokem: přeživší útok se na chvíli zpomalí
+  CLASH_SLOW_MIN: 0.05, // menší ztráta (podíl síly útoku) nezpomalí nic – proti spamu drobných protiútoků
+  CLASH_SLOW_PER: 2.5, // zpomalení = podíl zničené síly × tohle…
+  CLASH_SLOW_MAX: 0.6, // …nejvýš o 60 %
+  CLASH_SLOW_S: 3, // zpomalení během téhle doby lineárně odezní
 };
 
 /** Pořadí dobývání hexů na frontě: nižší = dřív. Útok míří k cíli a upřednostňuje levný terén. */
 export function frontPriority(dist, terrain) {
   return dist + (TERRAIN[terrain].cost - 1) * 1.5;
+}
+
+/** Počáteční zpomalení útoku (0–1), který při střetu přišel o `destroyed` ze síly `strength`. */
+export function clashSlow(destroyed, strength) {
+  const ratio = strength > 0 ? destroyed / strength : 0;
+  if (ratio < R.CLASH_SLOW_MIN) return 0;
+  return Math.min(R.CLASH_SLOW_MAX, ratio * R.CLASH_SLOW_PER);
 }
 
 /** Kolik hexů dobude útok za tick podle délky fronty. */
