@@ -36,11 +36,13 @@ const clampInt = (v, lo, hi, def) => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
 };
 
+const WIN_PCTS = [50, 60, 70, 80, 90, 100];
+
 function sanitizeSettings(input, prev) {
   const s = { ...prev };
   for (const [k, list] of Object.entries(CHOICES)) if (list.includes(input[k])) s[k] = input[k];
   if ('bots' in input) s.bots = clampInt(input.bots, 0, 16, prev.bots);
-  if ('winPct' in input) s.winPct = clampInt(input.winPct, 30, 90, prev.winPct);
+  if (WIN_PCTS.includes(Number(input.winPct))) s.winPct = Number(input.winPct);
   if ('timeLimit' in input) s.timeLimit = clampInt(input.timeLimit, 0, 90, prev.timeLimit);
   if ('spawnTime' in input) s.spawnTime = clampInt(input.spawnTime, 10, 60, prev.spawnTime);
   return s;

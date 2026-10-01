@@ -44,12 +44,41 @@ function quantile(values, q) {
 }
 
 const TYPES = {
-  continents: { land: 0.5, cellDiv: 4, fall: 0.9 },
+  continents: { land: 0.5, cellDiv: 4, fall: 0.9, parts: { area: 1100, min: 2, max: 4, channel: 2, sizeVar: 0.15, margin: 0.2, spread: 0.95 } },
   pangea: { land: 0.56, cellDiv: 3, fall: 1.8 },
-  islands: { land: 0.4, cellDiv: 7, fall: 0.5 },
+  islands: { land: 0.4, cellDiv: 7, fall: 0.5, parts: { area: 420, min: 5, max: 99, channel: 1.6, sizeVar: 0.6, margin: 0, spread: 0.75 } },
 };
 
 const SITE_MIN_DIST = 6;
+
+/**
+ * Výškový tvar oddělených pevnin (kontinentů / ostrovů): mapu rozdělí Voronoiovými buňkami kolem
+ * náhodných středů, každá pevnina je kopec klesající ke hranici své buňky a na hranicích buněk
+ * je vždy moře široké 2 × part.channel hexů. Počet pevnin = plocha / part.area v mezích min–max.
+ * Vrací funkci (x, y) → výška, nebo null pro hex v průlivu.
+ */
+function partsShape(rng, maxX, maxY, w, part) {
+  const count = Math.min(part.max, Math.max(part.min, Math.round((maxX * maxY) / part.area)));
+  const centers = [];
+  const mx = 3 + part.margin * maxX, my = 3 + part.margin * maxY;
+  for (let t = 0; centers.length < count && t < 4000; t++) {
+    // když se středy nevejdou, postupně povolí menší rozestup
+    const minD = Math.sqrt((maxX * maxY) / count) * part.spread * (1 - Math.floor(t / 500) * 0.1);
+    const x = mx + rng() * (maxX - 2 * mx), y = my + rng() * (maxY - 2 * my);
+    if (centers.every((c) => Math.hypot(c.x - x, c.y - y) >= minD)) centers.push({ x, y, size: 1 - part.sizeVar / 2 + rng() * part.sizeVar });
+  }
+  return (x, y) => {
+    let a = null, b = null, da = Infinity, db = Infinity;
+    for (const c of centers) {
+      const d = Math.hypot(c.x - x, c.y - y);
+      if (d < da) { b = a; db = da; a = c; da = d; } else if (d < db) { b = c; db = d; }
+    }
+    // vzdálenost k ose mezi dvěma nejbližšími středy = vzdálenost k hranici buňky
+    const edge = b ? (db * db - da * da) / (2 * Math.hypot(a.x - b.x, a.y - b.y)) : w;
+    if (edge < part.channel) return null;
+    return (edge / (edge + da)) * a.size;
+  };
+}
 
 /**
  * Rozmístí zajímavá místa (Uint8Array hodnot SITES.*.id). Průsmyky prorazí horský hřbet:
@@ -136,6 +165,7 @@ export function generateMap({ w, h, type = 'continents', seed = 1 }) {
   const maxX = w + 1, maxY = h * 0.866 + 1;
   const elev = fbm(rng, maxX, maxY, w / cfg.cellDiv, 5);
   const moist = fbm(rng, maxX, maxY, w / 5, 4);
+  const shape = cfg.parts ? partsShape(rng, maxX, maxY, w, cfg.parts) : null;
 
   const e = new Float32Array(N), m = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -144,6 +174,10 @@ export function generateMap({ w, h, type = 'continents', seed = 1 }) {
     const nx = (x / maxX) * 2 - 1, ny = (y / maxY) * 2 - 1;
     const d = Math.max(Math.abs(nx), Math.abs(ny)) * 0.6 + Math.hypot(nx, ny) * 0.4;
     e[i] = elev(x, y) - cfg.fall * d * d * 0.35;
+    if (shape) {
+      const k = shape(x, y);
+      e[i] = k === null ? -1 : e[i] * 0.6 + k * 0.9;
+    }
     m[i] = moist(x, y);
     if (c === 0 || r === 0 || c === w - 1 || r === h - 1) e[i] = -1;
   }

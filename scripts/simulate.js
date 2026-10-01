@@ -1,12 +1,13 @@
 // Headless simulace hry jen s boty – kontrola tempa a stability.
-// Použití: node scripts/simulate.js [bots] [mapSize] [botLevel]
+// Použití: node scripts/simulate.js [bots] [mapSize] [botLevel] [mapType]
 import { Game } from '../server/game.js';
 import { R } from '../shared/rules.js';
 
 const bots = Number(process.argv[2]) || 6;
 const mapSize = process.argv[3] || 'medium';
 const botLevel = process.argv[4] || 'normal';
-const settings = { mapSize, mapType: 'continents', bots, botLevel, speed: 'normal', winPct: 60, timeLimit: 30, spawnTime: 10 };
+const mapType = process.argv[5] || 'continents';
+const settings = { mapSize, mapType, bots, botLevel, speed: 'normal', winPct: 60, timeLimit: 30, spawnTime: 10 };
 
 let over = null;
 const events = { attacks: 0, boats: 0, alliances: 0, pacts: 0, pactsEnded: 0, betrayals: 0 };
