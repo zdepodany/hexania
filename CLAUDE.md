@@ -40,7 +40,7 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 - Reconnecting with the same token reattaches the member to the running game, and the server re-sends `init`.
 - `member.pid` maps a room member to a game player id; -1 means spectator.
 - The game talks back through the `emit(pid | null, msg)` callback (`null` broadcasts to everyone). Events for bots are dropped.
-- Test cheats (`CHEATS.md`) are typed into chat. `index.js` intercepts them when the host enabled `room.cheats` and replies only to the sender. `room.cheats` is deliberately kept out of `settings` and is sent only to the host.
+- Test cheats (`CHEATS.md`) are typed into chat. `index.js` intercepts them when the host enabled `room.cheats` and replies only to the sender. `room.cheats` is kept out of `settings`; it is sent to all members in `room` messages, but only the host can toggle it.
 
 **Bots (`server/bot.js`)** run in-process inside `Game.tick` and call the same public methods as humans, e.g. `launchAttack`, `build`, `proposeAlly`. Human alliance offers to a bot are answered with a delay through `pendingAlly`.
 

@@ -100,7 +100,7 @@ class Room {
       members: this.members.map((m) => ({ id: m.pubId, name: m.name, color: m.color, connected: m.connected, playing: m.pid >= 0 })),
     };
     for (const m of this.members) {
-      this.send(m, m.pubId === this.hostId ? { ...base, you: m.pubId, cheats: this.cheats } : { ...base, you: m.pubId });
+      this.send(m, { ...base, you: m.pubId, cheats: this.cheats });
     }
   }
 
@@ -232,7 +232,7 @@ wss.on('connection', (ws) => {
       case 'chat': {
         const text = String(m.text || '').replace(/[<>]/g, '').trim().slice(0, 200);
         // Cheat se při zapnutých cheatech do chatu nedostane; odpověď vidí jen ten, kdo ho zadal.
-        // Při vypnutých je to obyčejná zpráva, takže ostatní nepoznají, že cheaty existují.
+        // Při vypnutých je to obyčejná zpráva.
         const code = text.startsWith('/') ? text.slice(1).trim().toLowerCase() : '';
         if (room.cheats && CHEATS.includes(code)) {
           // ukazatel FPS je čistě klientský, takže funguje i divákům

@@ -16,13 +16,15 @@
       <div class="logo"><span class="logo-hex"></span>Hexovia</div>
       <p class="tagline">Strategická hra o území pro partu kamarádů</p>
 
-      <label class="field">
-        <span>Tvoje jméno</span>
-        <input id="name" maxlength="16" placeholder="Např. Karel" autocomplete="off" />
-      </label>
-      <div class="field">
-        <span>Barva</span>
-        <div id="colors" class="swatches"></div>
+      <div class="panel-sec">
+        <label class="field">
+          <span>Tvoje jméno</span>
+          <input id="name" maxlength="16" placeholder="Např. Karel" autocomplete="off" />
+        </label>
+        <div class="field">
+          <span>Barva</span>
+          <div id="colors" class="swatches"></div>
+        </div>
       </div>
 
       <button id="create" class="btn primary big">Založit novou hru</button>
@@ -32,7 +34,7 @@
         <button id="join" class="btn">Připojit se</button>
       </div>
       <div class="row menu-links">
-        <button class="link-btn" data-help>Jak se hraje?</button>
+        <button class="link-btn" data-help>❓ Jak se hraje?</button>
         <button class="link-btn" data-gfx>⚙️ Grafika</button>
       </div>
     </div>
@@ -42,81 +44,96 @@
   <section id="lobby" class="screen hidden">
     <div class="card lobby-card">
       <div class="lobby-head">
-        <div>
+        <div class="lobby-code">
           <div class="muted small">Kód místnosti</div>
           <div id="room-code" class="room-code">----</div>
         </div>
-        <button id="copy-link" class="btn">📋 Kopírovat odkaz</button>
+        <div class="lobby-share">
+          <button id="copy-link" class="btn">📋 Kopírovat odkaz</button>
+        </div>
       </div>
-      <p class="muted small">Pošli kamarádům odkaz nebo kód. Připojit se můžou kdykoli, dokud hra nezačne.</p>
 
       <div class="lobby-grid">
-        <div>
-          <h3>Hráči</h3>
+        <div class="lobby-col">
+          <h3>Hráči <span id="member-count" class="count"></span></h3>
           <ul id="members" class="members"></ul>
-          <div class="field">
-            <span>Tvoje barva</span>
-            <div id="lobby-colors" class="swatches small"></div>
+          <div class="panel-sec">
+            <div class="field">
+              <span>Tvoje barva</span>
+              <div id="lobby-colors" class="swatches small"></div>
+            </div>
           </div>
         </div>
-        <div>
+        <div class="lobby-col">
           <h3>Nastavení <span id="host-note" class="muted small"></span></h3>
           <form id="settings" class="settings">
-            <div class="step-slider" data-slider="mapSize"><span class="ss-label">Velikost mapy</span></div>
-            <label>Typ mapy
-              <select name="mapType">
-                <option value="continents">Kontinenty</option>
-                <option value="pangea">Pangea (jeden kontinent)</option>
-                <option value="islands">Ostrovy (důležité přístavy)</option>
-              </select>
-            </label>
-            <label>Počet botů
-              <select name="bots">
-                <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
-                <option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option>
-              </select>
-            </label>
-            <div class="step-slider" data-slider="botLevel"><span class="ss-label">Obtížnost botů</span></div>
-            <div class="step-slider" data-slider="speed"><span class="ss-label">Tempo hry</span></div>
-            <label>Vítězství při
-              <select name="winPct">
-                <option value="50">50 % pevniny</option>
-                <option value="60">60 % pevniny</option>
-                <option value="70">70 % pevniny</option>
-                <option value="80">80 % pevniny</option>
-                <option value="90">90 % pevniny</option>
-                <option value="100">100 % pevniny</option>
-              </select>
-            </label>
-            <label>Časový limit
-              <select name="timeLimit">
-                <option value="0">Bez limitu</option>
-                <option value="15">15 minut</option>
-                <option value="20">20 minut</option>
-                <option value="25">25 minut</option>
-                <option value="30">30 minut</option>
-                <option value="45">45 minut</option>
-              </select>
-            </label>
-            <label class="cheat-toggle hidden" title="Stav vidí jen hostitel. Seznam cheatů je v CHEATS.md.">
-              <span>🧪 Testovací cheaty</span>
-              <span class="row"><input type="checkbox" id="cheats" /> zapnuté <span class="muted small">(vidíš jen ty)</span></span>
-            </label>
-            <label>Výběr startu
-              <select name="spawnTime">
-                <option value="10">10 s</option>
-                <option value="15">15 s</option>
-                <option value="20">20 s</option>
-                <option value="30">30 s</option>
-              </select>
+            <fieldset class="set-group">
+              <legend>🗺️ Mapa</legend>
+              <div class="step-slider" data-slider="mapSize"><span class="ss-label">Velikost</span></div>
+              <div class="set-row"><span class="set-label">Typ mapy</span>
+                <select name="mapType">
+                  <option value="continents" data-short="Kontinenty">Kontinenty</option>
+                  <option value="pangea" data-short="Pangea">Pangea (jeden kontinent)</option>
+                  <option value="islands" data-short="Ostrovy">Ostrovy (důležité přístavy)</option>
+                </select>
+              </div>
+            </fieldset>
+
+            <fieldset class="set-group">
+              <legend>🤖 Soupeři</legend>
+              <div class="set-row"><span class="set-label">Počet botů</span>
+                <select name="bots">
+                  <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
+                  <option>5</option><option>6</option><option>8</option><option>10</option><option>12</option><option>16</option>
+                </select>
+              </div>
+              <div class="step-slider" data-slider="botLevel"><span class="ss-label">Obtížnost</span></div>
+            </fieldset>
+
+            <fieldset class="set-group">
+              <legend>📜 Pravidla</legend>
+              <div class="step-slider" data-slider="speed"><span class="ss-label">Tempo hry</span></div>
+              <div class="set-row"><span class="set-label">Vítězství při</span>
+                <select name="winPct">
+                  <option value="50" data-short="50 %">50 % pevniny</option>
+                  <option value="60" data-short="60 %">60 % pevniny</option>
+                  <option value="70" data-short="70 %">70 % pevniny</option>
+                  <option value="80" data-short="80 %">80 % pevniny</option>
+                  <option value="90" data-short="90 %">90 % pevniny</option>
+                  <option value="100" data-short="100 %">100 % pevniny</option>
+                </select>
+              </div>
+              <div class="set-row"><span class="set-label">Časový limit</span>
+                <select name="timeLimit">
+                  <option value="0" data-short="Bez limitu">Bez limitu</option>
+                  <option value="15" data-short="15 min">15 minut</option>
+                  <option value="20" data-short="20 min">20 minut</option>
+                  <option value="25" data-short="25 min">25 minut</option>
+                  <option value="30" data-short="30 min">30 minut</option>
+                  <option value="45" data-short="45 min">45 minut</option>
+                </select>
+              </div>
+              <div class="set-row"><span class="set-label">Výběr startu</span>
+                <select name="spawnTime">
+                  <option value="10" data-short="10 s">10 s</option>
+                  <option value="15" data-short="15 s">15 s</option>
+                  <option value="20" data-short="20 s">20 s</option>
+                  <option value="30" data-short="30 s">30 s</option>
+                </select>
+              </div>
+            </fieldset>
+
+            <label class="cheat-toggle" title="Seznam cheatů je v CHEATS.md.">
+              <span class="ct-text"><b>🧪 Testovací cheaty</b></span>
+              <input type="checkbox" id="cheats" class="switch" />
             </label>
           </form>
         </div>
       </div>
 
       <div class="lobby-actions">
-        <button class="btn" id="leave">Odejít</button>
-        <button class="link-btn" data-help>Jak se hraje?</button>
+        <button class="btn" id="leave">← Odejít</button>
+        <button class="link-btn" data-help>❓ Jak se hraje?</button>
         <button id="start" class="btn primary big">Spustit hru</button>
       </div>
     </div>
@@ -319,19 +336,75 @@
   <div id="help" class="modal hidden">
     <div class="card modal-card help">
       <button class="close" data-close>×</button>
-      <h2>Jak se hraje Hexovia</h2>
-      <div class="help-grid">
-        <section>
-          <h3>🎯 Cíl</h3>
-          <p>Ovládni stanovený podíl pevniny (zpravidla 60 %), nebo zůstaň poslední. Když zbydou jen spojenci, vyhrávají společně. Po vypršení limitu vyhrává největší říše.</p>
-          <h3>🚩 Start</h3>
+      <nav class="help-nav" id="help-nav">
+        <h2>Jak se hraje</h2>
+        <button class="active" data-tab="basics"><span>🎯</span>Základy</button>
+        <button data-tab="attack"><span>⚔️</span>Útok</button>
+        <button data-tab="income"><span>💹</span>Příjem a obrana</button>
+        <button data-tab="terrain"><span>🌄</span>Terén a budovy</button>
+        <button data-tab="supply"><span>👑</span>Hlavní město</button>
+        <button data-tab="boats"><span>⛵</span>Lodě</button>
+        <button data-tab="diplo"><span>🤝</span>Diplomacie</button>
+        <button data-tab="bots"><span>🤖</span>Boti</button>
+        <button data-tab="keys"><span>⌨️</span>Ovládání</button>
+      </nav>
+      <div class="help-body">
+        <section data-panel="basics">
+          <h3>🎯 Základy</h3>
+          <div class="callout"><b>Cíl:</b> ovládni stanovený podíl pevniny (zpravidla 60 %), nebo zůstaň poslední.</div>
+          <ul class="plain">
+            <li>Když zbydou jen spojenci, vyhrávají <b>společně</b>.</li>
+            <li>Po vypršení časového limitu vyhrává <b>největší říše</b>.</li>
+          </ul>
+          <h4>🚩 Start</h4>
           <p>Na začátku máš pár sekund na výběr startovní pozice – klikni na mapu. Dobrý start je u řek a plání (vysoký příjem), s horami jako přirozenou hradbou.</p>
-          <h3>⚔️ Útok</h3>
-          <p>Nastav <b>sílu útoku</b> (kolik % vojáků pošleš) a klikni na neobsazené nebo nepřátelské území, které sousedí s tvým. Útok postupuje <b>směrem, kam jsi klikl</b>. Každý dobytý hex stojí vojáky. Až dojdou, zbytek se vrátí domů.</p>
-          <p>Útok můžeš kdykoli <b>stáhnout</b> (✕ v seznamu útoků) a vojáci se vrátí. Pozor: vojáci na útoku ti chybí doma, takže jsi pak slabší v obraně.</p>
-          <p>Najeď myší na hex a uvidíš <b>cenu jeho dobytí</b> i kolik hexů zhruba získáš.</p>
+          <h4>Jak vypadá tah hry</h4>
+          <ol class="steps">
+            <li><b>Vyděláváš</b> – území ti každou sekundu přináší body.</li>
+            <li><b>Rozdělíš příjem</b> mezi armádu, zlato a obranu (levý panel).</li>
+            <li><b>Útočíš</b> na neutrální či cizí území a stavíš budovy.</li>
+            <li><b>Domlouváš se</b> se spojenci a hlídáš hranice.</li>
+          </ol>
         </section>
-        <section>
+
+        <section data-panel="attack" hidden>
+          <h3>⚔️ Útok</h3>
+          <ol class="steps">
+            <li>Nastav <b>sílu útoku</b> – kolik % vojáků pošleš.</li>
+            <li>Klikni na neobsazené nebo nepřátelské území, které sousedí s tvým.</li>
+            <li>Útok postupuje <b>směrem, kam jsi klikl</b>. Každý dobytý hex stojí vojáky; až dojdou, zbytek se vrátí domů.</li>
+          </ol>
+          <div class="callout tip"><b>Tip:</b> najeď myší na hex a uvidíš <b>cenu jeho dobytí</b> i to, kolik hexů zhruba získáš.</div>
+          <div class="callout warn"><b>Pozor:</b> vojáci na útoku ti chybí doma, takže jsi pak slabší v obraně. Útok můžeš kdykoli <b>stáhnout</b> (✕ v seznamu útoků) a vojáci se vrátí.</div>
+        </section>
+
+        <section data-panel="income" hidden>
+          <h3>💹 Příjem a obrana</h3>
+          <p>Každou sekundu vyprodukuješ body podle velikosti a kvality území. Levý panel určuje, kam jdou:</p>
+          <div class="cards3">
+            <div class="mini"><b>🪖 Armáda</b><span>Noví vojáci až do maxima. Zásoba navíc roste o malý úrok.</span></div>
+            <div class="mini"><b>💰 Ekonomika</b><span>Zlato na stavby.</span></div>
+            <div class="mini"><b>🛡️ Obrana</b><span>Opevnění zdražuje útoky na tebe až o 80 %.</span></div>
+          </div>
+          <h4>Jak funguje opevnění</h4>
+          <ul class="plain">
+            <li>Body se rozpočítávají jen na <b>frontu</b> – tvé hexy na hranici s hráči, kteří tě můžou napadnout.</li>
+            <li>Nepočítá se hranice s neutrální zemí, pobřeží, spojenci ani hráči s platným paktem o neútočení.</li>
+            <li>Při příměří nebo vypovězeném paktu se hranice už počítá – útok může brzy přijít.</li>
+            <li><b>Kratší fronta = silnější obrana.</b> Vyplatí se kompaktní tvar a hranice za horami nebo mořem.</li>
+          </ul>
+          <p>Cena útoku na hráče roste s počtem jeho vojáků na hex. Malý, hustě bráněný stát je tvrdý oříšek.</p>
+          <h4>Barevná záře na hranici</h4>
+          <p>Ukazuje poměr sil se sousedem na daném úseku (vojáci, terén, opevnění, pevnosti):</p>
+          <div class="legend">
+            <span><i style="background:#22c55e"></i>jsi výrazně silnější</span>
+            <span><i style="background:#d4b000"></i>vyrovnané</span>
+            <span><i style="background:#ff3b30"></i>soused tě snadno přečíslí</span>
+          </div>
+          <p class="muted small">Přepíná se klávesou <kbd>B</kbd>.</p>
+        </section>
+
+        <section data-panel="terrain" hidden>
           <h3>🌄 Terén</h3>
           <table class="terrain-table" id="terrain-table"></table>
           <h3>🏗️ Budovy</h3>
@@ -340,37 +413,64 @@
           <h3>✨ Zajímavá místa</h3>
           <ul class="plain" id="site-list"></ul>
           <p class="muted small">Vznikají s mapou a patří tomu, kdo drží jejich hex. Odříznutý důl nevynáší. Stavět se na nich nedá.</p>
+        </section>
+
+        <section data-panel="supply" hidden>
+          <h3>👑 Hlavní město a zásobování</h3>
+          <p>Tvůj startovní hex je <b>hlavní město</b> (korunka na mapě).</p>
+          <div class="callout warn"><b>Když ho nepřítel dobude:</b> 60 s máš poloviční produkci, většina opevnění se rozpadne a hlavní město se přesune doprostřed tvého největšího území.</div>
+          <h4>✂️ Odříznuté území</h4>
+          <p>Území, které není po souši spojené s hlavním městem, je <b>odříznuté</b> (šrafované): nevynáší a nemá bonus opevnění. Kapsa s přístavem je zásobovaná po moři, pokud přístav máš i v hlavním území.</p>
+          <h4>🔒 Obklíčení</h4>
+          <p>Kapsa obklopená jen nepřáteli (bez neutrální země a spojenců) je <b>obklíčená</b> – bliká a po odpočtu se vzdá tomu, kdo ji obklíčil. Zachráníš ji, když ji znovu propojíš s hlavním městem.</p>
+          <div class="callout tip"><b>Tip:</b> obkličuj soupeře přes úzká místa!</div>
+        </section>
+
+        <section data-panel="boats" hidden>
+          <h3>⛵ Lodě</h3>
+          <p>S <b>přístavem</b> můžeš posílat vojáky přes moře (nejvýš 3 lodě najednou).</p>
+          <ul class="plain">
+            <li><b>Klik na pobřeží</b>, kam se po souši nedostaneš (třeba ostrov), pošle loď z nejbližšího přístavu.</li>
+            <li><b>Klik na svůj přístav</b> ho vybere – každý další klik na pobřeží pošle loď právě odtud, i kdyby se tam dalo dojít po souši.</li>
+            <li>Výběr zrušíš <kbd>Esc</kbd>, pravým tlačítkem nebo klikem na své území.</li>
+          </ul>
+        </section>
+
+        <section data-panel="diplo" hidden>
+          <h3>🤝 Diplomacie</h3>
+          <p>Klikni na hráče v žebříčku: můžeš mu nabídnout alianci a spojencům posílat vojáky nebo zlato.</p>
+          <div class="cards2">
+            <div class="mini"><b>Aliance</b><span>Spojenci na sebe nemohou útočit, mohou si posílat vojáky i zlato a společně vyhrávají.</span></div>
+            <div class="mini"><b>Pakt o neútočení</b><span>Nesmíte na sebe útočit, ale nic si neposíláte a společně nevyhráváte.</span></div>
+          </div>
+          <h4>Konec dohody</h4>
+          <ul class="plain">
+            <li>Zrušení aliance spustí <b>příměří na 20 s</b>, takže zrada není okamžitá.</li>
+            <li>Vypovězený pakt platí ještě <b>30 s</b>.</li>
+          </ul>
+          <div class="callout warn"><b>🗡️ Zrádce:</b> kdo zruší alianci a do 45 s po skončení příměří na bývalého spojence zaútočí, dostane na 3 minuty označení, které vidí všichni. Boti zrádcům nenabízejí ani nepřijímají aliance a pakty.</div>
+        </section>
+
+        <section data-panel="bots" hidden>
           <h3>🤖 Povahy botů</h3>
           <ul class="plain" id="personality-list"></ul>
         </section>
-        <section>
-          <h3>💹 Příjem</h3>
-          <p>Každou sekundu vyprodukuješ body podle velikosti a kvality území. Levý panel určuje, kam jdou:</p>
-          <ul class="plain">
-            <li><b>🪖 Armáda</b> – noví vojáci (do maxima). Zásoba vojáků navíc roste o malý úrok.</li>
-            <li><b>💰 Ekonomika</b> – zlato na stavby.</li>
-            <li><b>🛡️ Obrana</b> – opevnění, které zdražuje útoky na tebe až o 80 %. Body se rozpočítávají jen na <b>frontu</b> – tvé hexy na hranici s hráči, kteří tě můžou napadnout. Nepočítá se hranice s neutrální zemí, pobřeží, spojenci ani s hráči, se kterými máš platný pakt o neútočení. Při příměří nebo vypovězeném paktu už se hranice počítá – útok může brzy přijít. Kratší fronta = silnější obrana, vyplatí se kompaktní tvar a hranice za horami nebo mořem.</li>
-          </ul>
-          <p>Cena útoku na hráče roste s počtem jeho vojáků na hex. Malý, hustě bráněný stát je tvrdý oříšek.</p>
-          <h3>👑 Hlavní město a zásobování</h3>
-          <p>Tvůj startovní hex je <b>hlavní město</b> (korunka na mapě). Když ho nepřítel dobude, máš <b>60 s poloviční produkci</b>, většina opevnění se rozpadne a hlavní město se přesune doprostřed tvého největšího území.</p>
-          <p>Území, které není po souši spojené s hlavním městem, je <b>odříznuté</b> (šrafované): nevynáší a nemá bonus opevnění. Kapsa s přístavem je zásobovaná po moři, pokud přístav máš i v hlavním území. Kapsa obklopená jen nepřáteli (bez neutrální země a spojenců) je <b>obklíčená</b> – bliká a po odpočtu se vzdá tomu, kdo ji obklíčil. Zachráníš ji, když ji znovu propojíš s hlavním městem. Obkličuj soupeře přes úzká místa!</p>
-          <h3>⛵ Lodě</h3>
-          <p>S <b>přístavem</b> můžeš posílat vojáky přes moře (nejvýš 3 lodě najednou). Klik na pobřeží, kam se po souši nedostaneš (třeba ostrov), pošle loď z nejbližšího přístavu. Když <b>klikneš na svůj přístav</b>, vybereš ho a každý další klik na pobřeží pošle loď právě odtud, i kdyby se tam dalo dojít po souši. Výběr zrušíš <kbd>Esc</kbd>, pravým tlačítkem nebo klikem na své území.</p>
-          <p><b>Barevná záře u tvé hranice</b> ukazuje poměr sil se sousedem na daném úseku (vojáci, terén, opevnění, pevnosti): <b style="color:#22c55e">zelená</b> = jsi výrazně silnější, <b style="color:#d4b000">žlutá</b> = vyrovnané, <b style="color:#ff3b30">červená</b> = soused tě snadno přečíslí. Přepíná se klávesou <kbd>B</kbd>.</p>
-          <h3>🤝 Diplomacie</h3>
-          <p>Klikni na hráče v žebříčku: můžeš mu nabídnout alianci a spojencům posílat vojáky nebo zlato. Spojenci na sebe útočit nemohou. Zrušení aliance spustí <b>příměří na 20 s</b>, takže zrada není okamžitá.</p>
-          <p>Lehčí dohodou je <b>pakt o neútočení</b>: nesmíte na sebe útočit, ale nic si neposíláte a společně nevyhráváte. Vypovězený pakt platí ještě <b>30 s</b>. Kdo zruší alianci a do 45 s po skončení příměří na bývalého spojence zaútočí, dostane na 3 minuty označení <b>🗡️ zrádce</b>, které vidí všichni. Boti zrádcům nenabízejí ani nepřijímají aliance a pakty.</p>
+
+        <section data-panel="keys" hidden>
           <h3>⌨️ Ovládání</h3>
-          <ul class="plain">
-            <li>Tažení myší nebo <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / šipky = posun mapy (se <kbd>Shift</kbd> rychleji), kolečko = zoom</li>
-            <li><kbd>E</kbd> útok, <kbd>+</kbd> město, <kbd>ě</kbd> pevnost, <kbd>š</kbd> přístav, <kbd>č</kbd> továrna</li>
-            <li><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>0</kbd> síla útoku (5–0 i bez Shiftu), <kbd>F</kbd> zaměřit na sebe</li>
-            <li><kbd>M</kbd> minimapa – klik nebo tažení v ní posune pohled</li>
-            <li><kbd>B</kbd> barvy síly na hranici zap/vyp</li>
-            <li><kbd>Esc</kbd> / pravé tlačítko = zpět na útok, <kbd>Enter</kbd> chat</li>
-            <li><kbd>Esc</kbd> v režimu útoku nebo ☰ = menu (při hře jen s boty se hra pozastaví)</li>
-          </ul>
+          <table class="keys">
+            <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / šipky</td><td>posun mapy (se <kbd>Shift</kbd> rychleji); jde i tažení myší</td></tr>
+            <tr><td>kolečko</td><td>zoom</td></tr>
+            <tr><td><kbd>E</kbd> <kbd>+</kbd> <kbd>ě</kbd> <kbd>š</kbd> <kbd>č</kbd></td><td>útok, město, pevnost, přístav, továrna</td></tr>
+            <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>0</kbd></td><td>síla útoku (5–0 i bez Shiftu)</td></tr>
+            <tr><td><kbd>F</kbd></td><td>zaměřit na sebe</td></tr>
+            <tr><td><kbd>M</kbd></td><td>minimapa – klik nebo tažení v ní posune pohled</td></tr>
+            <tr><td><kbd>B</kbd></td><td>barvy síly na hranici zap/vyp</td></tr>
+            <tr><td><kbd>Enter</kbd></td><td>chat</td></tr>
+            <tr><td><kbd>Esc</kbd> / pravé tlačítko</td><td>zpět na útok</td></tr>
+            <tr><td><kbd>Esc</kbd> / ☰</td><td>menu v režimu útoku (při hře jen s boty se hra pozastaví)</td></tr>
+            <tr><td><kbd>H</kbd></td><td>tato nápověda</td></tr>
+          </table>
         </section>
       </div>
     </div>

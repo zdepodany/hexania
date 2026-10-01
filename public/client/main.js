@@ -187,10 +187,12 @@ function renderLobby() {
   $('#room-code').textContent = room.code;
   const meM = room.members.find((m) => m.id === room.you);
   $('#members').innerHTML = room.members
-    .map((m) => `<li class="${m.connected ? '' : 'off'}"><span class="dot" style="background:${m.color}"></span>
-      <span>${esc(m.name)}${m.id === room.you ? ' <span class="muted">(ty)</span>' : ''}</span>
-      <span style="margin-left:auto">${m.id === room.host ? '👑' : ''}${m.connected ? '' : ' odpojen'}</span></li>`)
+    .map((m) => `<li class="${m.connected ? '' : 'off'}${m.id === room.you ? ' me' : ''}"><span class="avatar" style="background:${m.color}">${esc([...m.name][0] || '?').toUpperCase()}</span>
+      <span class="mname">${esc(m.name)}${m.id === room.you ? ' <span class="muted">(ty)</span>' : ''}</span>
+      <span class="mtags">${m.id === room.host ? '<span class="tag host" title="Hostitel">👑 host</span>' : ''}${m.connected ? '' : '<span class="tag off">odpojen</span>'}</span></li>`)
     .join('');
+  const nBots = Number(room.settings.bots) || 0;
+  $('#member-count').textContent = `${room.members.length} ${room.members.length === 1 ? 'člověk' : room.members.length < 5 ? 'lidé' : 'lidí'}${nBots ? ` + ${nBots} ${nBots === 1 ? 'bot' : nBots < 5 ? 'boti' : 'botů'}` : ''}`;
   const taken = new Set(room.members.filter((m) => m.id !== room.you).map((m) => m.color));
   renderSwatches($('#lobby-colors'), meM?.color, taken, (c) => {
     profile.color = c;
@@ -202,10 +204,10 @@ function renderLobby() {
     if (el.name) el.value = String(room.settings[el.name]);
     el.disabled = !isHost();
   }
+  syncChips();
   for (const name of Object.keys(SLIDERS)) setSlider(name, room.settings[name]);
   $('#host-note').textContent = isHost() ? '' : '(nastavuje hostitel)';
-  // Stav cheatů posílá server jen hostiteli; ostatním se přepínač vůbec neukáže
-  $('.cheat-toggle').classList.toggle('hidden', !isHost() || !('cheats' in room));
+  // Stav cheatů vidí všichni, přepínat smí jen hostitel
   $('#cheats').checked = !!room.cheats;
   $('#cheats').disabled = !isHost();
   const start = $('#start');
@@ -269,6 +271,33 @@ function setSlider(name, v) {
     b.classList.toggle('on', j === k);
     b.disabled = !isHost();
   });
+}
+
+// Selecty v nastavení nahradí řada tlačítek; select zůstává skrytý jako zdroj hodnoty
+for (const sel of $('#settings').querySelectorAll('select')) {
+  const chips = document.createElement('div');
+  chips.className = 'chips';
+  chips.innerHTML = [...sel.options]
+    .map((o) => `<button type="button" data-v="${esc(o.value)}" title="${esc(o.textContent)}">${esc(o.dataset.short || o.textContent)}</button>`)
+    .join('');
+  chips.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b || !isHost() || sel.value === b.dataset.v) return;
+    sel.value = b.dataset.v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    syncChips();
+  });
+  sel.classList.add('hidden');
+  sel.after(chips);
+}
+
+function syncChips() {
+  for (const sel of $('#settings').querySelectorAll('select')) {
+    sel.nextElementSibling.querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.v === sel.value);
+      b.disabled = !isHost();
+    });
+  }
 }
 
 $('#settings').addEventListener('change', (e) => {
@@ -1375,6 +1404,13 @@ function toggleHelp(force) {
   el.classList.toggle('hidden', force === undefined ? !el.classList.contains('hidden') : !force);
 }
 for (const b of $$('[data-help]')) b.onclick = () => toggleHelp(true);
+$('#help-nav').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (!b) return;
+  for (const x of $$('#help-nav button')) x.classList.toggle('active', x === b);
+  for (const p of $$('#help [data-panel]')) p.hidden = p.dataset.panel !== b.dataset.tab;
+  $('#help .help-body').scrollTop = 0;
+});
 for (const modal of $$('.modal')) {
   modal.addEventListener('click', (e) => {
     if (e.target !== modal && !e.target.closest('[data-close]')) return;
