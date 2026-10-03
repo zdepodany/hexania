@@ -1,5 +1,6 @@
 import { Net } from './net.js';
 import { Renderer, fmt } from './render.js';
+import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
@@ -12,6 +13,14 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const num1 = (n) => (Math.round(n * 10) / 10).toLocaleString('cs-CZ');
 const pctOf = (a, b) => (b ? (a / b) * 100 : 0);
+const rIcon = (k) => `<svg class="ri ri-${k}" aria-hidden="true"><use href="#r-${k}"/></svg>`; // SVG ikona zdroje z index.html
+const chip = (k, v) => `<span class="chip chip-${k}">${rIcon(k)}${v}</span>`; // hodnota vojáků/zlata v barevné pilulce
+// Bonusy vojáků a zlata v popisech budov a míst (texty jsou v shared/rules.js) převede na pilulky
+const resChips = (s) => s
+  .replace(/([+−-]?[\d,]+(?: %)?) k maximu vojáků/g, (_, v) => chip('troops', `${v} max`))
+  .replace(/([+−-]?[\d,]+) voják(?:a|ů)\/s/g, (_, v) => chip('troops', `${v}/s`))
+  .replace(/([+−-]?[\d,]+) zlata\/s/g, (_, v) => chip('gold', `${v}/s`));
+const bIcon = (k) => `<svg class="bi" aria-hidden="true"><use href="#b-${k}"/></svg>`; // SVG ikona budovy z index.html
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 const store = {
@@ -116,7 +125,7 @@ function toast(text, kind = 'info') {
   const box = $('#toasts');
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
-  el.textContent = text;
+  el.innerHTML = emo(esc(text));
   box.appendChild(el);
   while (box.children.length > 4) box.firstChild.remove();
   setTimeout(() => el.remove(), 3500);
@@ -204,7 +213,7 @@ async function pollLan() {
     const games = rooms.map((r) => `<div class="lg"><span class="lg-code">${esc(r.code)}</span>
       <span class="lg-info"><b>${esc(r.host || 'Hra')}</b><span class="lg-meta">
         <span class="lg-state${r.inGame ? ' playing' : ''}"><i></i>${r.inGame ? 'hraje se' : 'v lobby'}</span>
-        <span>👥 ${r.players}</span><span>⬢ ${esc(sizes[r.mapSize] || r.mapSize)}</span></span></span>
+        <span>${ic('e-players')} ${r.players}</span><span>⬢ ${esc(sizes[r.mapSize] || r.mapSize)}</span></span></span>
       <button class="btn sm${r.inGame ? '' : ' primary'}" data-lan="${esc(r.code)}" data-url="${esc(s.url || '')}">${r.inGame ? 'Sledovat' : 'Připojit'}</button></div>`).join('');
     return `<section class="srv${s.url ? '' : ' self'}"><div class="srv-head"><span class="srv-hex"></span>
       <span class="srv-name"><b>${esc(s.name || 'Server')}</b><span>${s.url ? esc(s.url.replace('http://', '')) : 'tento server'}</span></span>
@@ -255,7 +264,7 @@ function renderLobby() {
   $('#members').innerHTML = room.members
     .map((m) => `<li class="${m.connected ? '' : 'off'}${m.id === room.you ? ' me' : ''}"><span class="avatar" style="background:${m.color}">${esc([...m.name][0] || '?').toUpperCase()}</span>
       <span class="mname">${esc(m.name)}${m.id === room.you ? ' <span class="muted">(ty)</span>' : ''}</span>
-      <span class="mtags">${m.id === room.host ? '<span class="tag host" title="Hostitel">👑 host</span>' : ''}${m.connected ? '' : '<span class="tag off">odpojen</span>'}</span></li>`)
+      <span class="mtags">${m.id === room.host ? '<span class="tag host" title="Hostitel"><svg class="ri" aria-hidden="true"><use href="#h-crown"/></svg> host</span>' : ''}${m.connected ? '' : '<span class="tag off">odpojen</span>'}</span></li>`)
     .join('');
   const nBots = Number(room.settings.bots) || 0;
   $('#member-count').textContent = `${room.members.length} ${room.members.length === 1 ? 'člověk' : room.members.length < 5 ? 'lidé' : 'lidí'}${nBots ? ` + ${nBots} ${nBots === 1 ? 'bot' : nBots < 5 ? 'boti' : 'botů'}` : ''}`;
@@ -271,7 +280,7 @@ function renderLobby() {
     el.disabled = !isHost();
   }
   syncChips();
-  for (const name of Object.keys(SLIDERS)) setSlider(name, room.settings[name]);
+  for (const name of Object.keys(SLIDERS)) if (!$(`[data-slider=${name}]`).dataset.drag) setSlider(name, room.settings[name]);
   $('#host-note').textContent = isHost() ? '' : '(nastavuje hostitel)';
   // Stav cheatů vidí všichni, přepínat smí jen hostitel
   $('#cheats').checked = !!room.cheats;
@@ -280,6 +289,24 @@ function renderLobby() {
   start.disabled = !isHost();
   start.textContent = isHost() ? 'Spustit hru' : 'Čeká se na hostitele…';
 }
+
+// Emoji ve zprávách (i ze serveru) se vykreslí jako vlastní SVG ikony z index.html
+const EMO = {
+  '👑': 'h-crown', '⛓': 'h-cut', '🔒': 'h-lock', '🏳': 'h-flag', '🚩': 'h-flag', '🏁': 'h-flag', '☠': 'd-hard',
+  '⚔': 'b-attack', '⚠': 'e-warn', '⛵': 'h-boat', '🤝': 'h-diplo', '💔': 'e-unally', '🗡': 'h-dagger', '📜': 'g-rules',
+  '💰': 'r-gold', '🪖': 'r-troops', '🧪': 'i-flask', '💥': 'e-clash', '⏸': 'i-pause', '👁': 'e-eye', '🏆': 'e-trophy',
+  '🎯': 'h-target', '🤖': 'g-bot', '👥': 'e-players', '🏗': 'p-builder', '🕊': 'h-diplo',
+};
+const ic = (id) => `<svg class="ri ei ei-${id}" aria-hidden="true"><use href="#${id}"/></svg>`;
+// Budovy a místa mají barevné obrázky z map-icons.js; delší klíče musí být v regexu dřív
+const PIC = [...Object.values(BUILDINGS), ...Object.values(SITES)].map((x) => x.icon);
+const EMO_RE = new RegExp(`(${[...PIC, ...Object.keys(EMO)].sort((a, b) => b.length - a.length).join('|')})\uFE0F?`, 'gu');
+/** Nahradí známá emoji v (už escapovaném) HTML ikonami */
+const emo = (html) => html.replace(EMO_RE, (m, e) => (EMO[e] ? ic(EMO[e]) : iconHTML(e)));
+
+// Vlastní ikony povah botů (symboly v index.html); neznámá povaha = robot
+const PERS_ICONS = { aggressor: 'b-attack', builder: 'p-builder', diplomat: 'h-diplo' };
+const persIcon = (k) => `<svg class="ri ri-pers" aria-hidden="true"><use href="#${PERS_ICONS[k] || 'g-bot'}"/></svg>`;
 
 // Nastavení s pevnými stupni jako posuvníky s ikonou u každého stupně
 const SLIDERS = {
@@ -290,15 +317,15 @@ const SLIDERS = {
     { v: 'huge', icon: '⬢', size: 1.2, name: 'Obrovská', hint: '~5 600 hexů' },
   ],
   botLevel: [
-    { v: 'easy', icon: '🌱', name: 'Lehká', color: 'var(--good)' },
-    { v: 'normal', icon: '⚔️', name: 'Normální', color: 'var(--accent)' },
-    { v: 'hard', icon: '💀', name: 'Těžká', color: 'var(--danger)' },
-    { v: 'extreme', icon: '🔥', name: 'Extrémní', color: '#c36bff' },
+    { v: 'easy', svg: 'd-easy', name: 'Lehká', color: 'var(--good)' },
+    { v: 'normal', svg: 'd-normal', name: 'Normální', color: 'var(--accent)' },
+    { v: 'hard', svg: 'd-hard', name: 'Těžká', color: 'var(--danger)' },
+    { v: 'extreme', svg: 'd-extreme', name: 'Extrémní', color: '#c36bff' },
   ],
   speed: [
-    { v: 'slow', icon: '🐢', name: 'Pomalé' },
-    { v: 'normal', icon: '🚶', name: 'Normální' },
-    { v: 'fast', icon: '🐇', name: 'Rychlejší' },
+    { v: 'slow', svg: 't-slow', name: 'Pomalé' },
+    { v: 'normal', svg: 't-normal', name: 'Normální' },
+    { v: 'fast', svg: 't-fast', name: 'Rychlejší' },
   ],
 };
 
@@ -307,7 +334,7 @@ for (const [name, steps] of Object.entries(SLIDERS)) {
   box.insertAdjacentHTML('beforeend', `<b class="ss-value"></b>
     <input type="range" min="0" max="${steps.length - 1}" step="1" aria-label="${box.textContent.trim()}">
     <div class="ss-steps">${steps.map((s, k) => `<button type="button" data-k="${k}" title="${s.hint ? `${s.name} (${s.hint})` : s.name}"
-      style="${s.size ? `font-size:${s.size}em` : ''}">${s.icon}</button>`).join('')}</div>`);
+      style="${s.size ? `font-size:${s.size}em` : ''}">${s.svg ? `<svg class="ss-icon" aria-hidden="true"><use href="#${s.svg}"/></svg>` : s.icon}</button>`).join('')}</div>`);
   const range = box.querySelector('input');
   const send = (k) => {
     setSlider(name, steps[k].v);
@@ -315,6 +342,10 @@ for (const [name, steps] of Object.entries(SLIDERS)) {
   };
   range.addEventListener('input', () => setSlider(name, steps[range.value].v));
   range.addEventListener('change', (e) => { e.stopPropagation(); send(Number(range.value)); });
+  // Během tažení nesmí příchozí stav místnosti vrátit jezdec zpět
+  range.addEventListener('pointerdown', () => { box.dataset.drag = '1'; });
+  range.addEventListener('pointerup', () => { delete box.dataset.drag; });
+  range.addEventListener('lostpointercapture', () => { delete box.dataset.drag; });
   box.querySelector('.ss-steps').addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (b && isHost()) send(Number(b.dataset.k));
@@ -437,7 +468,7 @@ function onMessage(m) {
       if (m.fps) toggleFps();
       if (m.kind === 'error') toast(m.text, 'error');
       else {
-        addLog(esc(m.text), m.kind);
+        addLog(emo(esc(m.text)), m.kind);
         if (m.kind === 'danger' || (m.kind === 'ally' && !m.text.includes('nabízí'))) toast(m.text, m.kind);
       }
       break;
@@ -470,7 +501,7 @@ function onClash(m) {
     text = `💥 Střet s armádou hráče ${foe}: zničil jsi mu ${m.n} vojáků. Jeho útok pokračuje${slow}.`;
     kind = 'good';
   }
-  addLog(esc(text), kind);
+  addLog(emo(esc(text)), kind);
   toast(text, kind);
 }
 
@@ -627,7 +658,7 @@ function banner(text, dark = false) {
   const b = $('#banner');
   b.classList.toggle('hidden', !text);
   b.classList.toggle('dark', dark);
-  if (text) b.textContent = text;
+  if (text) setHTML(b, emo(esc(text)));
 }
 
 function updateHud() {
@@ -671,13 +702,13 @@ function updateHud() {
 
     if (alive) {
       $('#v-prod').textContent = `· ${num1(p.pr * (SPEEDS[G.settings.speed] || 1))} bodů/s`;
-      $('.split[data-key=army] [data-sub]').textContent = r.full ? 'armáda je plná' : `+${num1(r.army)} vojáků/s`;
-      $('.split[data-key=eco] [data-sub]').textContent = `+${num1(r.gold)} zlata/s`;
-      $('.split[data-key=def] [data-sub]').textContent = p.d >= R.DEF_MAX_BONUS * 100 - 0.5
-        ? `opevnění je na maximu (+${p.d} %)` : `opevnění +${p.d} % (max ${R.DEF_MAX_BONUS * 100} %), fronta ${p.fr} hexů`;
+      setHTML($('.split[data-key=army] [data-sub]'), r.full ? 'armáda je plná' : `${chip('troops', `+${num1(r.army)}/s`)} nových vojáků`);
+      setHTML($('.split[data-key=eco] [data-sub]'), `${chip('gold', `+${num1(r.gold)}/s`)} na stavby`);
+      setHTML($('.split[data-key=def] [data-sub]'), p.d >= R.DEF_MAX_BONUS * 100 - 0.5
+        ? `${chip('def', `+${p.d} %`)} – opevnění je na maximu` : `${chip('def', `+${p.d} %`)} z max. ${R.DEF_MAX_BONUS * 100} %, fronta ${p.fr} hexů`);
       const wc = $('#warn-capital');
       wc.classList.toggle('hidden', !p.cl);
-      if (p.cl) wc.textContent = `👑 Ztratil jsi hlavní město – produkce je ještě ${p.cl} s poloviční.`;
+      if (p.cl) setHTML(wc, `${ic('h-crown')} Ztratil jsi hlavní město – produkce je ještě ${p.cl} s poloviční.`);
       let cutN = 0, siege = null;
       for (const pk of G.pockets) {
         if (pk.o !== G.pid) continue;
@@ -687,13 +718,13 @@ function updateHud() {
       const wcut = $('#warn-cut');
       wcut.classList.toggle('hidden', !cutN);
       if (cutN) {
-        wcut.textContent = `⛓️ ${cutN} polí je odříznutých.`
-          + (siege ? ` Obklíčenou kapsu (${siege.h.length} hexů) převezme ${G.players[siege.to].name} za ${Math.max(0, Math.ceil(siege.end - G.time))} s!` : '');
+        setHTML(wcut, `${ic('h-cut')} ${cutN} polí je odříznutých.`
+          + (siege ? ` Obklíčenou kapsu (${siege.h.length} hexů) převezme ${esc(G.players[siege.to].name)} za ${Math.max(0, Math.ceil(siege.end - G.time))} s!` : ''));
       }
 
       for (const type of Object.keys(BUILDINGS)) {
         const cost = buildCost(type, p.c[type]);
-        $(`[data-cost=${type}]`).textContent = `${cost} 💰`;
+        setHTML($(`[data-cost=${type}]`), chip('gold', cost));
         const btn = $(`.mode[data-mode=${type}]`);
         btn.classList.toggle('cant', p.g < cost);
         btn.classList.toggle('can', p.g >= cost);
@@ -701,7 +732,7 @@ function updateHud() {
         cnt.textContent = p.c[type] ? `×${p.c[type]}` : '';
       }
       $('#v-pct').textContent = `${Math.round(G.pct * 100)} %`;
-      $('#v-send').textContent = `= ${fmt(p.tr * G.pct)} vojáků`;
+      setHTML($('#v-send'), `= ${chip('troops', fmt(p.tr * G.pct))}`);
     }
   }
   if (btipMode) showModeTip(btipMode, $(`.mode[data-mode=${btipMode}]`));
@@ -715,7 +746,7 @@ const MODE_KEYS = { attack: 'E', city: '+', fort: 'ě', port: 'š', factory: 'č
 function modeTipHtml(mode) {
   const key = `<span class="tt-key">${MODE_KEYS[mode]}</span>`;
   if (mode === 'attack') {
-    return `<div class="tt-title">⚔️ Útok ${key}</div>
+    return `<div class="tt-title">${ic('b-attack')} Útok ${key}</div>
       <div class="tt-row">Klik na sousední území = útok směrem ke kliknutí. Pak se režim útoku sám vypne (se <b>Shiftem</b> zůstane zapnutý).</div>
       <div class="tt-row">Klik na <b>svůj přístav</b> = odtud poplují lodě přes moře.</div>
       <div class="tt-row">Tažení = posun mapy, kolečko = zoom.</div>
@@ -725,11 +756,11 @@ function modeTipHtml(mode) {
   const n = p ? p.c[mode] : 0, cost = buildCost(mode, n);
   const step = Math.round(b.baseCost * b.grow);
   const gold = p ? p.g : 0;
-  return `<div class="tt-title">${b.icon} ${b.name} ${key}</div>
-    <div class="tt-row">${b.desc}</div>
-    <div class="tt-cost tt-row">Cena: <b>${cost} 💰</b> · každá další +${step}</div>
+  return `<div class="tt-title">${iconHTML(b.icon)} ${b.name} ${key}</div>
+    <div class="tt-row">${resChips(b.desc)}</div>
+    <div class="tt-cost tt-row">Cena: ${chip('gold', cost)} · každá další +${step}</div>
     <div class="tt-row">Postaveno: <b>${n}</b></div>
-    <div class="tt-action ${gold >= cost ? 'ok' : 'bad'}">${gold >= cost ? 'Klik = vybrat a stavět na svém území' : `Chybí ti ${Math.ceil(cost - gold)} 💰`}</div>`;
+    <div class="tt-action ${gold >= cost ? 'ok' : 'bad'}">${gold >= cost ? 'Klik = vybrat a stavět na svém území' : `Chybí ti ${chip('gold', Math.ceil(cost - gold))}`}</div>`;
 }
 let btipMode = null;
 function showModeTip(mode, btn) {
@@ -755,29 +786,29 @@ function renderQuickDiplo(q, m) {
   let btns = '';
   if (m?.alive && q.alive) {
     if (rel.ally) {
-      btns = `<button class="btn sm" data-act="donate" data-k="troops" data-p="${q.id}">🪖 Poslat 25 % vojáků</button>
-        <button class="btn sm" data-act="donate" data-k="gold" data-p="${q.id}">💰 Poslat 25 % zlata</button>
-        <button class="btn sm danger" data-act="unally" data-p="${q.id}">💔 Zrušit alianci</button>`;
+      btns = `<button class="btn sm res-troops" data-act="donate" data-k="troops" data-p="${q.id}">${rIcon('troops')} Poslat 25 % vojáků</button>
+        <button class="btn sm res-gold" data-act="donate" data-k="gold" data-p="${q.id}">${rIcon('gold')} Poslat 25 % zlata</button>
+        <button class="btn sm danger" data-act="unally" data-p="${q.id}">${ic('e-unally')} Zrušit alianci</button>`;
     } else if (rel.theyAsked) {
-      btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">🤝 Přijmout alianci</button>
+      btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">${ic('h-diplo')} Přijmout alianci</button>
         <button class="btn sm" data-act="decline" data-p="${q.id}">Odmítnout</button>`;
     } else if (rel.iAsked) {
       btns = '<span class="muted small">Nabídka aliance čeká na odpověď…</span>';
     } else {
-      btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">🤝 Nabídnout alianci</button>`;
+      btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">${ic('h-diplo')} Nabídnout alianci</button>`;
     }
     if (!rel.ally) {
       if (rel.pactTheyAsked) {
-        btns += `<button class="btn sm primary" data-act="pact" data-p="${q.id}">📜 Přijmout pakt</button>
+        btns += `<button class="btn sm primary" data-act="pact" data-p="${q.id}">${ic('g-rules')} Přijmout pakt</button>
           <button class="btn sm" data-act="pactDecline" data-p="${q.id}">Odmítnout pakt</button>`;
       } else if (rel.pact && rel.pactEnd) {
-        btns += `<span class="muted small">📜 Vypovězený pakt skončí za ${rel.pactEnd} s.</span>`;
+        btns += `<span class="muted small">${ic('g-rules')} Vypovězený pakt skončí za ${rel.pactEnd} s.</span>`;
       } else if (rel.pact) {
-        btns += `<button class="btn sm danger" data-act="unpact" data-p="${q.id}" title="Pakt platí ještě ${R.PACT_NOTICE_S} s po vypovězení">📜 Vypovědět pakt</button>`;
+        btns += `<button class="btn sm danger" data-act="unpact" data-p="${q.id}" title="Pakt platí ještě ${R.PACT_NOTICE_S} s po vypovězení">${ic('g-rules')} Vypovědět pakt</button>`;
       } else if (rel.pactIAsked) {
         btns += '<span class="muted small">Nabídka paktu čeká na odpověď…</span>';
       } else {
-        btns += `<button class="btn sm" data-act="pact" data-p="${q.id}" title="Nesmíte na sebe útočit. Vypovězení platí až po ${R.PACT_NOTICE_S} s.">📜 Nabídnout pakt o neútočení</button>`;
+        btns += `<button class="btn sm" data-act="pact" data-p="${q.id}" title="Nesmíte na sebe útočit. Vypovězení platí až po ${R.PACT_NOTICE_S} s.">${ic('g-rules')} Nabídnout pakt o neútočení</button>`;
       }
     }
   }
@@ -785,10 +816,10 @@ function renderQuickDiplo(q, m) {
     : rel.pact ? '<span class="badge pact">pakt</span>'
     : rel.truce ? `<span class="badge truce">příměří ${rel.truce} s</span>` : '';
   setHTML(el, `<div class="qd-tab"><span class="dot" style="background:${q.color}"></span>
-      <b>${q.bot ? '🤖 ' : ''}${esc(q.name)}</b>${q.alive ? st : ' <span class="muted small">(vyřazen)</span>'}
+      <b>${q.bot ? `${ic('g-bot')} ` : ''}${esc(q.name)}</b>${q.alive ? st : ' <span class="muted small">(vyřazen)</span>'}
       <button class="qd-x" data-act="sel" data-p="${q.id}" title="Zavřít (Esc)">✕</button></div>
     <div class="qd-body"><div class="qd-btns">${btns}</div>
-      <button class="btn qd-focus" data-act="focus" data-p="${q.id}" title="Ukázat na mapě">🎯</button></div>`);
+      <button class="btn qd-focus" data-act="focus" data-p="${q.id}" title="Ukázat na mapě">${ic('h-target')}</button></div>`);
 }
 
 function playerName(o) {
@@ -847,7 +878,7 @@ function renderSide() {
   setHTML($('#leaderboard'), sorted.map((q) => {
     const rel = relation(q);
     const badges = [
-      q.tu ? `<span class="badge traitor" title="Zrádce – nedávno zrušil alianci a hned zaútočil (zrad celkem: ${q.bt})">🗡️ zrádce</span>` : '',
+      q.tu ? `<span class="badge traitor" title="Zrádce – nedávno zrušil alianci a hned zaútočil (zrad celkem: ${q.bt})">${ic('h-dagger')} zrádce</span>` : '',
       rel.ally ? '<span class="badge ally">spojenec</span>' : '',
       rel.pact ? `<span class="badge pact">${rel.pactEnd ? `pakt končí ${rel.pactEnd}s` : 'pakt'}</span>` : '',
       rel.truce ? `<span class="badge truce">příměří ${rel.truce}s</span>` : '',
@@ -856,10 +887,10 @@ function renderSide() {
     ].join('');
     const cls = [q.id === G.pid ? 'me' : '', q.alive ? '' : 'dead', G.selected === q.id ? 'sel' : ''].join(' ');
     return `<li class="${cls}" data-act="sel" data-p="${q.id}">
-      <span class="rank">${q.alive ? ++rank : '☠'}</span>
+      <span class="rank">${q.alive ? ++rank : ic('d-hard')}</span>
       <span class="dot" style="background:${q.color}"></span>
-      <span class="nm"${PERSONALITIES[q.pe] ? ` title="${PERSONALITIES[q.pe].name}"` : ''}>${q.bot ? `${PERSONALITIES[q.pe]?.icon || '🤖'} ` : ''}${esc(q.name)}</span>
-      <span class="num"><b>${num1(pctOf(q.l, G.landTotal))} %</b> · ${fmt(q.tr)}</span>
+      <span class="nm"${PERSONALITIES[q.pe] ? ` title="${PERSONALITIES[q.pe].name}"` : ''}>${q.bot ? `${persIcon(q.pe)} ` : ''}${esc(q.name)}</span>
+      <span class="num">${chip('land', `${num1(pctOf(q.l, G.landTotal))} %`)} ${chip('troops', fmt(q.tr))}</span>
       ${badges ? `<span class="bd">${badges}</span>` : ''}
       ${q.alive ? `<span class="lbar"><i style="width:${Math.max(2, Math.round(q.l / maxLand * 100))}%;background:${q.color}"></i></span>` : ''}</li>`;
   }).join(''));
@@ -869,7 +900,7 @@ function renderSide() {
   setHTML($('#requests'), (m?.alive ? myRequests(m) : []).map(({ k, id }) => {
     const q = G.players[id];
     const pact = k === 'pact';
-    return `<div class="request">${pact ? '📜' : '🤝'} <b style="color:${q.color}">${esc(q.name)}</b> ti nabízí ${pact ? 'pakt o neútočení' : 'alianci'}.
+    return `<div class="request">${ic(pact ? 'g-rules' : 'h-diplo')} <b style="color:${q.color}">${esc(q.name)}</b> ti nabízí ${pact ? 'pakt o neútočení' : 'alianci'}.
       <div class="row"><button class="btn sm primary" data-act="${pact ? 'pact' : 'ally'}" data-p="${id}">Přijmout</button>
       <button class="btn sm" data-act="${pact ? 'pactDecline' : 'decline'}" data-p="${id}">Odmítnout</button></div></div>`;
   }).join(''));
@@ -879,21 +910,21 @@ function renderSide() {
   if (!q || q.id === G.pid) setHTML($('#diplo'), '');
   else {
     const dens = q.tr / Math.max(1, q.l);
-    const sites = Object.entries(SITES).filter(([k]) => q.st[k]).map(([k, x]) => `${x.icon} <b>${q.st[k]}</b>`).join(' · ');
-    const tile = (label, val, title = '') => `<div class="dt"${title ? ` title="${title}"` : ''}><span>${label}</span><b>${val}</b></div>`;
+    const sites = Object.entries(SITES).filter(([k]) => q.st[k]).map(([k, x]) => `<span title="${x.name}">${iconHTML(x.icon)} <b>${q.st[k]}</b></span>`).join(' · ');
+    const tile = (label, val, title = '', cls = '') => `<div class="dt ${cls}"${title ? ` title="${title}"` : ''}><span>${label}</span><b>${val}</b></div>`;
     const rep = q.tu || q.bt
-      ? `<div class="diplo-rep ${q.tu ? 'bad' : ''}">${q.tu ? `🗡️ Zrádce ještě ${q.tu} s` : ''}${q.tu && q.bt ? ' · ' : ''}${q.bt ? `Pověst: zrad ${q.bt}` : ''}</div>` : '';
+      ? `<div class="diplo-rep ${q.tu ? 'bad' : ''}">${q.tu ? `${ic('h-dagger')} Zrádce ještě ${q.tu} s` : ''}${q.tu && q.bt ? ' · ' : ''}${q.bt ? `Pověst: zrad ${q.bt}` : ''}</div>` : '';
     setHTML($('#diplo'), `<div class="diplo-head"><span class="dot" style="background:${q.color}"></span>
-        <div class="dh-txt"><div class="dh-name">${q.bot ? '🤖 ' : ''}${esc(q.name)}${q.alive ? '' : ' <span class="muted small">(vyřazen)</span>'}</div>
-        ${PERSONALITIES[q.pe] ? `<div class="muted small" title="${PERSONALITIES[q.pe].desc}">${PERSONALITIES[q.pe].icon} ${PERSONALITIES[q.pe].name}</div>` : ''}</div></div>
+        <div class="dh-txt"><div class="dh-name">${q.bot ? `${ic('g-bot')} ` : ''}${esc(q.name)}${q.alive ? '' : ' <span class="muted small">(vyřazen)</span>'}</div>
+        ${PERSONALITIES[q.pe] ? `<div class="muted small" title="${PERSONALITIES[q.pe].desc}">${persIcon(q.pe)} ${PERSONALITIES[q.pe].name}</div>` : ''}</div></div>
       ${rep}
       <div class="diplo-tiles">
-        ${tile('Území', `${num1(pctOf(q.l, G.landTotal))} %`)}${tile('Vojáci', fmt(q.tr))}
-        ${tile('Na hex', num1(dens))}${tile('Opevnění', `+${q.d} %`, `Fronta: ${q.fr} hexů na hranici s hráči, kteří ho můžou napadnout`)}
+        ${tile(`${rIcon('land')} Území`, `${num1(pctOf(q.l, G.landTotal))} %`, '', 'land')}${tile(`${rIcon('troops')} Vojáci`, fmt(q.tr), '', 'troops')}
+        ${tile('Na hex', num1(dens))}${tile(`${rIcon('def')} Opevnění`, `+${q.d} %`, `Fronta: ${q.fr} hexů na hranici s hráči, kteří ho můžou napadnout`, 'def')}
       </div>
       <div class="diplo-blds">
-        <span title="Města">🏘️ <b>${q.c.city}</b></span><span title="Pevnosti">🏰 <b>${q.c.fort}</b></span>
-        <span title="Přístavy">⚓ <b>${q.c.port}</b></span><span title="Továrny">🏭 <b>${q.c.factory}</b></span>
+        <span title="Města">${bIcon('city')} <b>${q.c.city}</b></span><span title="Pevnosti">${bIcon('fort')} <b>${q.c.fort}</b></span>
+        <span title="Přístavy">${bIcon('port')} <b>${q.c.port}</b></span><span title="Továrny">${bIcon('factory')} <b>${q.c.factory}</b></span>
         ${sites ? `<span class="sites">${sites}</span>` : ''}
       </div>`);
   }
@@ -903,15 +934,15 @@ function renderSide() {
   const rows = [];
   for (const at of G.attacks) {
     if (at.a === G.pid) {
-      rows.push(`<li class="out"><span>⚔️</span><span class="grow">→ ${playerName(at.t)}</span><b>${fmt(at.tr)}</b>
+      rows.push(`<li class="out"><span>${ic('b-attack')}</span><span class="grow">→ ${playerName(at.t)}</span>${chip('troops', fmt(at.tr))}
         <button class="x" data-act="cancel" data-id="${at.id}" title="Stáhnout útok (vojáci se vrátí)">✕</button></li>`);
     } else if (at.t === G.pid) {
-      rows.push(`<li class="in"><span>🛡️</span><span class="grow">← ${playerName(at.a)}</span><b>${fmt(at.tr)}</b></li>`);
+      rows.push(`<li class="in"><span>${rIcon('def')}</span><span class="grow">← ${playerName(at.a)}</span>${chip('troops', fmt(at.tr))}</li>`);
     }
   }
   for (const b of G.boats) {
-    if (b.o === G.pid) rows.push(`<li class="out"><span>⛵</span><span class="grow">→ ${playerName(b.t)}</span><b>${fmt(b.tr)}</b></li>`);
-    else if (b.t === G.pid) rows.push(`<li class="in"><span>⛵</span><span class="grow">← ${playerName(b.o)}</span><b>${fmt(b.tr)}</b></li>`);
+    if (b.o === G.pid) rows.push(`<li class="out"><span>${ic('h-boat')}</span><span class="grow">→ ${playerName(b.t)}</span>${chip('troops', fmt(b.tr))}</li>`);
+    else if (b.t === G.pid) rows.push(`<li class="in"><span>${ic('h-boat')}</span><span class="grow">← ${playerName(b.o)}</span>${chip('troops', fmt(b.tr))}</li>`);
   }
   setHTML($('#attacks'), rows.join('') || '<li class="empty">Žádné útoky</li>');
 }
@@ -973,8 +1004,8 @@ function renderAllyPopup() {
   const q = G.players[req.id];
   const pact = req.k === 'pact';
   const facts = [
-    `území <b>${num1(pctOf(q.l, G.landTotal))} %</b>`,
-    `vojáci <b>${fmt(q.tr)}</b>`,
+    chip('land', `${num1(pctOf(q.l, G.landTotal))} %`),
+    chip('troops', fmt(q.tr)),
     G.myBorder.has(q.id) ? '<b>tvůj soused</b>' : 'nesousedíte',
   ].join(' · ');
   // Kartu stavíme jen při změně nabídek, jinak by se animace otevření spouštěla každý tick
@@ -985,18 +1016,18 @@ function renderAllyPopup() {
   }
   box._key = key;
   const more = pending.length - 1;
-  const traitor = q.tu ? `<div class="ally-note warnc">🗡️ Pozor: ${esc(q.name)} je zrádce – nedávno zrušil alianci a hned zaútočil.</div>` : '';
+  const traitor = q.tu ? `<div class="ally-note warnc">${ic('h-dagger')} Pozor: ${esc(q.name)} je zrádce – nedávno zrušil alianci a hned zaútočil.</div>` : '';
   box.innerHTML = `<div class="ally-card" style="--pc:${q.color}">
-    <div class="ally-icon">${pact ? '📜' : '🤝'}</div>
+    <div class="ally-icon">${ic(pact ? 'g-rules' : 'h-diplo')}</div>
     <div class="ally-kicker">${pact ? 'PAKT O NEÚTOČENÍ' : 'NABÍDKA ALIANCE'}</div>
-    <div><div class="ally-title"><span style="color:${q.color}">${q.bot ? '🤖 ' : ''}${esc(q.name)}</span> ti nabízí ${pact ? 'pakt o neútočení' : 'alianci'}</div>
+    <div><div class="ally-title"><span style="color:${q.color}">${q.bot ? `${ic('g-bot')} ` : ''}${esc(q.name)}</span> ti nabízí ${pact ? 'pakt o neútočení' : 'alianci'}</div>
       <div class="ally-meta">${facts}</div></div>
     <div class="ally-note">${pact
     ? `Nesmíte na sebe útočit, ale jinak zůstáváte samostatní (žádné posílání, žádná společná výhra). Vypovězený pakt platí ještě ${R.PACT_NOTICE_S} s.`
     : `Spojenci na sebe nemohou útočit a mohou si posílat vojáky i zlato. Zrušení aliance spustí ${R.TRUCE_S} s příměří. Kdo po něm hned zaútočí, je zrádce.`}</div>
     ${traitor}
     <div class="ally-actions">
-      <button class="btn primary" data-act="${pact ? 'pact' : 'ally'}" data-p="${q.id}">${pact ? '📜' : '🤝'} Přijmout</button>
+      <button class="btn primary" data-act="${pact ? 'pact' : 'ally'}" data-p="${q.id}">${ic(pact ? 'g-rules' : 'h-diplo')} Přijmout</button>
       <button class="btn" data-act="${pact ? 'pactDecline' : 'decline'}" data-p="${q.id}">Odmítnout</button>
       <button class="btn" data-act="later" data-k="${req.k}" data-p="${q.id}" title="Nabídka zůstane v panelu hráčů">Později</button>
     </div>
@@ -1020,18 +1051,18 @@ function tooltipHtml(i) {
   const site = G.site[i] ? SITES[SITE_BY_ID[G.site[i]]] : null;
   const fort = fortCovered(i, G.owner, G.building, G.nb, G.site);
   const pass = fort && G.site[i] === SITES.pass.id && !bid; // brání se jako pevnost díky průsmyku, ne budově
-  if (site) h += `<div class="tt-row">${site.icon} <b>${site.name}</b> – ${site.desc}</div>`;
+  if (site) h += `<div class="tt-row">${iconHTML(site.icon)} <b>${site.name}</b> – ${resChips(site.desc)}</div>`;
   if (bid) {
     const b = Object.values(BUILDINGS).find((x) => x.id === bid);
-    h += `<div class="tt-row">Budova: <b>${b.icon} ${b.name}</b></div>`;
+    h += `<div class="tt-row">Budova: <b>${iconHTML(b.icon)} ${b.name}</b></div>`;
   } else if (fort && !pass) {
-    h += '<div class="tt-row">Chráněno pevností 🏰</div>';
+    h += `<div class="tt-row">${iconHTML(BUILDINGS.fort.icon)} Chráněno pevností</div>`;
   }
-  if (q && q.cap === i) h += '<div class="tt-row">👑 <b>Hlavní město</b> – jeho ztráta na 60 s sníží produkci na polovinu</div>';
+  if (q && q.cap === i) h += `<div class="tt-row">${iconHTML('👑')} <b>Hlavní město</b> – jeho ztráta na 60 s sníží produkci na polovinu</div>`;
   const cut = G.cut[i] === 1;
   if (cut) {
     const pk = G.pockets.find((x) => x.h.includes(i));
-    h += '<div class="tt-row warnc">⛓️ Odříznuto od hlavního města – nevynáší, bez opevnění</div>';
+    h += '<div class="tt-row warnc">' + ic('h-cut') + ' Odříznuto od hlavního města – nevynáší, bez opevnění</div>';
     if (pk && pk.to >= 0) h += `<div class="tt-row warnc">Obklíčeno hráčem ${esc(G.players[pk.to].name)} – vzdá se za ${Math.max(0, Math.ceil(pk.end - G.time))} s</div>`;
   }
 
@@ -1041,22 +1072,24 @@ function tooltipHtml(i) {
   }
   if (G.phase !== 'play' || !p?.alive) return h;
   const hat = G.hoverAttack >= 0 && G.attacks.find((a) => a.id === G.hoverAttack);
-  if (hat) return h + `<div class="tt-action warnc">Klik na zaměřovač = zrušit útok (vrátí se ${fmt(hat.tr)} vojáků)</div>`;
+  if (hat) return h + `<div class="tt-action warnc">Klik na zaměřovač = zrušit útok (vrátí se ${chip('troops', fmt(hat.tr))})</div>`;
 
   if (o === G.pid) {
     const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort, cut);
-    h += `<div class="tt-cost">Nepřítele stojí dobytí <b>~${fmt(cost)}</b> vojáků</div>`;
-    if (G.mode !== 'attack') {
+    h += `<div class="tt-cost">Nepřítele stojí dobytí ${chip('troops', `~${fmt(cost)}`)}</div>`;
+    if (G.mode === 'select') {
+      // v režimu myši klik na vlastní území nic nedělá
+    } else if (G.mode !== 'attack') {
       const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode], G.site);
       const b = BUILDINGS[G.mode];
       h += err ? `<div class="tt-action bad">${err}</div>`
-        : `<div class="tt-action ok">Klik = postavit ${b.name.toLowerCase()} za ${buildCost(G.mode, p.c[G.mode])} zlata</div>`;
-    } else if (G.mode === 'select') {
-      // v režimu myši klik na vlastní území nic nedělá
+        : `<div class="tt-action ok">Klik = postavit ${b.name.toLowerCase()} za ${chip('gold', buildCost(G.mode, p.c[G.mode]))}</div>`;
     } else if (bid === BUILDINGS.port.id) {
       h += `<div class="tt-action ok">${G.port === i ? 'Klik = zrušit výběr přístavu' : 'Klik = vybrat přístav, odkud poplují lodě'}</div>`;
     } else if (G.port >= 0) {
       h += '<div class="tt-action ok">Klik = zrušit výběr přístavu</div>';
+    } else {
+      G.hoverAct = 'bad'; // vlastní území v režimu útoku → přeškrtnutý meč
     }
     return h;
   }
@@ -1064,17 +1097,17 @@ function tooltipHtml(i) {
   let cost, mods = [];
   if (!q) {
     cost = hexCost(t, true);
-    mods.push(`neutrální území ×${R.NEUTRAL_MULT}`);
+    mods.push(`neutrální území ×${num1(R.NEUTRAL_MULT)}`);
   } else {
     const dens = q.tr / Math.max(1, q.l);
     cost = hexCost(t, false, dens, q.d / 100, fort, cut);
-    mods.push(`${num1(dens)} vojáka/hex`);
-    if (q.d && !cut) mods.push(`opevnění +${q.d} %`);
+    mods.push(`${chip('troops', num1(dens))} na hex`);
+    if (q.d && !cut) mods.push(`opevnění ${chip('def', `+${q.d} %`)}`);
     if (cut) mods.push('odříznuto – bez opevnění');
     if (fort) mods.push(pass ? `průsmyk ×${R.FORT_MULT}` : `pevnost ×${R.FORT_MULT}`);
   }
   if (tr.cost !== 1) mods.unshift(`terén ×${num1(tr.cost)}`);
-  h += `<div class="tt-cost">Cena dobytí: <b>~${fmt(cost)}</b> vojáků/hex${mods.length ? `<div class="tt-row small">${mods.join(' · ')}</div>` : ''}</div>`;
+  h += `<div class="tt-cost">Cena dobytí: ${chip('troops', `~${fmt(cost)}`)} za hex${mods.length ? `<div class="tt-row small">${mods.join(' · ')}</div>` : ''}</div>`;
 
   if (G.mode === 'select') return h + (q ? `<div class="tt-action">Klik = vybrat hráče · útok: <b>E</b></div>` : '');
   if (G.mode !== 'attack') return h + '<div class="tt-action bad">Stavět můžeš jen na svém území.</div>';
@@ -1089,15 +1122,15 @@ function tooltipHtml(i) {
   else if (q && rel.pact) h += `<div class="tt-action ${rel.pactEnd ? 'warnc' : 'bad'}">${rel.pactEnd ? `Vypovězený pakt o neútočení platí ještě ${rel.pactEnd} s.` : 'Pakt o neútočení – útok není možný.'}</div>`;
   else if (q && rel.truce) h += `<div class="tt-action warnc">Příměří ještě ${rel.truce} s.</div>`;
   else if (G.port >= 0) {
-    h += canBoat ? `<div class="tt-action ok">Klik = vyslat loď z vybraného přístavu s ${fmt(send)} vojáky</div>`
+    h += canBoat ? `<div class="tt-action ok">Klik = vyslat loď z vybraného přístavu s ${chip('troops', fmt(send))}</div>`
       : '<div class="tt-action bad">Loď může přistát jen na pobřeží.</div>';
   }
   else if (byLand) {
     G.previewOn = true;
-    h += `<div class="tt-action ok">Klik = útok s ${fmt(send)} vojáky (≈ ${fmt(updatePreview(o, send))} hexů)</div>`;
+    h += `<div class="tt-action ok">Klik = útok s ${chip('troops', fmt(send))} (≈ ${fmt(updatePreview(o, send))} hexů)</div>`;
   }
-  else if (p.c.port > 0 && G.coastal[i]) h += `<div class="tt-action ok">Klik = vyslat loď s ${fmt(send)} vojáky</div>`;
-  else if (G.coastal[i]) h += '<div class="tt-action bad">Nesousedí s tebou. Postav ⚓ přístav a pošli sem loď.</div>';
+  else if (p.c.port > 0 && G.coastal[i]) h += `<div class="tt-action ok">Klik = vyslat loď s ${chip('troops', fmt(send))}</div>`;
+  else if (G.coastal[i]) h += `<div class="tt-action bad">Nesousedí s tebou. Postav ${iconHTML(BUILDINGS.port.icon)} přístav a pošli sem loď.</div>`;
   else h += '<div class="tt-action bad">Nesousedí s tvým územím.</div>';
   return h;
 }
@@ -1386,18 +1419,21 @@ function renderGfx() {
     for (const b of seg.children) b.classList.toggle('on', b.dataset.v === v);
   }
   $('#gfx-auto').checked = gfx.auto;
-  $('#gfx-preset-hint').textContent = gfx.preset === 'custom' ? 'Vlastní nastavení.' : '';
+  $('#gfx-custom').classList.toggle('hidden', gfx.preset !== 'custom');
   const dpr = window.devicePixelRatio || 1;
   $('#gfx-scale-hint').textContent = dpr > 1
-    ? `Plné = ${String(Math.round(dpr * 100) / 100).replace('.', ',')}× ostřejší displej, ale až ${Math.round(dpr * dpr)}× víc pixelů k vykreslení. Na slabším počítači pomůže nejvíc.`
-    : 'Tvůj displej nemá vyšší rozlišení, Plné a Standardní vypadají stejně. Úsporné kreslí méně pixelů, obraz je mírně rozmazaný.';
+    ? `Plné je ${String(Math.round(dpr * 100) / 100).replace('.', ',')}× ostřejší, ale kreslí až ${Math.round(dpr * dpr)}× víc pixelů. Snížení pomůže nejvíc.`
+    : 'Na tvém displeji vypadá Plné stejně jako Standardní. Úsporné je mírně rozmazané.';
   const glNow = !!renderer.gl;
   const glBtn = $('#gfx [data-gfx-key="renderer"] [data-v="gl"]');
   const glMissing = !glNow && gfx.renderer === 'gl';
   glBtn.disabled = glMissing;
-  $('#gfx-renderer-hint').textContent = glMissing ? 'Tvůj prohlížeč WebGL2 nepodporuje, kreslí se ve 2D.'
-    : (gfx.renderer === 'gl') !== glNow ? 'Změna se projeví po obnovení stránky (F5). Rozehraná hra se znovu připojí.'
-    : 'WebGL je rychlejší. 2D je záloha pro prohlížeče, kde WebGL dělá potíže.';
+  const needReload = !glMissing && (gfx.renderer === 'gl') !== glNow;
+  const rHint = $('#gfx-renderer-hint');
+  rHint.classList.toggle('warn', needReload);
+  rHint.textContent = glMissing ? 'Tvůj prohlížeč WebGL2 nepodporuje, kreslí se ve 2D.'
+    : needReload ? 'Projeví se po obnovení stránky (F5). Rozehraná hra se znovu připojí.'
+    : 'WebGL je rychlejší. 2D je záloha, když WebGL dělá potíže.';
 }
 
 function openGfx() {
@@ -1535,7 +1571,7 @@ function menuOpen() { return !$('#game-menu').classList.contains('hidden'); }
 
 function renderMenu() {
   const pausable = G.canPause && me() && G.phase !== 'over';
-  $('#gm-title').textContent = G.paused ? '⏸️ Pauza' : 'Menu';
+  setHTML($('#gm-title'), G.paused ? '<svg aria-hidden="true"><use href="#i-pause"/></svg>Pauza' : 'Menu');
   $('#gm-note').textContent = G.phase === 'over' ? 'Hra skončila.'
     : !me() ? 'Sleduješ hru jako divák.'
     : pausable ? ''
@@ -1560,7 +1596,7 @@ function closeMenu() {
 $('#btn-menu').onclick = openMenu;
 // Divák ani hráč po konci hry nic neztrácí, ostatní musí odchod potvrdit:
 // na mobilu dalším tlačítkem, na desktopu podržením tlačítka po dobu LEAVE_HOLD_MS
-const LEAVE_HOLD_MS = 3000;
+const LEAVE_HOLD_MS = 1500;
 const mobileLayout = matchMedia('(max-width: 720px)');
 const leaveNeedsConfirm = () => me()?.alive && G.phase !== 'over';
 const leaveWarning = () => (G.canPause
@@ -1599,25 +1635,25 @@ $('#terrain-table').innerHTML = TERRAIN.map((t) => `<tr><td><span class="sw" sty
   <td><b>${t.name}</b></td><td>${t.cost ? `×${num1(t.cost)}` : '–'}</td><td class="muted">${t.cost ? `příjem ${num1(t.income)}` : 'jen lodí'}</td></tr>`).join('')
   + '<tr><td></td><td colspan="3" class="muted small">×N = kolikrát dražší je dobytí, příjem = kolik hex vydělává</td></tr>';
 $('#building-list').innerHTML = Object.values(BUILDINGS)
-  .map((b) => `<li><b>${b.icon} ${b.name}</b> (od ${b.baseCost} zlata) – ${b.desc}</li>`).join('')
+  .map((b) => `<li><b>${iconHTML(b.icon)} ${b.name}</b> (od ${chip('gold', b.baseCost)}) – ${resChips(b.desc)}</li>`).join('')
   + '<li class="muted">Každá další budova stejného typu je dražší.</li>';
-$('#site-list').innerHTML = Object.values(SITES).map((x) => `<li><b>${x.icon} ${x.name}</b> – ${x.desc}</li>`).join('');
-$('#personality-list').innerHTML = Object.values(PERSONALITIES).map((x) => `<li><b>${x.icon} ${x.name}</b> – ${x.desc}</li>`).join('');
+$('#site-list').innerHTML = Object.values(SITES).map((x) => `<li><b>${iconHTML(x.icon)} ${x.name}</b> – ${resChips(x.desc)}</li>`).join('');
+$('#personality-list').innerHTML = Object.entries(PERSONALITIES).map(([k, x]) => `<li><b>${persIcon(k)} ${x.name}</b> – ${x.desc}</li>`).join('');
 
 function showOver() {
   const r = G.result;
   if (!r) return;
   const winners = r.winners.map((id) => G.players[id]);
   const iWon = r.winners.includes(G.pid);
-  $('#over-title').innerHTML = iWon ? '🏆 Vítězství!'
-    : winners.length ? `🏁 Vítěz: ${winners.map((p) => `<span style="color:${p.color}">${esc(p.name)}</span>`).join(', ')}` : '🏁 Konec hry';
+  $('#over-title').innerHTML = iWon ? `${ic('e-trophy')} Vítězství!`
+    : winners.length ? `${ic('h-flag')} Vítěz: ${winners.map((p) => `<span style="color:${p.color}">${esc(p.name)}</span>`).join(', ')}` : `${ic('h-flag')} Konec hry`;
   $('#over-reason').textContent = `${r.reason} Hra trvala ${clock(r.time)}.`;
   const rows = r.stats.slice().sort((a, b) => (r.winners.includes(b.id) - r.winners.includes(a.id)) || (b.land - a.land) || (b.survived - a.survived));
   $('#over-table').innerHTML = '<tr><th>Hráč</th><th>Území</th><th>Maximum</th><th>Vyřadil</th><th>Přežil</th></tr>'
     + rows.map((s) => {
       const p = G.players[s.id];
       return `<tr class="${r.winners.includes(s.id) ? 'win' : ''}" data-p="${s.id}"><td><span class="dot" style="display:inline-block;background:${p.color};vertical-align:-2px"></span>
-        ${p.bot ? '🤖 ' : ''}${esc(p.name)}</td><td>${num1(pctOf(s.land, G.landTotal))} %</td><td>${num1(pctOf(s.peak, G.landTotal))} %</td>
+        ${p.bot ? `${ic('g-bot')} ` : ''}${esc(p.name)}</td><td>${num1(pctOf(s.land, G.landTotal))} %</td><td>${num1(pctOf(s.peak, G.landTotal))} %</td>
         <td>${s.kills}</td><td>${s.alive ? '✔' : clock(s.survived)}</td></tr>`;
     }).join('');
   renderOverChart();
@@ -1772,7 +1808,7 @@ function renderAlertArrows() {
       el = document.createElement('button');
       el.className = 'atk-arrow';
       el.dataset.alert = a.id;
-      el.innerHTML = `<span class="aa-dir"></span><span class="aa-ic">${a.kind === 'boat' ? '⛵' : '⚔️'}</span><span class="aa-n"></span>`;
+      el.innerHTML = `<span class="aa-dir"></span><span class="aa-ic">${ic(a.kind === 'boat' ? 'h-boat' : 'b-attack')}</span><span class="aa-n"></span>`;
       el.title = `${a.kind === 'boat' ? 'Vylodění' : 'Útok'}: ${q?.name ?? ''} – klikni pro přesun pohledu`;
       el.style.setProperty('--pc', q?.color ?? '#fff');
       alertLayer.appendChild(el);

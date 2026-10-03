@@ -1,5 +1,6 @@
 import { SQRT3, EDGE_CORNERS, pixelToHex } from '/shared/hex.js';
 import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, buildError, hexCost, fortCovered } from '/shared/rules.js';
+import { MAP_ICONS } from './map-icons.js';
 
 export const S = 14; // poloměr hexu ve světových jednotkách
 const CORNERS = Array.from({ length: 6 }, (_, k) => {
@@ -76,7 +77,7 @@ export class Renderer {
     this.dirtyTiles = new Set(); // dlaždice vrstvy vlastníků k překreslení
     this.frontAt = -Infinity; // kdy se naposledy přebarvila záře na hranici
     this.frontKs = null; // barvy hran při posledním přebarvení
-    this.sprites = new Map(); // předkreslené emoji: ikona + velikost -> plátno
+    this.sprites = new Map(); // předkreslené emoji a SVG ikony: ikona + velikost -> plátno
     this.stats = { owner: 0, ownerN: 0, tiles: 0, front: 0, frontN: 0 }; // pro ukazatel FPS
     this.resize();
     addEventListener('resize', () => this.resize());
@@ -615,7 +616,7 @@ export class Renderer {
   drawSiegeTimers(ctx) {
     for (const s of this.sieges) {
       const left = Math.max(0, Math.ceil(s.pk.end - this.G.time));
-      this.text(ctx, `⛓️ ${left} s`, s.x, s.y, Math.max(S * 0.8, 11 / this.cam.z), '#ffd6d6', 700);
+      this.iconText(ctx, '🔒', `${left} s`, s.x, s.y, Math.max(S * 0.8, 11 / this.cam.z), '#ffd6d6', 700);
     }
   }
 
@@ -833,12 +834,17 @@ export class Renderer {
         ctx.fill();
       }
       const [x, y] = this.center(hv);
-      ctx.strokeStyle = color;
+      ctx.strokeStyle = this.hoverAttack() ? 'rgba(255,70,70,0.95)' : color;
       ctx.lineWidth = 2 / this.cam.z;
       ctx.beginPath();
       this.hexPath(ctx, x, y, 1);
       ctx.stroke();
     }
+  }
+
+  /** Klik na hex pod kurzorem zaútočí (po souši i lodí) → obrys hexu je červený, ikonu nese kurzor myši. */
+  hoverAttack() {
+    return this.G.hoverAct === 'attack' || this.G.hoverAct === 'boat';
   }
 
   /** Dosah pevnosti / spawnu pod kurzorem (area = null, když se nic neukazuje); bad = spawn tu nejde. */
@@ -938,15 +944,12 @@ export class Renderer {
       ctx.setLineDash([]);
     }
 
-    // ikona „nesená“ kurzorem, přichycená k hexu pod myší: budova ve stavebním režimu, meč/loď při útoku
+    // ikona „nesená“ kurzorem, přichycená k hexu pod myší: budova ve stavebním režimu
+    // (při útoku stačí červený obrys hexu a kurzor myši s mečem / lodí, viz #map[data-act])
     const pl = G.players[G.pid];
-    if (hv >= 0 && G.phase === 'play' && pl) {
-      if (BUILDINGS[G.mode]) {
-        const ok = !buildError(G.mode, hv, G.pid, G.owner, G.building, G.terrain, G.nb, pl.g, pl.c[G.mode], G.site);
-        this.cursorIcon(ctx, hv, BUILDINGS[G.mode].icon, ok, pl.color, now);
-      } else if (G.hoverAct) {
-        this.cursorIcon(ctx, hv, G.hoverAct === 'boat' ? '⛵' : '⚔️', G.hoverAct !== 'bad', pl.color, now);
-      }
+    if (hv >= 0 && G.phase === 'play' && pl && BUILDINGS[G.mode]) {
+      const ok = !buildError(G.mode, hv, G.pid, G.owner, G.building, G.terrain, G.nb, pl.g, pl.c[G.mode], G.site);
+      this.cursorIcon(ctx, hv, BUILDINGS[G.mode].icon, ok, pl.color, now);
     }
 
     // lodě
@@ -1014,17 +1017,15 @@ export class Renderer {
       const size = fs * (1 + 0.35 * hit);
       const y = l.y - S * 1.3;
       const base = at.a === G.pid ? '#ffffff' : '#ffb4b4';
-      const str = `⚔ ${fmt(l.v)}`;
-      this.text(ctx, str, l.x, y, size, hit > 0 ? mix(base, '#ff3b30', Math.min(1, hit * 1.5)) : base, 700);
+      const tw = this.iconText(ctx, '⚔', fmt(l.v), l.x, y, size, hit > 0 ? mix(base, '#ff3b30', Math.min(1, hit * 1.5)) : base, 700);
       // podtržení barvou útočníka, ať je jasné, čí útok to je
       ctx.strokeStyle = G.players[at.a].color;
       ctx.lineWidth = Math.max(1.5, size * 0.12);
-      const tw = ctx.measureText(str).width;
       ctx.beginPath();
       ctx.moveTo(l.x - tw / 2, y + size * 0.62);
       ctx.lineTo(l.x + tw / 2, y + size * 0.62);
       ctx.stroke();
-      if (at.sl > 0) this.text(ctx, `🐌 −${at.sl} %`, l.x, y + size * 1.15, size * 0.7, '#ffb74d', 700);
+      if (at.sl > 0) this.iconText(ctx, '🐌', `−${at.sl} %`, l.x, y + size * 1.15, size * 0.7, '#ffb74d', 700);
     }
     for (const id of this.atLabels.keys()) if (!live.has(id) && now - this.atLabels.get(id).hit > HIT_MS) this.atLabels.delete(id);
   }
@@ -1051,7 +1052,7 @@ export class Renderer {
       // plovoucí ztráta
       const fs = Math.max(S * 1.1, 16 / this.cam.z) * (k < 0.12 ? 0.6 + k / 0.12 * 0.6 : 1.2 - 0.2 * Math.min(1, (k - 0.12) * 3));
       ctx.globalAlpha = k > 0.65 ? (1 - k) / 0.35 : 1;
-      this.text(ctx, `💥 −${fmt(c.n)}`, c.x, c.y - S * (0.8 + 2.4 * k), fs, '#ff6b5a', 800);
+      this.iconText(ctx, '💥', `−${fmt(c.n)}`, c.x, c.y - S * (0.8 + 2.4 * k), fs, '#ff6b5a', 800);
       ctx.globalAlpha = 1;
     }
   }
@@ -1114,18 +1115,35 @@ export class Renderer {
     const key = str + b;
     let c = this.sprites.get(key);
     if (!c) {
+      const img = MAP_ICONS.get(str);
+      if (img && !img.complete) return; // vlastní SVG ikona se ještě načítá
       c = document.createElement('canvas');
       c.width = c.height = Math.ceil(b * 1.3);
       const g = c.getContext('2d');
-      g.font = `${b}px ${EMOJI_FONT}`;
-      g.textAlign = 'center';
-      g.textBaseline = 'middle';
-      g.fillStyle = '#000';
-      g.fillText(str, c.width / 2, c.width / 2 + b / 13); // posun jako dřív „y + 1“ u velikosti ~S
+      if (img) {
+        const d = b * 1.12; // SVG vyplní plochu, emoji glyf je o něco menší
+        g.drawImage(img, (c.width - d) / 2, (c.width - d) / 2, d, d);
+      } else {
+        g.font = `${b}px ${EMOJI_FONT}`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = '#000';
+        g.fillText(str, c.width / 2, c.width / 2 + b / 13); // posun jako dřív „y + 1“ u velikosti ~S
+      }
       this.sprites.set(key, c);
     }
     const s = size * 1.3;
     ctx.drawImage(c, x - s / 2, y - s / 2, s, s);
+  }
+
+  /** Ikona z MAP_ICONS vlevo od textu, dvojice vystředěná na x; vrací celkovou šířku */
+  iconText(ctx, key, str, x, y, size, color, weight = 500) {
+    ctx.font = `${weight} ${size}px Rubik, system-ui, sans-serif`;
+    const iw = size * 1.05, gap = size * 0.22;
+    const w = iw + gap + ctx.measureText(str).width;
+    this.icon(ctx, key, x - w / 2 + iw / 2, y, iw / 1.3);
+    this.text(ctx, str, x + (iw + gap) / 2, y, size, color, weight);
+    return w;
   }
 
   text(ctx, str, x, y, size, color, weight = 500) {

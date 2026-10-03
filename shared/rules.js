@@ -70,7 +70,7 @@ export const R = {
   DEF_MAX_BONUS: 0.8, // max +80 % k ceně útoku na tebe
 
   // Cena dobytí hexu
-  NEUTRAL_MULT: 4,
+  NEUTRAL_MULT: 2.8, // obsazení neutrální země (nikdo ji nebrání, takže je levné)
   ATTACK_BASE: 5,
   DENSITY_MULT: 1.4, // jak moc zdražují útok vojáci obránce (na hex)
   DEF_LOSS: 0.9, // kolik vojáků (× hustota) obránce ztratí za každý ztracený hex

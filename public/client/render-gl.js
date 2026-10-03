@@ -452,7 +452,8 @@ export class GLRenderer extends Renderer {
     gl.uniform2i(u.uSize, G.w, G.h);
     gl.uniform1i(u.uPid, G.pid >= 0 ? G.pid + 1 : 0);
     gl.uniform1i(u.uHover, G.hover);
-    if (bad) gl.uniform4f(u.uHoverColor, 1, 90 / 255, 90 / 255, 0.95);
+    if (this.hoverAttack()) gl.uniform4f(u.uHoverColor, 1, 70 / 255, 70 / 255, 0.95);
+    else if (bad) gl.uniform4f(u.uHoverColor, 1, 90 / 255, 90 / 255, 0.95);
     else gl.uniform4f(u.uHoverColor, 1, 1, 1, 0.95);
     gl.uniform3f(u.uMe, mr / 255, mg / 255, mb / 255);
     gl.uniform1f(u.uTime, now / 1000);

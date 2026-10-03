@@ -269,8 +269,8 @@ export class Game {
         end = inherit ? inherit.end : this.time + siegeTime(hexes.length);
         if (!inherit && hexes.length >= 3) { // drobné kapsy dobírá běžná fronta, nehlásíme je
           const secs = Math.ceil(end - this.time);
-          this.event(o, `⛓️ ${hexes.length} tvých hexů obklíčil ${players[to].name}! Pokud je do ${secs} s nespojíš s hlavním městem, vzdají se.`, 'danger');
-          this.event(to, `⛓️ Obklíčil jsi ${hexes.length} hexů hráče ${p.name}. Vzdají se za ${secs} s.`, 'good');
+          this.event(o, `🔒 ${hexes.length} tvých hexů obklíčil ${players[to].name}! Pokud je do ${secs} s nespojíš s hlavním městem, vzdají se.`, 'danger');
+          this.event(to, `🔒 Obklíčil jsi ${hexes.length} hexů hráče ${p.name}. Vzdají se za ${secs} s.`, 'good');
         }
       }
       for (const i of hexes) {

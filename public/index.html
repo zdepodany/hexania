@@ -10,6 +10,245 @@
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-help" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="12,2.5 20.2,7.25 20.2,16.75 12,21.5 3.8,16.75 3.8,7.25"/>
+      <path d="M9.5 9.7a2.6 2.6 0 1 1 3.7 2.35c-.75.35-1.2.95-1.2 1.75v.3"/>
+      <circle cx="12" cy="17" r="1.15" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-mp" viewBox="0 0 40 40">
+            <polygon points="20,7.8 26.24,11.4 26.24,18.6 20,22.2 13.76,18.6 13.76,11.4" fill="#e5a13a" stroke="#f3c26b" stroke-width="1.2" stroke-linejoin="round"/>
+            <polygon points="13.07,19.8 19.3,23.4 19.3,30.6 13.07,34.2 6.83,30.6 6.83,23.4" fill="#4fc3f7" stroke="#9adcfa" stroke-width="1.2" stroke-linejoin="round"/>
+            <polygon points="26.93,19.8 33.17,23.4 33.17,30.6 26.93,34.2 20.7,30.6 20.7,23.4" fill="#66bb6a" stroke="#a5d6a7" stroke-width="1.2" stroke-linejoin="round"/>
+            <circle cx="20" cy="15" r="2" fill="#16263a"/><circle cx="13.07" cy="27" r="2" fill="#16263a"/><circle cx="26.93" cy="27" r="2" fill="#16263a"/>
+    </symbol>
+    <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.2v13.6a.6.6 0 0 0 .9.5l10.6-6.8a.6.6 0 0 0 0-1L8.9 4.7a.6.6 0 0 0-.9.5Z" fill="currentColor" fill-opacity=".25"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="5" width="3.8" height="14" rx="1" fill="currentColor" fill-opacity=".25"/><rect x="13.7" y="5" width="3.8" height="14" rx="1" fill="currentColor" fill-opacity=".25"/></symbol>
+    <symbol id="i-leave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4.5H6.5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1H13"/><path d="M10 12h10M16.5 8.5 20 12l-3.5 3.5"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></symbol>
+    <symbol id="i-gfx" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+      <path d="M4 7h16M4 12h16M4 17h16"/>
+      <circle cx="15" cy="7" r="2.3" fill="var(--icon-bg, #16263a)"/>
+      <circle cx="8.5" cy="12" r="2.3" fill="var(--icon-bg, #16263a)"/>
+      <circle cx="13" cy="17" r="2.3" fill="var(--icon-bg, #16263a)"/>
+    </symbol>
+    <!-- Budovy a akce (lišta akcí, panel hráče). --ic-acc = barva detailů -->
+    <symbol id="b-attack" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 4l-.4 2.6-9.2 9.2-2.2-2.2 9.2-9.2Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M4 4l.4 2.6 9.2 9.2 2.2-2.2-9.2-9.2Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M7.1 12.5l4.4 4.4M9.3 14.7 5.2 18.8M16.9 12.5l-4.4 4.4M14.7 14.7l4.1 4.1" stroke-width="2"/>
+      <circle cx="4.4" cy="19.6" r="1.2" fill="var(--ic-acc)" stroke="none"/><circle cx="19.6" cy="19.6" r="1.2" fill="var(--ic-acc)" stroke="none"/>
+    </symbol>
+    <symbol id="b-city" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12.5 20V5.5l3.75-2 3.75 2V20" fill="currentColor" fill-opacity=".14"/>
+      <path d="M3 20v-7.5L7.75 8.5l4.75 4V20" fill="currentColor" fill-opacity=".22"/>
+      <path d="M6.5 20v-3.6h2.5V20M2 20h20"/>
+      <g fill="var(--ic-acc)" stroke="none"><rect x="14.5" y="7.5" width="1.6" height="1.8" rx=".3"/><rect x="17" y="7.5" width="1.6" height="1.8" rx=".3"/><rect x="14.5" y="11" width="1.6" height="1.8" rx=".3"/><rect x="17" y="11" width="1.6" height="1.8" rx=".3"/><rect x="14.5" y="14.5" width="1.6" height="1.8" rx=".3"/><rect x="17" y="14.5" width="1.6" height="1.8" rx=".3"/><circle cx="7.75" cy="13" r="1"/></g>
+    </symbol>
+    <symbol id="b-fort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.5 20.5V10H5V4h2.8v2.3h2.7V4h3v2.3h2.7V4H19v6h-1.5v10.5Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M6.5 10h11"/>
+      <path d="M9.8 20.5v-3.3a2.2 2.2 0 0 1 4.4 0v3.3Z" fill="var(--ic-acc)" stroke-width="1.3"/>
+      <path d="M9.4 11.8v2M14.6 11.8v2" stroke-width="1.8"/>
+      <path d="M3 20.5h18"/>
+    </symbol>
+    <symbol id="b-port" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="4.6" r="2" fill="var(--ic-acc)" stroke-width="1.5"/>
+      <path d="M12 6.6V20.5M8.3 9.8h7.4"/>
+      <path d="M4.8 13.2a7.2 7.2 0 0 0 14.4 0"/>
+      <path d="M3 15l1.8-1.8 1.8 1.8M17.4 15l1.8-1.8L21 15"/>
+    </symbol>
+    <symbol id="b-factory" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 20.5V11.5l4.3 2.8v-2.8l4.3 2.8v-2.8l4.4 2.8V6h3.5v14.5Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M2 20.5h20"/>
+      <g fill="var(--ic-acc)" stroke="none"><rect x="5" y="16.5" width="2" height="2" rx=".3"/><rect x="9.3" y="16.5" width="2" height="2" rx=".3"/><rect x="13.6" y="16.5" width="2" height="2" rx=".3"/></g>
+      <g fill="currentColor" fill-opacity=".5" stroke="none"><circle cx="16.4" cy="3.2" r="1.5"/><circle cx="13.6" cy="2.6" r="1.05"/><circle cx="11.4" cy="2.9" r=".7"/></g>
+    </symbol>
+    <!-- Zdroje a statistiky (horní lišta, tooltipy). --ic-acc = barva detailů -->
+    <symbol id="r-troops" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 14.2a8 9 0 0 1 16 0Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M8 9.9a4.6 5 0 0 1 3-3.4" stroke-width="1.4" stroke-opacity=".6"/>
+      <path d="M2.5 14.2h19l-1.3 3.2H3.8Z" fill="var(--ic-acc)"/>
+    </symbol>
+    <symbol id="r-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.8" fill="currentColor" fill-opacity=".2"/>
+      <circle cx="12" cy="12" r="5.8" stroke-opacity=".45" stroke-width="1.2"/>
+      <path d="M12 8.6l2.9 1.7v3.4L12 15.4l-2.9-1.7v-3.4Z" fill="var(--ic-acc)" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="r-def" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.8l7.8 2.8v5.9c0 4.8-3.4 8.2-7.8 9.7-4.4-1.5-7.8-4.9-7.8-9.7V5.6Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M12 5.6l5 1.8v4.1c0 3.1-2 5.5-5 6.7Z" fill="var(--ic-acc)" stroke="none"/>
+    </symbol>
+    <symbol id="r-land" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M9.6 17V6.4"/>
+      <path d="M9.6 6.6h6.4l-1.6 2.2 1.6 2.2H9.6Z" fill="var(--ic-acc)" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="r-time" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="13.4" r="7.8" fill="currentColor" fill-opacity=".2"/>
+      <path d="M9.8 2.8h4.4M12 2.8v2.8M18 6.8l1.4-1.4"/>
+      <path d="M12 13.4V9.2"/>
+      <path d="M12 13.4l2.8 1.7" stroke="var(--ic-acc)" stroke-width="1.8"/>
+      <circle cx="12" cy="13.4" r="1.1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <!-- Lobby: obtížnost botů, tempo hry, cheaty. --ic-acc = barva detailů -->
+    <symbol id="d-easy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 20.5v-8"/>
+      <path d="M12 13.5C12 9.4 9.6 7 4.5 7c0 4.3 2.4 6.5 7.5 6.5Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M12 11.2c0-4.2 2.5-6.7 7.5-6.7 0 4.4-2.5 6.7-7.5 6.7Z" fill="var(--ic-acc)"/>
+      <path d="M7 20.5h10"/>
+    </symbol>
+    <symbol id="d-normal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 4l-.5 3.3-8.7 8.7-2.8-2.8 8.7-8.7Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M6.3 11.7l6 6M9.4 14.6l-4.6 4.6" stroke-width="2"/>
+      <circle cx="4.3" cy="19.7" r="1.4" fill="var(--ic-acc)" stroke="none"/>
+    </symbol>
+    <symbol id="d-hard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3a7.5 7.5 0 0 0-7.5 7.5c0 2.6 1.2 4.4 3 5.5V19a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-3c1.8-1.1 3-2.9 3-5.5A7.5 7.5 0 0 0 12 3Z" fill="currentColor" fill-opacity=".2"/>
+      <g fill="var(--ic-acc)" stroke="none"><circle cx="9" cy="11" r="1.9"/><circle cx="15" cy="11" r="1.9"/></g>
+      <path d="M12 13.8l-.9 1.6h1.8Z" fill="currentColor" stroke-width="1"/>
+      <path d="M10.5 20v-2.2M13.5 20v-2.2" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="d-extreme" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2.8c.6 3.2 2.6 4.6 4.2 6.6a7 7 0 0 1 1.8 4.8 6 6 0 0 1-12 0c0-2.4 1.1-4 2.5-5.3.2 1.6.9 2.6 2 3.1C10 9.4 10.4 5.6 12 2.8Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M12 19.4a2.6 2.6 0 0 0 2.6-2.6c0-1.6-1.2-2.4-2-4-.5 1.2-1 1.8-1.8 2.4a2.6 2.6 0 0 0 1.2 4.2Z" fill="var(--ic-acc)" stroke="none"/>
+    </symbol>
+    <symbol id="t-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 16a9 9 0 0 1 18 0Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M12 7v1.6M5.6 9.6l1.2 1.2M18.4 9.6l-1.2 1.2" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="t-slow" viewBox="0 0 24 24" fill="none" stroke-linecap="round">
+      <use href="#t-gauge"/><path d="M12 16 6.4 12.8" stroke="var(--ic-acc)" stroke-width="2"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/>
+    </symbol>
+    <symbol id="t-normal" viewBox="0 0 24 24" fill="none" stroke-linecap="round">
+      <use href="#t-gauge"/><path d="M12 16V9.6" stroke="var(--ic-acc)" stroke-width="2"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/>
+    </symbol>
+    <symbol id="t-fast" viewBox="0 0 24 24" fill="none" stroke-linecap="round">
+      <use href="#t-gauge"/><path d="M12 16l5.6-3.2" stroke="var(--ic-acc)" stroke-width="2"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7.4 13.4h9.2l2.6 4.6a1.8 1.8 0 0 1-1.6 2.7H6.4a1.8 1.8 0 0 1-1.6-2.7Z" fill="var(--ic-acc)" stroke="none"/>
+      <g fill="currentColor" fill-opacity=".55" stroke="none"><circle cx="10.4" cy="16.9" r=".9"/><circle cx="13.7" cy="18.4" r=".7"/></g>
+      <path d="M10.2 3v5.6L4.8 18a1.8 1.8 0 0 0 1.6 2.7h11.2a1.8 1.8 0 0 0 1.6-2.7l-5.4-9.4V3" fill="currentColor" fill-opacity=".14"/>
+      <path d="M9 3h6"/>
+    </symbol>
+    <symbol id="g-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 6.5 8.5 4l7 2.5L21 4v13.5L15.5 20l-7-2.5L3 20Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M8.5 4v13.5M15.5 6.5V20" stroke-opacity=".55"/>
+      <path d="M12 14.6s2.7-2.7 2.7-4.6a2.7 2.7 0 0 0-5.4 0c0 1.9 2.7 4.6 2.7 4.6Z" fill="var(--ic-acc)" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="g-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4.5" y="8" width="15" height="11.5" rx="3" fill="currentColor" fill-opacity=".2"/>
+      <path d="M12 8V5.4M2.8 12.2v3.2M21.2 12.2v3.2M9.5 16.4h5"/>
+      <g fill="var(--ic-acc)" stroke="none"><circle cx="12" cy="4.2" r="1.5"/><circle cx="9.2" cy="12.6" r="1.6"/><circle cx="14.8" cy="12.6" r="1.6"/></g>
+    </symbol>
+    <symbol id="g-rules" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M15 3v4h4M8 10h7M8 13.2h5M8 16.4h3"/>
+      <circle cx="15.6" cy="17.2" r="2.1" fill="var(--ic-acc)" stroke-width="1.2"/>
+    </symbol>
+    <!-- Nápověda: sekce. --ic-acc = barva detailů -->
+    <symbol id="h-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8.6" fill="currentColor" fill-opacity=".2"/>
+      <circle cx="12" cy="12" r="4.9"/>
+      <circle cx="12" cy="12" r="1.9" fill="var(--ic-acc)" stroke="none"/>
+    </symbol>
+    <symbol id="h-income" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <g fill="currentColor" fill-opacity=".2"><rect x="4" y="15" width="3.6" height="5.5" rx=".6"/><rect x="10.2" y="12.5" width="3.6" height="8" rx=".6"/><rect x="16.4" y="10" width="3.6" height="10.5" rx=".6"/></g>
+      <path d="M3.5 10 8.5 5.5 12 8l7.5-5M16 3h3.5v3.5" stroke="var(--ic-acc)" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="h-terrain" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="18" cy="6" r="2.2" fill="currentColor" fill-opacity=".2"/>
+      <path d="M2.5 19.5 9.5 7l4 7 2-3 6 8.5Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M7.6 10.4 9.5 7l1.94 3.4-1.1.9-.85-.9-.9.9Z" fill="var(--ic-acc)" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="h-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10 5c.7 5 3 7.3 8 8-5 .7-7.3 3-8 8-.7-5-3-7.3-8-8 5-.7 7.3-3 8-8Z" fill="currentColor" fill-opacity=".22"/>
+      <path d="M18.5 2.5c.3 1.9 1.1 2.7 3 3-1.9.3-2.7 1.1-3 3-.3-1.9-1.1-2.7-3-3 1.9-.3 2.7-1.1 3-3Z" fill="var(--ic-acc)" stroke-width="1.1"/>
+    </symbol>
+    <symbol id="h-crown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.5 8.5l4.3 4L12 5.5l4.2 7 4.3-4-1.7 9.5H5.2Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M5.2 20.5h13.6"/>
+      <g fill="var(--ic-acc)" stroke="none"><circle cx="12" cy="14.3" r="1.4"/><circle cx="3.5" cy="8.5" r="1.3"/><circle cx="12" cy="5.2" r="1.3"/><circle cx="20.5" cy="8.5" r="1.3"/></g>
+    </symbol>
+    <symbol id="h-boat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3.5 19 14.5h-7Z" fill="var(--ic-acc)"/>
+      <path d="M10.3 7 5 14.5h5.3Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M12 3v13.5"/>
+      <path d="M3 16.5h18l-2.6 3.8H5.6Z" fill="currentColor" fill-opacity=".2"/>
+    </symbol>
+    <symbol id="h-diplo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="9" cy="12" r="5.6" fill="currentColor" fill-opacity=".2"/>
+      <circle cx="15" cy="12" r="5.6" stroke="var(--ic-acc)" stroke-width="1.9"/>
+    </symbol>
+    <symbol id="h-keys" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="2.5" y="6" width="19" height="12" rx="2" fill="currentColor" fill-opacity=".2"/>
+      <path d="M6 9.6h.01M9.3 9.6h.01M12.6 9.6h.01M15.9 9.6h.01M18 9.6h.01M7.6 12.2h.01M10.9 12.2h.01M14.2 12.2h.01M17.3 12.2h.01" stroke-width="2.2"/>
+      <path d="M8 15h8" stroke="var(--ic-acc)" stroke-width="1.9"/>
+    </symbol>
+    <symbol id="h-flag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5.5 4h12l-2.6 4 2.6 4h-12Z" fill="var(--ic-acc)"/>
+      <path d="M5.5 21V3.2M3 21h5"/>
+    </symbol>
+    <symbol id="h-cut" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7.5 14 5 11.5a3.3 3.3 0 0 1 4.7-4.7l2.5 2.5"/>
+      <path d="M16.5 10 19 12.5a3.3 3.3 0 0 1-4.7 4.7l-2.5-2.5"/>
+      <path d="M9.8 17.8l-.8 2.2M14.2 6.2l.8-2.2M6.4 16.6l-2.2.8M17.6 7.4l2.2-.8" stroke="var(--ic-acc)" stroke-width="1.6"/>
+    </symbol>
+    <symbol id="h-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>
+      <rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor" fill-opacity=".2"/>
+      <circle cx="12" cy="14.6" r="1.5" fill="var(--ic-acc)" stroke="none"/>
+      <path d="M12 15.6v2.2" stroke="var(--ic-acc)" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="h-dagger" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M19.6 4.4l-1.2 3.7-6.3 6.3-2.5-2.5 6.3-6.3Z" fill="var(--ic-acc)"/>
+      <path d="M7.9 10.5l5.6 5.6" stroke-width="2"/>
+      <path d="M10.7 13.3 6.3 17.7"/>
+      <circle cx="5.3" cy="18.7" r="1.4" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="p-builder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15.5 7.3 5 17.8" stroke-width="2.2"/>
+      <path d="M8.2 14.6l-3.6 3.6" stroke="var(--ic-acc)" stroke-width="2.8"/>
+      <rect x="10" y="5" width="11" height="4.6" rx="1" transform="rotate(45 15.5 7.3)" fill="currentColor" fill-opacity=".22"/>
+    </symbol>
+    <!-- Zprávy a panely ve hře. --ic-acc = barva detailů -->
+    <symbol id="e-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3.5 21.5 20h-19Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M12 9.5v5" stroke="var(--ic-acc)" stroke-width="2"/>
+      <circle cx="12" cy="17.2" r="1.2" fill="var(--ic-acc)" stroke="none"/>
+    </symbol>
+    <symbol id="e-unally" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="6.8" cy="12" r="4.6" fill="currentColor" fill-opacity=".2"/>
+      <circle cx="17.2" cy="12" r="4.6" stroke="var(--ic-acc)" stroke-width="1.9"/>
+      <path d="M12.6 3.5 11 8l2 2.6-2 2.8 1.6 2.4-1 4.7" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="e-clash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <polygon points="14.0,2.0 15.0,7.5 20.5,6.3 17.3,10.9 22.0,14.0 16.5,15.0 17.7,20.5 13.1,17.3 10.0,22.0 9.0,16.5 3.5,17.7 6.7,13.1 2.0,10.0 7.5,9.0 6.3,3.5 10.9,6.7" fill="currentColor" fill-opacity=".22"/>
+      <circle cx="12" cy="12" r="3" fill="var(--ic-acc)" stroke="none"/>
+    </symbol>
+    <symbol id="e-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" fill="currentColor" fill-opacity=".2"/>
+      <circle cx="12" cy="12" r="3.3" fill="var(--ic-acc)"/>
+      <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="e-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M7 6H4.5v1.5a3 3 0 0 0 3 3M17 6h2.5v1.5a3 3 0 0 1-3 3M12 14.5v3"/>
+      <path d="M7 3.5h10V9a5 5 0 0 1-10 0Z" fill="var(--ic-acc)"/>
+      <path d="M9 17.5h6l.8 3H8.2Z" fill="currentColor" fill-opacity=".2"/>
+    </symbol>
+    <symbol id="e-players" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke-opacity=".6"><circle cx="16.5" cy="7.5" r="2.8"/><path d="M15.5 13.2a5 5 0 0 1 6 4.8"/></g>
+      <circle cx="9" cy="8.5" r="3.4" fill="var(--ic-acc)"/>
+      <path d="M2.5 20.5a6.5 6.5 0 0 1 13 0Z" fill="currentColor" fill-opacity=".2"/>
+    </symbol>
+    <symbol id="e-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 16.5V5a1.5 1.5 0 0 1 1.5-1.5H15"/>
+      <rect x="8.5" y="7" width="11" height="14" rx="2" fill="currentColor" fill-opacity=".2"/>
+      <path d="M11.5 11.5h5M11.5 14.5h5M11.5 17.5h3" stroke="var(--ic-acc)"/>
+    </symbol>
+  </svg>
   <!-- ============================================================ MENU -->
   <section id="menu" class="screen">
     <div class="menu-wrap">
@@ -26,30 +265,42 @@
 
       <div id="modes" class="play-modes">
         <button id="mode-solo" class="play-mode">
-          <span class="play-icon">🎯</span>
+          <span class="play-icon"><svg viewBox="0 0 40 40" aria-hidden="true">
+            <defs><linearGradient id="pi-gold" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#f3c26b"/><stop offset="1" stop-color="#e5a13a"/></linearGradient></defs>
+            <polygon points="20,3 34.7,11.5 34.7,28.5 20,37 5.3,28.5 5.3,11.5" fill="rgba(229,161,58,0.14)" stroke="url(#pi-gold)" stroke-width="2" stroke-linejoin="round"/>
+            <line x1="17" y1="11" x2="17" y2="29" stroke="#e8eef5" stroke-width="2" stroke-linecap="round"/>
+            <path d="M17.6 11.5 L28 15.5 L17.6 19.5 Z" fill="url(#pi-gold)" stroke="url(#pi-gold)" stroke-width="1.2" stroke-linejoin="round"/>
+            <ellipse cx="17" cy="29.5" rx="4.5" ry="1.4" fill="rgba(232,238,245,0.35)"/>
+          </svg></span>
           <span class="play-text"><b>Singleplayer</b><span>Trénink proti botům, jen pro tebe</span></span>
         </button>
         <button id="mode-lan" class="play-mode" disabled>
-          <span class="play-icon">📡</span>
+          <span class="play-icon"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#i-mp"/></svg></span>
           <span class="play-text"><b>Multiplayer</b><span id="lan-hint">Hledám server v síti…</span></span>
         </button>
       </div>
 
       <div id="lan" class="lan hidden">
         <div class="lan-head">
-          <button id="lan-back" class="link-btn">← Zpět</button>
-          <b>📡 Multiplayer</b>
+          <button id="lan-back" class="icon-btn" aria-label="Zpět" title="Zpět"><svg><use href="#i-back"/></svg></button>
+          <svg class="lan-head-icon" viewBox="0 0 40 40" aria-hidden="true"><use href="#i-mp"/></svg>
+          <div class="lan-title"><b>Multiplayer</b><span>Hra s kamarády ve stejné síti</span></div>
         </div>
-        <button id="create" class="btn primary big">Založit hru v síti</button>
-        <div class="divider"><span>nebo zadej kód</span></div>
-        <div class="join-row">
-          <input id="code" maxlength="4" placeholder="KÓD" autocomplete="off" />
-          <button id="join" class="btn">Připojit se</button>
+        <div class="lan-sec">
+          <div class="lan-sec-title">Nová hra</div>
+          <button id="create" class="btn primary big">Založit hru v síti</button>
+        </div>
+        <div class="lan-sec">
+          <div class="lan-sec-title">Připojit se kódem</div>
+          <div class="join-row">
+            <input id="code" maxlength="4" placeholder="KÓD" autocomplete="off" aria-label="Kód místnosti" />
+            <button id="join" class="btn">Připojit se</button>
+          </div>
         </div>
       </div>
       <div class="row menu-links">
-        <button class="link-btn" data-help>❓ Jak se hraje?</button>
-        <button class="link-btn" data-gfx>⚙️ Grafika</button>
+        <button class="sub-btn" data-help><svg><use href="#i-help"/></svg>Jak se hraje?</button>
+        <button class="sub-btn" data-gfx><svg><use href="#i-gfx"/></svg>Grafika</button>
       </div>
     </div>
 
@@ -57,7 +308,6 @@
       <div class="ls-head">
         <div>
           <h3>Servery v síti</h3>
-          <div class="muted small">Vyber hru a připoj se jedním kliknutím</div>
         </div>
         <span class="ls-live" title="Obnovuje se každé 3 s"><i></i>živě</span>
       </div>
@@ -75,7 +325,7 @@
           <div id="room-code" class="room-code">----</div>
         </div>
         <div class="lobby-share">
-          <button id="copy-link" class="btn">📋 Kopírovat odkaz</button>
+          <button id="copy-link" class="btn"><svg class="ri" aria-hidden="true"><use href="#e-copy"/></svg> Kopírovat odkaz</button>
         </div>
       </div>
 
@@ -90,7 +340,7 @@
             </div>
           </div>
           <label class="cheat-toggle" title="Seznam cheatů je v CHEATS.md.">
-            <span class="ct-text"><b>🧪 Testovací cheaty</b></span>
+            <span class="ct-text"><b><svg class="ct-icon" aria-hidden="true"><use href="#i-flask"/></svg>Testovací cheaty</b></span>
             <input type="checkbox" id="cheats" class="switch" />
           </label>
         </div>
@@ -98,7 +348,7 @@
           <h3>Nastavení <span id="host-note" class="muted small"></span></h3>
           <form id="settings" class="settings">
             <fieldset class="set-group">
-              <legend>🗺️ Mapa</legend>
+              <legend><svg class="lg-icon" aria-hidden="true"><use href="#g-map"/></svg>Mapa</legend>
               <div class="step-slider" data-slider="mapSize"><span class="ss-label">Velikost</span></div>
               <div class="set-row"><span class="set-label">Typ mapy</span>
                 <select name="mapType">
@@ -110,7 +360,7 @@
             </fieldset>
 
             <fieldset class="set-group">
-              <legend>🤖 Soupeři</legend>
+              <legend><svg class="lg-icon" aria-hidden="true"><use href="#g-bot"/></svg>Soupeři</legend>
               <div class="set-row"><span class="set-label">Počet botů</span>
                 <select name="bots">
                   <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
@@ -121,7 +371,7 @@
             </fieldset>
 
             <fieldset class="set-group">
-              <legend>📜 Pravidla</legend>
+              <legend><svg class="lg-icon" aria-hidden="true"><use href="#g-rules"/></svg>Pravidla</legend>
               <div class="step-slider" data-slider="speed"><span class="ss-label">Tempo hry</span></div>
               <div class="set-row"><span class="set-label">Vítězství při</span>
                 <select name="winPct">
@@ -150,7 +400,7 @@
 
       <div class="lobby-actions">
         <button class="btn" id="leave">← Odejít</button>
-        <button class="link-btn" data-help>❓ Jak se hraje?</button>
+        <button class="sub-btn" data-help><svg><use href="#i-help"/></svg>Jak se hraje?</button>
         <button id="start" class="btn primary big">Spustit hru</button>
       </div>
     </div>
@@ -163,27 +413,27 @@
 
     <header id="topbar">
       <div class="stat" id="st-troops" title="Vojáci: používáš je k útokům i k obraně. Čím víc vojáků na hex máš, tím dražší je na tebe útočit.">
-        <div class="stat-label">🪖 Vojáci</div>
+        <div class="stat-label"><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Vojáci</div>
         <div class="stat-value"><b id="v-troops">0</b><span class="muted"> / <span id="v-max">0</span></span></div>
         <div class="bar"><div id="bar-troops"></div></div>
       </div>
       <div class="stat" id="st-gold" title="Zlato: za zlato stavíš budovy.">
-        <div class="stat-label">💰 Zlato</div>
+        <div class="stat-label"><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Zlato</div>
         <div class="stat-value"><b id="v-gold">0</b> <span class="stat-inc" id="v-gold-inc">+0/s</span></div>
         <div class="bar ph"><div></div></div>
       </div>
-      <div class="stat" title="Opevnění: zdražuje všechny útoky na tvé území. Roste z části příjmu určené na obranu a rozpočítává se jen na frontu – hexy na hranici s hráči, kteří tě můžou napadnout (ne se spojenci a s hráči, se kterými máš pakt o neútočení). Kratší fronta = silnější obrana.">
-        <div class="stat-label">🛡️ Opevnění</div>
+      <div class="stat" id="st-def" title="Opevnění: zdražuje všechny útoky na tvé území. Roste z části příjmu určené na obranu a rozpočítává se jen na frontu – hexy na hranici s hráči, kteří tě můžou napadnout (ne se spojenci a s hráči, se kterými máš pakt o neútočení). Kratší fronta = silnější obrana.">
+        <div class="stat-label"><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Opevnění</div>
         <div class="stat-value"><b id="v-def">+0 %</b></div>
         <div class="bar def"><div id="bar-def"></div></div>
       </div>
-      <div class="stat" title="Podíl na veškeré pevnině. Po dosažení cíle vyhráváš.">
-        <div class="stat-label">🗺️ Území</div>
+      <div class="stat" id="st-land" title="Podíl na veškeré pevnině. Po dosažení cíle vyhráváš.">
+        <div class="stat-label"><svg class="ri ri-land" aria-hidden="true"><use href="#r-land"/></svg> Území</div>
         <div class="stat-value"><b id="v-land">0 %</b><span class="muted" id="v-land-goal"></span></div>
         <div class="bar land"><div id="bar-land"></div></div>
       </div>
       <div class="stat" id="st-time" title="Zbývající čas do konce hry">
-        <div class="stat-label">⏱️ Čas</div>
+        <div class="stat-label"><svg class="ri ri-time" aria-hidden="true"><use href="#r-time"/></svg> Čas</div>
         <div class="stat-value"><b id="v-time">0:00</b></div>
         <div class="bar ph"><div></div></div>
       </div>
@@ -195,17 +445,17 @@
     <aside id="economy" class="panel">
       <h4>Rozdělení příjmu <span class="muted small" id="v-prod"></span></h4>
       <div class="split" data-key="army">
-        <div class="split-head"><span>🪖 Armáda</span><b data-pct>70 %</b></div>
+        <div class="split-head"><span><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</span><b data-pct>70 %</b></div>
         <input type="range" min="0" max="100" value="70" />
         <div class="split-sub" data-sub></div>
       </div>
       <div class="split" data-key="eco">
-        <div class="split-head"><span>💰 Ekonomika</span><b data-pct>20 %</b></div>
+        <div class="split-head"><span><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</span><b data-pct>20 %</b></div>
         <input type="range" min="0" max="100" value="20" />
         <div class="split-sub" data-sub></div>
       </div>
       <div class="split" data-key="def">
-        <div class="split-head"><span>🛡️ Obrana</span><b data-pct>10 %</b></div>
+        <div class="split-head"><span><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Obrana</span><b data-pct>10 %</b></div>
         <input type="range" min="0" max="100" value="10" />
         <div class="split-sub" data-sub></div>
       </div>
@@ -233,11 +483,11 @@
     <div id="actionbar" class="panel">
       <div id="qdiplo"></div>
       <div class="modes">
-        <button class="mode" data-mode="attack"><span class="mode-icon">⚔️</span><span>Útok</span><kbd>E</kbd></button>
-        <button class="mode" data-mode="city"><span class="mode-icon">🏘️</span><span>Město</span><small data-cost="city"></small><i class="cnt" data-count="city"></i><kbd>+</kbd></button>
-        <button class="mode" data-mode="fort"><span class="mode-icon">🏰</span><span>Pevnost</span><small data-cost="fort"></small><i class="cnt" data-count="fort"></i><kbd>ě</kbd></button>
-        <button class="mode" data-mode="port"><span class="mode-icon">⚓</span><span>Přístav</span><small data-cost="port"></small><i class="cnt" data-count="port"></i><kbd>š</kbd></button>
-        <button class="mode" data-mode="factory"><span class="mode-icon">🏭</span><span>Továrna</span><small data-cost="factory"></small><i class="cnt" data-count="factory"></i><kbd>č</kbd></button>
+        <button class="mode" data-mode="attack"><svg class="mode-icon" aria-hidden="true"><use href="#b-attack"/></svg><span>Útok</span><kbd>E</kbd></button>
+        <button class="mode" data-mode="city"><svg class="mode-icon" aria-hidden="true"><use href="#b-city"/></svg><span>Město</span><small data-cost="city"></small><i class="cnt" data-count="city"></i><kbd>+</kbd></button>
+        <button class="mode" data-mode="fort"><svg class="mode-icon" aria-hidden="true"><use href="#b-fort"/></svg><span>Pevnost</span><small data-cost="fort"></small><i class="cnt" data-count="fort"></i><kbd>ě</kbd></button>
+        <button class="mode" data-mode="port"><svg class="mode-icon" aria-hidden="true"><use href="#b-port"/></svg><span>Přístav</span><small data-cost="port"></small><i class="cnt" data-count="port"></i><kbd>š</kbd></button>
+        <button class="mode" data-mode="factory"><svg class="mode-icon" aria-hidden="true"><use href="#b-factory"/></svg><span>Továrna</span><small data-cost="factory"></small><i class="cnt" data-count="factory"></i><kbd>č</kbd></button>
       </div>
       <div class="strength">
         <div class="strength-head">
@@ -261,7 +511,7 @@
     <!-- Levý dolní roh: tlačítko menu/pauza nad minimapou -->
     <div class="bl-stack">
       <div class="corner-btns">
-        <button class="icon-btn" id="btn-menu" title="Menu / pauza (Esc)">☰</button>
+        <button class="icon-btn" id="btn-menu" title="Menu / pauza (Esc)"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
       </div>
       <div id="minimap-wrap" class="panel">
         <div class="mm-head"><span>Mapa</span><button id="mm-toggle" class="mm-btn" title="Skrýt/zobrazit minimapu (M)">–</button></div>
@@ -278,10 +528,10 @@
     <div class="card modal-card game-menu">
       <h2 id="gm-title">Menu</h2>
       <p id="gm-note" class="muted small"></p>
-      <button class="btn primary big" data-close>▶ Pokračovat</button>
-      <button class="btn" data-help>❓ Nápověda</button>
-      <button class="btn" data-gfx>⚙️ Grafika</button>
-      <button class="btn danger" id="gm-leave">🚪 Opustit hru</button>
+      <button class="btn primary big" data-close><svg aria-hidden="true"><use href="#i-play"/></svg>Pokračovat</button>
+      <button class="btn" data-help><svg aria-hidden="true"><use href="#i-help"/></svg>Nápověda</button>
+      <button class="btn" data-gfx><svg aria-hidden="true"><use href="#i-gfx"/></svg>Grafika</button>
+      <button class="btn danger" id="gm-leave"><svg aria-hidden="true"><use href="#i-leave"/></svg>Opustit hru</button>
       <div id="gm-confirm" class="gm-confirm hidden">
         <p class="small" id="gm-confirm-text"></p>
         <div class="row">
@@ -295,53 +545,47 @@
   <!-- ============================================================ GRAFIKA -->
   <div id="gfx" class="modal hidden">
     <div class="card modal-card gfx">
-      <button class="close" data-close>×</button>
-      <h2>⚙️ Grafika</h2>
-      <p class="muted small">Když se hra trhá, sniž kvalitu. Nastavení si prohlížeč zapamatuje.</p>
-      <div class="gfx-row">
-        <span class="gfx-label">Kvalita</span>
-        <div class="seg" data-gfx-key="preset">
-          <button data-v="high">Vysoká</button><button data-v="medium">Střední</button><button data-v="low">Nízká</button>
-        </div>
-        <span class="gfx-hint" id="gfx-preset-hint"></span>
+      <button class="close" data-close aria-label="Zavřít">×</button>
+      <header class="gfx-head">
+        <svg class="gfx-head-icon"><use href="#i-gfx"/></svg>
+        <div><h2>Grafika</h2><p class="muted small">Když se hra trhá, sniž kvalitu. Nastavení si prohlížeč zapamatuje.</p></div>
+      </header>
+
+      <div class="gfx-sec-title">Kvalita <span class="gfx-badge" id="gfx-custom">Vlastní</span></div>
+      <div class="gfx-presets" data-gfx-key="preset">
+        <button data-v="high"><svg class="gfx-bars" viewBox="0 0 24 22" aria-hidden="true"><rect x="4" y="14" width="4" height="6" rx="1"/><rect x="10" y="10" width="4" height="10" rx="1"/><rect x="16" y="6" width="4" height="14" rx="1"/></svg><b>Vysoká</b><span>Nejostřejší obraz</span></button>
+        <button data-v="medium"><svg class="gfx-bars" viewBox="0 0 24 22" aria-hidden="true"><rect x="4" y="14" width="4" height="6" rx="1"/><rect x="10" y="10" width="4" height="10" rx="1"/><rect x="16" y="6" width="4" height="14" rx="1" class="off"/></svg><b>Střední</b><span>Vyvážený výkon</span></button>
+        <button data-v="low"><svg class="gfx-bars" viewBox="0 0 24 22" aria-hidden="true"><rect x="4" y="14" width="4" height="6" rx="1"/><rect x="10" y="10" width="4" height="10" rx="1" class="off"/><rect x="16" y="6" width="4" height="14" rx="1" class="off"/></svg><b>Nízká</b><span>Pro slabší počítače</span></button>
       </div>
-      <div class="gfx-row">
-        <span class="gfx-label">Rozlišení</span>
-        <div class="seg" data-gfx-key="scale">
-          <button data-v="native">Plné</button><button data-v="1">Standardní</button><button data-v="0.75">Úsporné</button>
+
+      <div class="gfx-sec-title">Podrobné nastavení</div>
+      <div class="gfx-list">
+        <div class="gfx-row">
+          <div class="gfx-desc"><span class="gfx-label">Rozlišení</span><span class="gfx-hint" id="gfx-scale-hint"></span></div>
+          <div class="seg" data-gfx-key="scale"><button data-v="native">Plné</button><button data-v="1">Standardní</button><button data-v="0.75">Úsporné</button></div>
         </div>
-        <span class="gfx-hint" id="gfx-scale-hint"></span>
-      </div>
-      <div class="gfx-row">
-        <span class="gfx-label">Snímky za sekundu</span>
-        <div class="seg" data-gfx-key="fps">
-          <button data-v="60">60</button><button data-v="30">30</button>
+        <div class="gfx-row">
+          <div class="gfx-desc"><span class="gfx-label">Snímky za sekundu</span><span class="gfx-hint">30 snímků šetří výkon i baterii.</span></div>
+          <div class="seg" data-gfx-key="fps"><button data-v="60">60</button><button data-v="30">30</button></div>
         </div>
-        <span class="gfx-hint">30 snímků šetří výkon i baterii.</span>
-      </div>
-      <div class="gfx-row">
-        <span class="gfx-label">Síla na hranici</span>
-        <div class="seg" data-gfx-key="front">
-          <button data-v="glow">Záře</button><button data-v="lines">Čáry</button><button data-v="off">Vypnuto</button>
+        <div class="gfx-row">
+          <div class="gfx-desc"><span class="gfx-label">Síla na hranici</span><span class="gfx-hint">Barva ukazuje, kdo by na hranici vyhrál. Přepíná i klávesa <kbd>B</kbd>.</span></div>
+          <div class="seg" data-gfx-key="front"><button data-v="glow">Záře</button><button data-v="lines">Čáry</button><button data-v="off">Vypnuto</button></div>
         </div>
-        <span class="gfx-hint">Barva ukazuje, kdo by na hranici vyhrál. Čáry jsou úspornější. Přepíná i klávesa <kbd>B</kbd>.</span>
-      </div>
-      <div class="gfx-row">
-        <span class="gfx-label">Efekty</span>
-        <div class="seg" data-gfx-key="fx">
-          <button data-v="full">Plné</button><button data-v="reduced">Omezené</button>
+        <div class="gfx-row">
+          <div class="gfx-desc"><span class="gfx-label">Efekty</span><span class="gfx-hint">Omezené = bez záblesků, pulzování a rázových vln.</span></div>
+          <div class="seg" data-gfx-key="fx"><button data-v="full">Plné</button><button data-v="reduced">Omezené</button></div>
         </div>
-        <span class="gfx-hint">Omezené = bez záblesků dobytí, pulzování a rázových vln.</span>
-      </div>
-      <div class="gfx-row">
-        <span class="gfx-label">Vykreslování</span>
-        <div class="seg" data-gfx-key="renderer">
-          <button data-v="gl">WebGL</button><button data-v="2d">2D</button>
+        <div class="gfx-row">
+          <div class="gfx-desc"><span class="gfx-label">Vykreslování</span><span class="gfx-hint" id="gfx-renderer-hint"></span></div>
+          <div class="seg" data-gfx-key="renderer"><button data-v="gl">WebGL</button><button data-v="2d">2D</button></div>
         </div>
-        <span class="gfx-hint" id="gfx-renderer-hint"></span>
       </div>
-      <label class="gfx-auto"><input type="checkbox" id="gfx-auto" /> Automaticky snížit kvalitu, když se hra trhá</label>
-      <button class="btn primary" data-close>Hotovo</button>
+
+      <footer class="gfx-foot">
+        <label class="gfx-auto"><input type="checkbox" id="gfx-auto" class="switch" />Automaticky snížit kvalitu, když se hra trhá</label>
+        <button class="btn primary" data-close>Hotovo</button>
+      </footer>
     </div>
   </div>
 
@@ -351,25 +595,25 @@
       <button class="close" data-close>×</button>
       <nav class="help-nav" id="help-nav">
         <h2>Jak se hraje</h2>
-        <button class="active" data-tab="basics"><span>🎯</span>Základy</button>
-        <button data-tab="attack"><span>⚔️</span>Útok</button>
-        <button data-tab="income"><span>💹</span>Příjem a obrana</button>
-        <button data-tab="terrain"><span>🌄</span>Terén a budovy</button>
-        <button data-tab="supply"><span>👑</span>Hlavní město</button>
-        <button data-tab="boats"><span>⛵</span>Lodě</button>
-        <button data-tab="diplo"><span>🤝</span>Diplomacie</button>
-        <button data-tab="bots"><span>🤖</span>Boti</button>
-        <button data-tab="keys"><span>⌨️</span>Ovládání</button>
+        <button class="active" data-tab="basics"><span><svg aria-hidden="true"><use href="#h-target"/></svg></span>Základy</button>
+        <button data-tab="attack"><span><svg aria-hidden="true"><use href="#b-attack"/></svg></span>Útok</button>
+        <button data-tab="income"><span><svg aria-hidden="true"><use href="#h-income"/></svg></span>Příjem a obrana</button>
+        <button data-tab="terrain"><span><svg aria-hidden="true"><use href="#h-terrain"/></svg></span>Terén a budovy</button>
+        <button data-tab="supply"><span><svg aria-hidden="true"><use href="#h-crown"/></svg></span>Hlavní město</button>
+        <button data-tab="boats"><span><svg aria-hidden="true"><use href="#h-boat"/></svg></span>Lodě</button>
+        <button data-tab="diplo"><span><svg aria-hidden="true"><use href="#h-diplo"/></svg></span>Diplomacie</button>
+        <button data-tab="bots"><span><svg aria-hidden="true"><use href="#g-bot"/></svg></span>Boti</button>
+        <button data-tab="keys"><span><svg aria-hidden="true"><use href="#h-keys"/></svg></span>Ovládání</button>
       </nav>
       <div class="help-body">
         <section data-panel="basics">
-          <h3>🎯 Základy</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-target"/></svg>Základy</h3>
           <div class="callout"><b>Cíl:</b> ovládni stanovený podíl pevniny (zpravidla 60 %), nebo zůstaň poslední.</div>
           <ul class="plain">
             <li>Když zbydou jen spojenci, vyhrávají <b>společně</b>.</li>
             <li>Po vypršení časového limitu vyhrává <b>největší říše</b>.</li>
           </ul>
-          <h4>🚩 Start</h4>
+          <h4><svg class="ri" aria-hidden="true"><use href="#h-flag"/></svg>Start</h4>
           <p>Na začátku si klikem na mapu vyber startovní pozici a potvrď <b>Připraven</b>. Hra začne 3 s poté, co jsou připraveni všichni hráči. Dobrý start je u řek a plání (vysoký příjem), s horami jako přirozenou hradbou.</p>
           <h4>Jak vypadá tah hry</h4>
           <ol class="steps">
@@ -381,10 +625,10 @@
         </section>
 
         <section data-panel="attack" hidden>
-          <h3>⚔️ Útok</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#b-attack"/></svg>Útok</h3>
           <ol class="steps">
             <li>Nastav <b>sílu útoku</b> – kolik % vojáků pošleš.</li>
-            <li>Zapni režim <b>⚔️ Útok</b> (<kbd>E</kbd>). Bez něj klik neútočí – jen vybírá hráče a tažením posouvá mapu.</li>
+            <li>Zapni režim <b><svg class="ri" aria-hidden="true"><use href="#b-attack"/></svg> Útok</b> (<kbd>E</kbd>). Bez něj klik neútočí – jen vybírá hráče a tažením posouvá mapu.</li>
             <li>Klikni na neobsazené nebo nepřátelské území, které sousedí s tvým. Po zadání útoku se režim sám vypne; se <kbd>Shift</kbd> zůstane zapnutý pro další útoky. Zrušíš ho <kbd>Esc</kbd> nebo pravým tlačítkem.</li>
             <li>Útok postupuje <b>směrem, kam jsi klikl</b>. Každý dobytý hex stojí vojáky; až dojdou, zbytek se vrátí domů.</li>
           </ol>
@@ -393,12 +637,12 @@
         </section>
 
         <section data-panel="income" hidden>
-          <h3>💹 Příjem a obrana</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-income"/></svg>Příjem a obrana</h3>
           <p>Každou sekundu vyprodukuješ body podle velikosti a kvality území. Levý panel určuje, kam jdou:</p>
           <div class="cards3">
-            <div class="mini"><b>🪖 Armáda</b><span>Noví vojáci až do maxima. Zásoba navíc roste o malý úrok.</span></div>
-            <div class="mini"><b>💰 Ekonomika</b><span>Zlato na stavby.</span></div>
-            <div class="mini"><b>🛡️ Obrana</b><span>Opevnění zdražuje útoky na tebe až o 80 %.</span></div>
+            <div class="mini res-troops"><b><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</b><span>Noví vojáci až do maxima. Zásoba navíc roste o malý úrok.</span></div>
+            <div class="mini res-gold"><b><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</b><span>Zlato na stavby.</span></div>
+            <div class="mini res-def"><b><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Obrana</b><span>Opevnění zdražuje útoky na tebe až o 80 %.</span></div>
           </div>
           <h4>Jak funguje opevnění</h4>
           <ul class="plain">
@@ -419,39 +663,39 @@
         </section>
 
         <section data-panel="terrain" hidden>
-          <h3>🌄 Terén</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-terrain"/></svg>Terén</h3>
           <table class="terrain-table" id="terrain-table"></table>
-          <h3>🏗️ Budovy</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#b-city"/></svg>Budovy</h3>
           <ul class="plain" id="building-list"></ul>
           <p class="muted small">Budovy nesmí stát těsně vedle sebe. Při dobytí hexu přechází budova na dobyvatele.</p>
-          <h3>✨ Zajímavá místa</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-spark"/></svg>Zajímavá místa</h3>
           <ul class="plain" id="site-list"></ul>
           <p class="muted small">Vznikají s mapou a patří tomu, kdo drží jejich hex. Odříznutý důl nevynáší. Stavět se na nich nedá.</p>
         </section>
 
         <section data-panel="supply" hidden>
-          <h3>👑 Hlavní město a zásobování</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-crown"/></svg>Hlavní město a zásobování</h3>
           <p>Tvůj startovní hex je <b>hlavní město</b> (korunka na mapě).</p>
           <div class="callout warn"><b>Když ho nepřítel dobude:</b> 60 s máš poloviční produkci, většina opevnění se rozpadne a hlavní město se přesune doprostřed tvého největšího území.</div>
-          <h4>✂️ Odříznuté území</h4>
+          <h4><svg class="ri" aria-hidden="true"><use href="#h-cut"/></svg>Odříznuté území</h4>
           <p>Území, které není po souši spojené s hlavním městem, je <b>odříznuté</b> (šrafované): nevynáší a nemá bonus opevnění. Kapsa s přístavem je zásobovaná po moři, pokud přístav máš i v hlavním území.</p>
-          <h4>🔒 Obklíčení</h4>
+          <h4><svg class="ri" aria-hidden="true"><use href="#h-lock"/></svg>Obklíčení</h4>
           <p>Kapsa obklopená jen nepřáteli (bez neutrální země a spojenců) je <b>obklíčená</b> – bliká a po odpočtu se vzdá tomu, kdo ji obklíčil. Zachráníš ji, když ji znovu propojíš s hlavním městem.</p>
           <div class="callout tip"><b>Tip:</b> obkličuj soupeře přes úzká místa!</div>
         </section>
 
         <section data-panel="boats" hidden>
-          <h3>⛵ Lodě</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-boat"/></svg>Lodě</h3>
           <p>S <b>přístavem</b> můžeš posílat vojáky přes moře (nejvýš 3 lodě najednou).</p>
           <ul class="plain">
-            <li>V režimu <b>⚔️ Útok</b>: <b>klik na pobřeží</b>, kam se po souši nedostaneš (třeba ostrov), pošle loď z nejbližšího přístavu.</li>
+            <li>V režimu <b><svg class="ri" aria-hidden="true"><use href="#b-attack"/></svg> Útok</b>: <b>klik na pobřeží</b>, kam se po souši nedostaneš (třeba ostrov), pošle loď z nejbližšího přístavu.</li>
             <li><b>Klik na svůj přístav</b> ho vybere – následující klik na pobřeží pošle loď právě odtud, i kdyby se tam dalo dojít po souši (se <kbd>Shift</kbd> můžeš poslat víc lodí).</li>
             <li>Výběr zrušíš <kbd>Esc</kbd>, pravým tlačítkem nebo klikem na své území.</li>
           </ul>
         </section>
 
         <section data-panel="diplo" hidden>
-          <h3>🤝 Diplomacie</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-diplo"/></svg>Diplomacie</h3>
           <p>Klikni na hráče v žebříčku: můžeš mu nabídnout alianci a spojencům posílat vojáky nebo zlato.</p>
           <div class="cards2">
             <div class="mini"><b>Aliance</b><span>Spojenci na sebe nemohou útočit, mohou si posílat vojáky i zlato a společně vyhrávají.</span></div>
@@ -462,16 +706,16 @@
             <li>Zrušení aliance spustí <b>příměří na 20 s</b>, takže zrada není okamžitá.</li>
             <li>Vypovězený pakt platí ještě <b>30 s</b>.</li>
           </ul>
-          <div class="callout warn"><b>🗡️ Zrádce:</b> kdo zruší alianci a do 45 s po skončení příměří na bývalého spojence zaútočí, dostane na 3 minuty označení, které vidí všichni. Boti zrádcům nenabízejí ani nepřijímají aliance a pakty.</div>
+          <div class="callout warn"><b><svg class="ri" aria-hidden="true"><use href="#h-dagger"/></svg> Zrádce:</b> kdo zruší alianci a do 45 s po skončení příměří na bývalého spojence zaútočí, dostane na 3 minuty označení, které vidí všichni. Boti zrádcům nenabízejí ani nepřijímají aliance a pakty.</div>
         </section>
 
         <section data-panel="bots" hidden>
-          <h3>🤖 Povahy botů</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#g-bot"/></svg>Povahy botů</h3>
           <ul class="plain" id="personality-list"></ul>
         </section>
 
         <section data-panel="keys" hidden>
-          <h3>⌨️ Ovládání</h3>
+          <h3><svg class="h-icon" aria-hidden="true"><use href="#h-keys"/></svg>Ovládání</h3>
           <table class="keys">
             <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / šipky</td><td>posun mapy (se <kbd>Shift</kbd> rychleji); jde i tažení myší</td></tr>
             <tr><td>kolečko</td><td>zoom</td></tr>
@@ -482,7 +726,7 @@
             <tr><td><kbd>B</kbd></td><td>barvy síly na hranici zap/vyp</td></tr>
             <tr><td><kbd>Enter</kbd></td><td>chat</td></tr>
             <tr><td><kbd>Esc</kbd> / pravé tlačítko</td><td>zrušit vybraný útok / stavbu</td></tr>
-            <tr><td><kbd>Esc</kbd> / ☰</td><td>menu, když není vybraný útok ani stavba (při hře jen s boty se hra pozastaví)</td></tr>
+            <tr><td><kbd>Esc</kbd> / <svg class="ri" aria-hidden="true"><use href="#i-menu"/></svg></td><td>menu, když není vybraný útok ani stavba (při hře jen s boty se hra pozastaví)</td></tr>
             <tr><td><kbd>H</kbd></td><td>tato nápověda</td></tr>
           </table>
         </section>
