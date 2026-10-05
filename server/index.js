@@ -1,41 +1,19 @@
 import express from 'express';
 import { createServer } from 'node:http';
-import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { Game, MAP_SIZES, CHEATS } from './game.js';
 import { R, PLAYER_COLORS, SPEEDS } from '../shared/rules.js';
-import { startLan, isLanRequest, SERVER_NAME } from './lan.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_MEMBERS = 12;
-// Na veřejném serveru vypnout (LAN_DISCOVERY=0): jinak zbytečně broadcastuje do sítě datacentra
-const LAN_DISCOVERY = process.env.LAN_DISCOVERY !== '0';
 
 const app = express();
 app.use(express.static(path.join(root, '../public')));
 app.use('/shared', express.static(path.join(root, '../shared')));
 app.get('/health', (_req, res) => res.send('ok'));
-
-/** Místnosti tohoto serveru, ke kterým se dá připojit (ne plné, ne opuštěné). */
-function openRooms() {
-  const out = [];
-  for (const r of rooms.values()) {
-    const live = r.members.filter((m) => m.connected);
-    if (r.solo || !live.length || r.members.length >= MAX_MEMBERS) continue;
-    const host = r.members.find((m) => m.pubId === r.hostId);
-    out.push({ code: r.code, host: host?.name || '', players: live.length, inGame: !!r.game, mapSize: r.settings.mapSize });
-  }
-  return out;
-}
-let remoteServers = () => [];
-app.get('/api/lan', (req, res) => {
-  if (!LAN_DISCOVERY || !isLanRequest(req)) return res.status(404).end();
-  res.set('Cache-Control', 'no-store');
-  res.json({ servers: [{ url: null, name: SERVER_NAME, rooms: openRooms() }, ...remoteServers()] });
-});
 
 const server = createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -90,7 +68,7 @@ class Room {
     this.hostId = null;
     this.settings = { ...DEFAULT_SETTINGS };
     this.cheats = false; // záměrně mimo settings: stav posíláme jen hostiteli
-    this.solo = false; // hra pro jednoho hráče: nikdo další se nepřipojí a v síti není vidět
+    this.solo = false; // hra pro jednoho hráče: nikdo další se nepřipojí
     this.game = null;
     this.timer = null;
     this.cleanup = null;
@@ -285,12 +263,5 @@ wss.on('connection', (ws) => {
 });
 
 server.listen(PORT, () => {
-  if (LAN_DISCOVERY) remoteServers = startLan(server.address().port, openRooms);
-  console.log(`\n  Hexania běží na http://localhost:${PORT}`);
-  for (const list of Object.values(networkInterfaces())) {
-    for (const a of list || []) {
-      if (a.family === 'IPv4' && !a.internal) console.log(`  V místní síti:   http://${a.address}:${PORT}`);
-    }
-  }
-  console.log('');
+  console.log(`\n  Hexania běží na http://localhost:${PORT}\n`);
 });

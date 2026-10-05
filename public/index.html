@@ -274,24 +274,24 @@
           </svg></span>
           <span class="play-text"><b>Singleplayer</b><span>Trénink proti botům, jen pro tebe</span></span>
         </button>
-        <button id="mode-lan" class="play-mode" disabled>
+        <button id="mode-mp" class="play-mode">
           <span class="play-icon"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#i-mp"/></svg></span>
-          <span class="play-text"><b>Multiplayer</b><span id="lan-hint">Hledám server v síti…</span></span>
+          <span class="play-text"><b>Multiplayer</b><span>Hra s kamarády přes kód nebo odkaz</span></span>
         </button>
       </div>
 
-      <div id="lan" class="lan hidden">
-        <div class="lan-head">
-          <button id="lan-back" class="icon-btn" aria-label="Zpět" title="Zpět"><svg><use href="#i-back"/></svg></button>
-          <svg class="lan-head-icon" viewBox="0 0 40 40" aria-hidden="true"><use href="#i-mp"/></svg>
-          <div class="lan-title"><b>Multiplayer</b><span>Hra s kamarády ve stejné síti</span></div>
+      <div id="mp" class="mp hidden">
+        <div class="mp-head">
+          <button id="mp-back" class="icon-btn" aria-label="Zpět" title="Zpět"><svg><use href="#i-back"/></svg></button>
+          <svg class="mp-head-icon" viewBox="0 0 40 40" aria-hidden="true"><use href="#i-mp"/></svg>
+          <div class="mp-title"><b>Multiplayer</b><span>Hra s kamarády přes kód nebo odkaz</span></div>
         </div>
-        <div class="lan-sec">
-          <div class="lan-sec-title">Nová hra</div>
-          <button id="create" class="btn primary big">Založit hru v síti</button>
+        <div class="mp-sec">
+          <div class="mp-sec-title">Nová hra</div>
+          <button id="create" class="btn primary big">Založit hru</button>
         </div>
-        <div class="lan-sec">
-          <div class="lan-sec-title">Připojit se kódem</div>
+        <div class="mp-sec">
+          <div class="mp-sec-title">Připojit se kódem</div>
           <div class="join-row">
             <input id="code" maxlength="4" placeholder="KÓD" autocomplete="off" aria-label="Kód místnosti" />
             <button id="join" class="btn">Připojit se</button>
@@ -304,15 +304,6 @@
       </div>
     </div>
 
-    <aside id="lan-side" class="card lan-side hidden">
-      <div class="ls-head">
-        <div>
-          <h3>Servery v síti</h3>
-        </div>
-        <span class="ls-live" title="Obnovuje se každé 3 s"><i></i>živě</span>
-      </div>
-      <div id="lan-list" class="ls-list"></div>
-    </aside>
     </div>
   </section>
 

@@ -117,7 +117,6 @@ const reqKey = (r) => `${r.k}:${r.id}`;
 function showScreen(name) {
   screen = name;
   for (const id of ['menu', 'lobby', 'game']) $('#' + id).classList.toggle('hidden', id !== name);
-  if (name === 'menu') pollLan();
   if (name !== 'game') $('#tooltip').classList.add('hidden');
 }
 
@@ -169,14 +168,12 @@ function hello(extra) {
 $('#name').value = profile.name;
 $('#create').onclick = () => hello({ create: true });
 $('#mode-solo').onclick = () => hello({ create: true, solo: true });
-function showLanView(on) {
+function showMpView(on) {
   $('#modes').classList.toggle('hidden', on);
-  $('#lan').classList.toggle('hidden', !on);
-  $('#lan-side').classList.toggle('hidden', !on);
-  if (on) pollLan();
+  $('#mp').classList.toggle('hidden', !on);
 }
-$('#mode-lan').onclick = () => showLanView(true);
-$('#lan-back').onclick = () => showLanView(false);
+$('#mode-mp').onclick = () => showMpView(true);
+$('#mp-back').onclick = () => showMpView(false);
 $('#join').onclick = () => {
   const code = $('#code').value.trim().toUpperCase();
   if (code.length !== 4) return toast('Kód místnosti má 4 písmena.', 'error');
@@ -186,71 +183,16 @@ $('#code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#join'
 $('#name').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if ($('#code').value) $('#join').click();
-  else if (!$('#lan').classList.contains('hidden')) $('#create').click();
-});
-
-// Hry v místní síti: server je zjistí UDP broadcastem od ostatních serverů (server/lan.js).
-// Na veřejném serveru /api/lan vrací 404 a režim po místní síti zůstane zašedlý.
-let lanTimer = null;
-async function pollLan() {
-  clearTimeout(lanTimer);
-  if (screen !== 'menu') return;
-  let list = null;
-  try {
-    const res = await fetch('/api/lan', { cache: 'no-store' });
-    if (res.ok) list = (await res.json()).servers;
-  } catch { /* server nedostupný */ }
-  if (screen !== 'menu') return;
-  $('#mode-lan').disabled = !list;
-  $('#lan-hint').textContent = list ? 'Hraj s kamarády ve stejné síti' : 'Jen když hra běží na počítači v místní síti';
-  if (!list) return showLanView(false);
-  // Seznam obnovujeme jen při otevřeném režimu po síti, jinak stačí jednorázové zjištění dostupnosti
-  if ($('#lan').classList.contains('hidden')) return;
-  const sizes = Object.fromEntries(SLIDERS.mapSize.map((x) => [x.v, x.name]));
-  const plural = (n, one, few, many) => `${n} ${n === 1 ? one : n > 1 && n < 5 ? few : many}`;
-  setHTML($('#lan-list'), list.map((s) => {
-    const rooms = [...s.rooms].sort((a, b) => a.inGame - b.inGame || b.players - a.players);
-    const games = rooms.map((r) => `<div class="lg"><span class="lg-code">${esc(r.code)}</span>
-      <span class="lg-info"><b>${esc(r.host || 'Hra')}</b><span class="lg-meta">
-        <span class="lg-state${r.inGame ? ' playing' : ''}"><i></i>${r.inGame ? 'hraje se' : 'v lobby'}</span>
-        <span>${ic('e-players')} ${r.players}</span><span>⬢ ${esc(sizes[r.mapSize] || r.mapSize)}</span></span></span>
-      <button class="btn sm${r.inGame ? '' : ' primary'}" data-lan="${esc(r.code)}" data-url="${esc(s.url || '')}">${r.inGame ? 'Sledovat' : 'Připojit'}</button></div>`).join('');
-    return `<section class="srv${s.url ? '' : ' self'}"><div class="srv-head"><span class="srv-hex"></span>
-      <span class="srv-name"><b>${esc(s.name || 'Server')}</b><span>${s.url ? esc(s.url.replace('http://', '')) : 'tento server'}</span></span>
-      <span class="srv-count">${plural(rooms.length, 'hra', 'hry', 'her')}</span></div>
-      ${games || `<div class="srv-empty">${s.url ? 'Žádná otevřená hra.' : 'Zatím tu nikdo nehraje – založ hru a ostatní ji uvidí.'}</div>`}</section>`;
-  }).join(''));
-  lanTimer = setTimeout(pollLan, 3000);
-}
-$('#lan-list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-lan]');
-  if (!b) return;
-  if (!b.dataset.url) return hello({ room: b.dataset.lan });
-  // Jiný server = jiný origin s vlastním localStorage, proto jméno a barvu předáme v URL
-  const name = $('#name').value.trim();
-  if (!name) { $('#name').focus(); return toast('Nejdřív zadej jméno.', 'error'); }
-  const q = new URLSearchParams({ r: b.dataset.lan, n: name, c: profile.color });
-  location.href = `${b.dataset.url}/?${q}`;
+  else if (!$('#mp').classList.contains('hidden')) $('#create').click();
 });
 
 const urlParams = new URLSearchParams(location.search);
-if (urlParams.get('n')) {
-  profile.name = urlParams.get('n').slice(0, 16);
-  store.set('hx_name', profile.name);
-  $('#name').value = profile.name;
-}
-if (PLAYER_COLORS.includes(urlParams.get('c'))) {
-  profile.color = urlParams.get('c');
-  store.set('hx_color', profile.color);
-}
-
 const urlCode = urlParams.get('r');
 if (urlCode) {
   $('#code').value = urlCode.toUpperCase();
   if (profile.name) hello({ room: urlCode.toUpperCase() });
   else { $('#name').focus(); toast('Zadej jméno a stiskni Enter – připojíš se ke hře.'); }
 }
-pollLan();
 
 // ------------------------------------------------------------------ lobby
 
