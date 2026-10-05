@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Hexovia is a multiplayer browser strategy game inspired by Territorial.io, but slower (target match length is 15–25 min on a medium map), with a clearer UI and more strategic depth (terrain, buildings, diplomacy, income split). All UI text, comments and in-game messages are in **Czech**; keep new strings in Czech.
+Hexania is a multiplayer browser strategy game inspired by Territorial.io, but slower (target match length is 15–25 min on a medium map), with a clearer UI and more strategic depth (terrain, buildings, diplomacy, income split). All UI text, comments and in-game messages are in **Czech**; keep new strings in Czech.
 
 ## Commands
 

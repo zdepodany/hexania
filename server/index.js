@@ -286,7 +286,7 @@ wss.on('connection', (ws) => {
 
 server.listen(PORT, () => {
   if (LAN_DISCOVERY) remoteServers = startLan(server.address().port, openRooms);
-  console.log(`\n  Hexovia běží na http://localhost:${PORT}`);
+  console.log(`\n  Hexania běží na http://localhost:${PORT}`);
   for (const list of Object.values(networkInterfaces())) {
     for (const a of list || []) {
       if (a.family === 'IPv4' && !a.internal) console.log(`  V místní síti:   http://${a.address}:${PORT}`);

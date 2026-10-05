@@ -11,7 +11,7 @@ const PEER_TTL = 7000;
 const MAX_ROOMS = 12; // ať se beacon vejde do jednoho datagramu
 
 /** Jméno počítače, jak ho uvidí ostatní v přehledu serverů. */
-export const SERVER_NAME = hostname().replace(/\.(local|lan|home)$/i, '').slice(0, 32) || 'Hexovia';
+export const SERVER_NAME = hostname().replace(/\.(local|lan|home)$/i, '').slice(0, 32) || 'Hexania';
 
 /** Directed broadcast adresy všech IPv4 rozhraní (255.255.255.255 jde na macOS jen přes výchozí rozhraní). */
 function broadcastAddrs() {
@@ -53,7 +53,7 @@ export function startLan(httpPort, listRooms) {
   sock.on('message', (buf, rinfo) => {
     let m;
     try { m = JSON.parse(buf); } catch { return; }
-    if (!m || m.app !== 'hexovia' || m.id === id || !Array.isArray(m.rooms)) return;
+    if (!m || m.app !== 'hexania' || m.id === id || !Array.isArray(m.rooms)) return;
     const port = Number(m.port);
     if (!(port > 0 && port < 65536)) return;
     peers.set(`${rinfo.address}:${port}`, { at: Date.now(), name: String(m.name || '').slice(0, 32), rooms: m.rooms.filter((r) => r && typeof r === 'object').slice(0, MAX_ROOMS) });
@@ -66,7 +66,7 @@ export function startLan(httpPort, listRooms) {
   sock.bind(LAN_PORT, () => {
     sock.setBroadcast(true);
     const beacon = () => {
-      const msg = Buffer.from(JSON.stringify({ app: 'hexovia', id, name: SERVER_NAME, port: httpPort, rooms: listRooms().slice(0, MAX_ROOMS) }));
+      const msg = Buffer.from(JSON.stringify({ app: 'hexania', id, name: SERVER_NAME, port: httpPort, rooms: listRooms().slice(0, MAX_ROOMS) }));
       for (const addr of broadcastAddrs()) sock.send(msg, LAN_PORT, addr, () => {});
     };
     beacon();

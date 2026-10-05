@@ -974,11 +974,11 @@ let titleTimer = null;
 function flashTitle(text) {
   if (!document.hidden || titleTimer) return;
   let on = false;
-  titleTimer = setInterval(() => { document.title = (on = !on) ? text : 'Hexovia'; }, 900);
+  titleTimer = setInterval(() => { document.title = (on = !on) ? text : 'Hexania'; }, 900);
   const stop = () => {
     clearInterval(titleTimer);
     titleTimer = null;
-    document.title = 'Hexovia';
+    document.title = 'Hexania';
     removeEventListener('focus', stop);
   };
   addEventListener('focus', stop);
