@@ -16,7 +16,7 @@ export const TERRAIN = [
 
 export const BUILDINGS = {
   city: { id: 1, name: 'Město', icon: '🏘️', baseCost: 150, grow: 0.6, desc: '+6 produkce/s, +1 zlato/s a +300 k maximu vojáků.' },
-  fort: { id: 2, name: 'Vojenská základna', acc: 'vojenskou základnu', icon: '🏰', baseCost: 90, grow: 0.3, desc: '+3 vojáci/s. Tvé hexy do vzdálenosti 2 se brání 2,5× lépe; překrývající se základny se sčítají (každá další +50 %, max 3,5×).' },
+  fort: { id: 2, name: 'Vojenská základna', acc: 'vojenskou základnu', icon: '🏰', baseCost: 90, grow: 0.3, desc: '+3 vojáci/s. Tvé hexy do vzdálenosti 2 se brání 2× lépe; překrývající se základny se sčítají (každá další +50 %, max 3×).' },
   port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 100, grow: 0.5, desc: '+4 produkce/s a +1 zlato/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
   factory: { id: 4, name: 'Továrna', acc: 'továrnu', icon: '🏭', baseCost: 170, grow: 0.7, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
 };
@@ -26,7 +26,7 @@ export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory'];
 export const SITES = {
   mine: { id: 1, name: 'Zlatý důl', icon: '⛏️', desc: '+1,2 zlata/s navíc, nezávisle na rozdělení produkce.' },
   shrine: { id: 2, name: 'Svatyně', icon: '⛩️', desc: '+15 % k maximu vojáků.' },
-  pass: { id: 3, name: 'Průsmyk', icon: '⛰️', desc: 'Jediná levná cesta přes hory. Kdo ho drží, brání ho jako vojenskou základnou (×2,5, sčítá se se základnami v okolí).' },
+  pass: { id: 3, name: 'Průsmyk', icon: '⛰️', desc: 'Jediná levná cesta přes hory. Kdo ho drží, brání ho jako vojenskou základnou (×2, sčítá se se základnami v okolí).' },
 };
 export const SITE_BY_ID = [null, 'mine', 'shrine', 'pass'];
 
@@ -64,16 +64,20 @@ export const R = {
   INTEREST: 0.0025, // úrok z vojáků za sekundu (odměna za šetření)
 
   GOLD_RATE: 0.45, // zlato za jednotku produkce
+  // Obrana: každé % příjmu na obranu zdraží útoky na tebe o DEF_PER_SHARE %, nejvýš o DEF_MAX_BONUS
+  DEF_PER_SHARE: 2,
+  DEF_MAX_BONUS: 0.8,
+  DEF_RAMP: 0.02, // o kolik se bonus obrany posune k cíli za sekundu (2 procentní body)
 
   // Cena dobytí hexu
   NEUTRAL_MULT: 2.8, // obsazení neutrální země (nikdo ji nebrání, takže je levné)
   ATTACK_BASE: 5,
-  DENSITY_MULT: 1.8, // jak moc zdražují útok vojáci obránce (na hex)
+  DENSITY_MULT: 1.4, // jak moc zdražují útok vojáci obránce (na hex)
   DEF_LOSS: 0.9, // kolik vojáků (× hustota) obránce ztratí za každý ztracený hex
   // Vojenská základna (v kódu 'fort')
-  FORT_MULT: 2.5, // první základna (nebo průsmyk) zvýší cenu dobytí 2,5×
+  FORT_MULT: 2, // první základna (nebo průsmyk) zdvojnásobí cenu dobytí
   FORT_STACK: 0.5, // každá další překrývající se základna přidá +50 %
-  FORT_MAX: 3, // počítají se nejvýš 3 základny (tj. max ×3,5)
+  FORT_MAX: 3, // počítají se nejvýš 3 základny (tj. max ×3)
   FORT_TROOPS: 3, // vojáků za sekundu z každé zásobované základny
 
   START_TROOPS: 300,
@@ -144,13 +148,19 @@ export function fortMult(forts) {
 }
 
 /**
- * Cena (ve vojácích) za dobytí jednoho hexu.
- * `fort` = počet vojenských základen, které hex kryjí (viz fortCovered). Odříznutý hex (bez zásobování) je nemá.
+ * Cena (ve vojácích) za dobytí jednoho hexu. `def` = bonus obrany vlastníka (0,2 = +20 %).
+ * `fort` = počet vojenských základen, které hex kryjí (viz fortCovered). Odříznutý hex (bez zásobování) nemá obranu ani základny.
  */
-export function hexCost(terrain, neutral, density = 0, fort = 0, cut = false) {
+export function hexCost(terrain, neutral, density = 0, def = 0, fort = 0, cut = false) {
   const tc = TERRAIN[terrain].cost;
   if (neutral) return tc * R.NEUTRAL_MULT;
-  return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT) * (cut ? 1 : fortMult(fort));
+  if (cut) return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT);
+  return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT) * (1 + def) * fortMult(fort);
+}
+
+/** Cílový bonus obrany podle podílu příjmu na obranu (`share` 0–1). Skutečný bonus se k němu posouvá o DEF_RAMP za sekundu. */
+export function defTarget(share) {
+  return Math.min(R.DEF_MAX_BONUS, share * R.DEF_PER_SHARE);
 }
 
 /** Za kolik sekund se obklíčená kapsa o `size` hexech vzdá. */

@@ -25,7 +25,7 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 - Implementace: korunka na mapě; po ztrátě 60 s produkce ×0,5, rozpad 60 % bodů opevnění a nové hlavní město na nejhlubším hexu největší souvislé části území (přednostně město). Boti o hlavních městech zatím nevědí.
 
 ### S3. Opevnění vázané na hranici ✅ hotovo
-- **Zrušeno (2026-10):** posuvník obrany a body opevnění byly odstraněny. Obrana je jen z vojáků na hex, terénu a vojenských základen; rozdělení příjmu je armáda ↔ ekonomika.
+- **Nahrazeno (2026-10):** body opevnění, strop a délka fronty jsou pryč. Posuvník obrany působí přímo: 1 % příjmu = +2 % k ceně útoku na tebe (max +80 %, `defTarget`), skutečný bonus se k cíli posouvá o 2 % za sekundu. Při ztrátě hlavního města spadne na nulu, odříznuté území ho nemá.
 - Dřív se body opevnění ředily přes celé území.
 - Body opevnění se rozpočítávají jen mezi hexy na hranici s hráči (ne s neutrální zemí).
 - Kratší fronta = silnější obrana; vyplatí se kompaktní tvar a hranice za horami. Bez mikromanagementu.

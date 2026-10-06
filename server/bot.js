@@ -21,21 +21,21 @@ const LEVELS = {
 const PERSONALITY = {
   aggressor: {
     attackAt: 0.9, send: 1.1, boldness: 1.35, build: 0.85, accept: 0.12, bigger: 1.8,
-    split: { army: 72, eco: 28 }, splitFull: { army: 40, eco: 60 },
+    split: { army: 70, eco: 22, def: 8 }, splitFull: { army: 40, eco: 52, def: 8 },
     factories: 0.7, forts: 0.5, propose: 0, betray: 0.02, pactAccept: 0.7, pactPropose: 0.04, pactBreak: 0.04,
   },
   builder: {
     attackAt: 1.2, send: 0.9, boldness: 0.75, build: 1.4, accept: 0.4, bigger: 1.3,
-    split: { army: 58, eco: 42 }, splitFull: { army: 25, eco: 75 },
+    split: { army: 55, eco: 33, def: 12 }, splitFull: { army: 25, eco: 62, def: 13 },
     factories: 1.5, forts: 1, propose: 0.01, betray: 0.004, pactAccept: 0.85, pactPropose: 0.04, pactBreak: 0.005,
   },
   diplomat: {
     attackAt: 1, send: 1, boldness: 0.9, build: 0.9, accept: 0.7, bigger: 1.1,
-    split: { army: 65, eco: 35 }, splitFull: { army: 35, eco: 65 },
+    split: { army: 62, eco: 26, def: 12 }, splitFull: { army: 35, eco: 52, def: 13 },
     factories: 1, forts: 1, propose: 0.03, betray: 0, pactAccept: 0.65, pactPropose: 0.015, pactBreak: 0,
   },
 };
-const DEFAULT_PERSONALITY = { ...PERSONALITY.builder, attackAt: 1, send: 1, boldness: 1, build: 1, accept: 0.35, bigger: 1.4, split: { army: 68, eco: 32 }, splitFull: { army: 35, eco: 65 }, factories: 1, propose: 0, betray: 0.01, pactAccept: 0.6, pactPropose: 0, pactBreak: 0.01 };
+const DEFAULT_PERSONALITY = { ...PERSONALITY.builder, attackAt: 1, send: 1, boldness: 1, build: 1, accept: 0.35, bigger: 1.4, split: { army: 65, eco: 25, def: 10 }, splitFull: { army: 35, eco: 55, def: 10 }, factories: 1, propose: 0, betray: 0.01, pactAccept: 0.6, pactPropose: 0, pactBreak: 0.01 };
 const persOf = (p) => PERSONALITY[p.personality] || DEFAULT_PERSONALITY;
 
 const aliveCount = (g) => g.players.reduce((n, q) => n + (q.alive ? 1 : 0), 0);
@@ -150,7 +150,7 @@ export function botThink(g, p) {
       let best = null, bestScore = 0;
       for (const [o, e] of info) {
         if (o < 0 || g.peaceReason(p.id, o)) continue;
-        const est = g.costOf(e.sample) * 1.6; // vzorový hex hranice: terén, hustota i základny
+        const est = g.costOf(e.sample) * 1.6; // vzorový hex hranice: terén, hustota, obrana i základny
         const canTake = (p.troops * cfg.send) / est;
         const score = canTake * cfg.boldness * (e.count / (e.count + 8));
         if (canTake > 5 && score > bestScore) { best = e; bestScore = score; }
@@ -172,7 +172,7 @@ export function botThink(g, p) {
 
   if (g.phase === 'play' && Math.random() < cfg.build) {
     const noNeutral = !info.has(-1);
-    // Obrana stojí jen na základnách: kdo sousedí s možným útočníkem, staví je přednostně
+    // Kdo sousedí s možným útočníkem, staví základny přednostně
     const threatened = [...info.keys()].some((o) => o >= 0 && !g.peaceReason(p.id, o));
     const fortsWanted = Math.max(1, p.counts.city * pe.forts);
     if (p.counts.port === 0 && noNeutral && coast.length && p.gold >= buildCost('port', 0)) {

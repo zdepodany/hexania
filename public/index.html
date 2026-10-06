@@ -342,7 +342,7 @@
               <legend><svg class="lg-icon" aria-hidden="true"><use href="#g-map"/></svg>Mapa</legend>
               <div class="step-slider" data-slider="mapSize"><span class="ss-label">Velikost</span></div>
               <div class="set-row"><span class="set-label">Typ mapy</span>
-                <select name="mapType">
+                <select name="mapType" aria-label="Typ mapy">
                   <option value="continents" data-short="Kontinenty">Kontinenty</option>
                   <option value="pangea" data-short="Pangea">Pangea (jeden kontinent)</option>
                   <option value="islands" data-short="Ostrovy">Ostrovy (důležité přístavy)</option>
@@ -354,7 +354,7 @@
             <fieldset class="set-group">
               <legend><svg class="lg-icon" aria-hidden="true"><use href="#g-bot"/></svg>Soupeři</legend>
               <div class="set-row"><span class="set-label">Počet botů</span>
-                <select name="bots">
+                <select name="bots" aria-label="Počet botů">
                   <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option>
                   <option>5</option><option>6</option><option>8</option><option>10</option>
                 </select>
@@ -366,7 +366,7 @@
               <legend><svg class="lg-icon" aria-hidden="true"><use href="#g-rules"/></svg>Pravidla</legend>
               <div class="step-slider" data-slider="speed"><span class="ss-label">Tempo hry</span></div>
               <div class="set-row"><span class="set-label">Vítězství při</span>
-                <select name="winPct">
+                <select name="winPct" aria-label="Vítězství při">
                   <option value="50" data-short="50 %">50 % pevniny</option>
                   <option value="60" data-short="60 %">60 % pevniny</option>
                   <option value="70" data-short="70 %">70 % pevniny</option>
@@ -376,7 +376,7 @@
                 </select>
               </div>
               <div class="set-row"><span class="set-label">Časový limit</span>
-                <select name="timeLimit">
+                <select name="timeLimit" aria-label="Časový limit">
                   <option value="0" data-short="Bez limitu">Bez limitu</option>
                   <option value="15" data-short="15 min">15 minut</option>
                   <option value="20" data-short="20 min">20 minut</option>
@@ -414,6 +414,11 @@
         <div class="stat-value"><b id="v-gold">0</b> <span class="stat-inc" id="v-gold-inc">+0/s</span></div>
         <div class="bar ph"><div></div></div>
       </div>
+      <div class="stat" id="st-def" title="Obrana: o kolik dráž stojí každý útok na tvé území. Každé 1 % příjmu na obranu = +2 % (max +80 %). Po změně posuvníku se bonus posouvá o 2 % za sekundu. Odříznuté území obranu nemá.">
+        <div class="stat-label"><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Obrana</div>
+        <div class="stat-value"><b id="v-def">+0 %</b> <span class="stat-inc" id="v-def-to"></span></div>
+        <div class="bar def"><div id="bar-def"></div></div>
+      </div>
       <div class="stat" id="st-land" title="Podíl na veškeré pevnině. Po dosažení cíle vyhráváš.">
         <div class="stat-label"><svg class="ri ri-land" aria-hidden="true"><use href="#r-land"/></svg> Území</div>
         <div class="stat-value"><b id="v-land">0 %</b><span class="muted" id="v-land-goal"></span></div>
@@ -432,13 +437,18 @@
     <aside id="economy" class="panel">
       <h4>Rozdělení příjmu <span class="muted small" id="v-prod"></span></h4>
       <div class="split" data-key="army">
-        <div class="split-head"><span><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</span><b data-pct>75 %</b></div>
-        <input type="range" min="0" max="100" value="75" />
+        <div class="split-head"><span><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</span><b data-pct>70 %</b></div>
+        <input type="range" min="0" max="100" value="70" aria-label="Armáda" />
         <div class="split-sub" data-sub></div>
       </div>
       <div class="split" data-key="eco">
-        <div class="split-head"><span><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</span><b data-pct>25 %</b></div>
-        <input type="range" min="0" max="100" value="25" />
+        <div class="split-head"><span><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</span><b data-pct>20 %</b></div>
+        <input type="range" min="0" max="100" value="20" aria-label="Ekonomika" />
+        <div class="split-sub" data-sub></div>
+      </div>
+      <div class="split" data-key="def">
+        <div class="split-head"><span><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Obrana</span><b data-pct>10 %</b></div>
+        <input type="range" min="0" max="100" value="10" aria-label="Obrana" />
         <div class="split-sub" data-sub></div>
       </div>
       <div id="warn-capital" class="warn hidden"></div>
@@ -477,14 +487,14 @@
           <b id="v-pct">40 %</b>
           <span class="muted" id="v-send">= 0 vojáků</span>
         </div>
-        <input id="pct" type="range" min="5" max="100" step="5" value="40" />
+        <input id="pct" type="range" aria-label="Síla útoku" min="5" max="100" step="5" value="40" />
       </div>
     </div>
 
     <!-- Log a chat -->
     <div id="log-wrap">
       <ul id="log"></ul>
-      <input id="chat" maxlength="200" placeholder="Enter = napsat zprávu…" autocomplete="off" />
+      <input id="chat" aria-label="Chat" maxlength="200" placeholder="Enter = napsat zprávu…" autocomplete="off" />
     </div>
 
     <!-- Nabídka aliance / paktu (vyskakovací) -->
@@ -600,7 +610,7 @@
           <h4>Jak vypadá tah hry</h4>
           <ol class="steps">
             <li><b>Vyděláváš</b> – území ti každou sekundu přináší body.</li>
-            <li><b>Rozdělíš příjem</b> mezi armádu a zlato (levý panel).</li>
+            <li><b>Rozdělíš příjem</b> mezi armádu, zlato a obranu (levý panel).</li>
             <li><b>Útočíš</b> na neutrální či cizí území a stavíš budovy.</li>
             <li><b>Domlouváš se</b> se spojenci a hlídáš hranice.</li>
           </ol>
@@ -621,18 +631,20 @@
         <section data-panel="income" hidden>
           <h3><svg class="h-icon" aria-hidden="true"><use href="#h-income"/></svg>Příjem a obrana</h3>
           <p>Každou sekundu vyprodukuješ body podle velikosti a kvality území. Levý panel určuje, kam jdou:</p>
-          <div class="cards2">
+          <div class="cards3">
             <div class="mini res-troops"><b><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</b><span>Noví vojáci až do maxima. Zásoba navíc roste o malý úrok.</span></div>
             <div class="mini res-gold"><b><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</b><span>Zlato na stavby, včetně vojenských základen.</span></div>
+            <div class="mini res-def"><b><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Obrana</b><span>Každé 1 % příjmu zdraží útoky na tebe o 2 % (max +80 %).</span></div>
           </div>
           <h4>Jak se bránit</h4>
           <ul class="plain">
+            <li><b>Posuvník obrany.</b> 10 % příjmu = útoky na tebe stojí o 20 % víc, 40 % příjmu = +80 % (maximum). Platí pro celé zásobované území. Po změně se bonus posouvá o 2 % za sekundu, takže obranu je lepší nastavit dřív, než útok přijde. Při ztrátě hlavního města spadne na nulu.</li>
             <li><b>Vojáci doma.</b> Cena útoku na tebe roste s počtem tvých vojáků na hex. Kdo všechno pošle do útoku, je doma slabý.</li>
-            <li><b>Vojenské základny</b> zvýší cenu dobytí tvých hexů do vzdálenosti 2 na 2,5×; překrývající se základny se sčítají (max ×3,5). Stav je tam, kde hrozí útok.</li>
+            <li><b>Vojenské základny</b> navíc zdvojnásobí cenu dobytí tvých hexů do vzdálenosti 2; překrývající se základny se sčítají (max ×3). Stav je tam, kde hrozí útok.</li>
             <li><b>Terén.</b> Hory, kopce, lesy a obsazené průsmyky se dobývají dráž. Vyplatí se hranice za horami nebo mořem.</li>
           </ul>
           <h4>Barevná záře na hranici</h4>
-          <p>Ukazuje poměr sil se sousedem na daném úseku (vojáci, terén, vojenské základny):</p>
+          <p>Ukazuje poměr sil se sousedem na daném úseku (vojáci, terén, obrana, vojenské základny):</p>
           <div class="legend">
             <span><i style="background:#22c55e"></i>jsi výrazně silnější</span>
             <span><i style="background:#d4b000"></i>vyrovnané</span>
@@ -655,9 +667,9 @@
         <section data-panel="supply" hidden>
           <h3><svg class="h-icon" aria-hidden="true"><use href="#h-crown"/></svg>Hlavní město a zásobování</h3>
           <p>Tvůj startovní hex je <b>hlavní město</b> (korunka na mapě).</p>
-          <div class="callout warn"><b>Když ho nepřítel dobude:</b> 60 s máš poloviční produkci a hlavní město se přesune doprostřed tvého největšího území.</div>
+          <div class="callout warn"><b>Když ho nepřítel dobude:</b> 60 s máš poloviční produkci, obrana spadne na nulu a hlavní město se přesune doprostřed tvého největšího území.</div>
           <h4><svg class="ri" aria-hidden="true"><use href="#h-cut"/></svg>Odříznuté území</h4>
-          <p>Území, které není po souši spojené s hlavním městem, je <b>odříznuté</b> (šrafované): nevynáší a nekryjí ho vojenské základny. Kapsa s přístavem je zásobovaná po moři, pokud přístav máš i v hlavním území.</p>
+          <p>Území, které není po souši spojené s hlavním městem, je <b>odříznuté</b> (šrafované): nevynáší a nemá obranu ani vojenské základny. Kapsa s přístavem je zásobovaná po moři, pokud přístav máš i v hlavním území.</p>
           <h4><svg class="ri" aria-hidden="true"><use href="#h-lock"/></svg>Obklíčení</h4>
           <p>Kapsa obklopená jen nepřáteli (bez neutrální země a spojenců) je <b>obklíčená</b> – bliká a po odpočtu se vzdá tomu, kdo ji obklíčil. Zachráníš ji, když ji znovu propojíš s hlavním městem.</p>
           <div class="callout tip"><b>Tip:</b> obkličuj soupeře přes úzká místa!</div>

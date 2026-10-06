@@ -456,7 +456,7 @@ export class Renderer {
 
   /**
    * Obarví každou hranu podle poměru „kolik jeho hexů dobudu já“ ku „kolik mých dobude on“.
-   * Obojí počítá hexCost ze sdílených pravidel, takže zahrnuje terén, hustotu vojáků i vojenské základny.
+   * Obojí počítá hexCost ze sdílených pravidel, takže zahrnuje terén, hustotu vojáků, obranu i vojenské základny.
    * Vrací { edges, ks } (ks[e] = index do FRONT_COLORS, -1 = nekreslit), nebo null, když se nic nezměnilo.
    */
   frontClasses(now) {
@@ -465,7 +465,11 @@ export class Renderer {
     const G = this.G;
     const me = G.players[G.pid];
     if (!me?.alive || G.phase !== 'play') {
-      if (!this.frontKs) return this.frontCleared ? null : (this.frontCleared = true, { edges: [], ks: new Int8Array(0) });
+      if (!this.frontKs) {
+        if (this.frontCleared) return null;
+        this.frontCleared = true;
+        return { edges: [], ks: new Int8Array(0) };
+      }
       this.frontKs = null;
       this.frontCleared = true;
       return { edges: [], ks: new Int8Array(0) };
@@ -474,7 +478,7 @@ export class Renderer {
     const fresh = !this.frontEdges;
     if (fresh) this.collectFrontEdges();
     const { owner, terrain, building, nb } = G;
-    const costOn = (i, q) => hexCost(terrain[i], false, q.tr / Math.max(1, q.l), fortCovered(i, owner, building, nb, G.site), G.cut[i] === 1);
+    const costOn = (i, q) => hexCost(terrain[i], false, q.tr / Math.max(1, q.l), q.d / 100, fortCovered(i, owner, building, nb, G.site), G.cut[i] === 1);
     const edges = this.frontEdges;
     const ks = new Int8Array(edges.length); // -1 = hrana se nekreslí (spojenec, mrtvý hráč)
     edges.forEach(({ i, n }, e) => {

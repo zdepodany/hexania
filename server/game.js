@@ -1,6 +1,6 @@
 import {
   T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, buildCost, hexCost, production, goldRate, troopRate, maxTroops, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, buildCost, hexCost, production, goldRate, troopRate, maxTroops, defTarget, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -36,9 +36,9 @@ const shuffle = (a) => {
 
 export class Game {
   /**
-   * @param settings nastavení místnosti
-   * @param humans [{name, color}] – index v poli = id hráče
-   * @param emit (pid | null, msg) => void; null = všem
+   * @param {object} settings nastavení místnosti
+   * @param {{name: string, color: string}[]} humans index v poli = id hráče
+   * @param {(pid: number | null, msg: object) => void} emit null = všem
    */
   constructor(settings, humans, emit) {
     this.settings = settings;
@@ -104,8 +104,8 @@ export class Game {
     this.players.push({
       id, name, color, bot, personality,
       alive: true, spawn: -1, capital: -1, capLostUntil: 0, ready: bot, away: false,
-      troops: R.START_TROOPS, gold: R.START_GOLD, prod: 0, max: R.BASE_MAX,
-      split: bot ? { army: 70, eco: 30 } : { army: 75, eco: 25 },
+      troops: R.START_TROOPS, gold: R.START_GOLD, def: 0, prod: 0, max: R.BASE_MAX,
+      split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
       cutIncome: 0, cutCounts: { city: 0, fort: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
       counts: { city: 0, fort: 0, port: 0, factory: 0 },
@@ -162,10 +162,11 @@ export class Game {
 
   loseCapital(p, by) {
     p.capLostUntil = this.time + R.CAPITAL_LOSS_S;
+    p.def = 0;
     p.capital = this.pickCapital(p);
     const byName = by >= 0 ? this.players[by].name : 'neznámý';
     this.event(null, `👑 ${byName} dobyl hlavní město hráče ${p.name}!`, 'big');
-    this.event(p.id, `👑 Ztratil jsi hlavní město! Produkce je ${R.CAPITAL_LOSS_S} s poloviční. Nové hlavní město je uprostřed tvého největšího území.`, 'danger');
+    this.event(p.id, `👑 Ztratil jsi hlavní město! Produkce je ${R.CAPITAL_LOSS_S} s poloviční a obrana spadla na nulu. Nové hlavní město je uprostřed tvého největšího území.`, 'danger');
   }
 
   /** Nové hlavní město: hex nejdál od okraje v největší souvislé části území, přednostně město. */
@@ -216,7 +217,7 @@ export class Game {
 
   /**
    * Přepočítá zásobování: BFS od hlavního města po vlastním území. Co nedosáhne, jsou odříznuté kapsy –
-   * nevynášejí a nekryjí je vojenské základny. Kapsa s přístavem je zásobovaná po moři, pokud přístav má i hlavní území.
+   * nevynášejí a nemají obranu ani vojenské základny. Kapsa s přístavem je zásobovaná po moři, pokud přístav má i hlavní území.
    * Kapsa, která sousedí jen s nepřáteli (ne s neutrální zemí ani spojencem), je obklíčená a po odpočtu se vzdá
    * tomu, kdo s ní má nejdelší hranici. Pobřežní kapsu hráče s přístavem nelze obklíčit (vylodění).
    */
@@ -353,7 +354,7 @@ export class Game {
     const o = this.owner[i];
     if (o < 0) return hexCost(this.terrain[i], true);
     const d = this.players[o];
-    return hexCost(this.terrain[i], false, this.density(d), this.isFort(i), this.cut[i] === 1);
+    return hexCost(this.terrain[i], false, this.density(d), d.def, this.isFort(i), this.cut[i] === 1);
   }
 
   borders(a, t) {
@@ -468,7 +469,7 @@ export class Game {
       const P = penalty * production(p.incomeSum - p.cutIncome, p.counts.city - p.cutCounts.city, p.counts.port - p.cutCounts.port);
       p.prod = P;
       const s = p.split;
-      const tot = s.army + s.eco || 1;
+      const tot = s.army + s.eco + s.def || 1;
       p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
       const fac = this.activeFactories(p) * penalty;
       const cities = (p.counts.city - p.cutCounts.city) * penalty;
@@ -480,6 +481,9 @@ export class Game {
       }
       if (p.allwin) p.troops = Math.max(p.troops, p.max);
       p.gold += goldRate(P * s.eco / tot, this.activeMines(p), fac, cities, ports) * dt;
+      const target = defTarget(s.def / tot);
+      const step = R.DEF_RAMP * dt;
+      p.def = p.def < target ? Math.min(target, p.def + step) : Math.max(target, p.def - step);
     }
   }
 
@@ -742,8 +746,8 @@ export class Game {
 
   setSplit(pid, m) {
     const v = (x) => Math.max(0, Math.min(100, Math.round(Number(x) || 0)));
-    const s = { army: v(m.army), eco: v(m.eco) };
-    if (s.army + s.eco === 0) s.army = 100;
+    const s = { army: v(m.army), eco: v(m.eco), def: v(m.def) };
+    if (s.army + s.eco + s.def === 0) s.army = 100;
     this.players[pid].split = s;
   }
 
@@ -1016,7 +1020,7 @@ export class Game {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital, rd: p.ready, aw: p.away,
       cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
       tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
-      l: p.land, pr: Math.round(p.prod * 10) / 10,
+      l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
       s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * penalty, ba: this.activeBases(p) * penalty, ci: (p.counts.city - p.cutCounts.city) * penalty, po: (p.counts.port - p.cutCounts.port) * penalty,
       al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs], oc,
       bt: p.betrayals, tu: p.traitorUntil > this.time ? Math.ceil(p.traitorUntil - this.time) : 0,
