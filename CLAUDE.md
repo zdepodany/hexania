@@ -14,6 +14,7 @@ npm start                                 # server + static client on http://loc
 npm run dev                               # same with node --watch auto-restart
 npm test                                  # headless bot-only match: prints land share per minute, game length, max tick time
 node scripts/simulate.js 8 large hard     # args: [bots] [small|medium|large|huge] [easy|normal|hard|extreme] [continents|pangea|islands|world]
+node scripts/axis-duel.js 7 3000 40       # attack axes balance: broad vs axis vs pincer, args: [seed] [troops] [seconds]
 ```
 
 There is no build step, bundler, linter or unit-test framework. Use `node --check <file>` to syntax-check both server and client modules. Balance changes should be validated by running `scripts/simulate.js` several times, because the length of a match varies a lot between runs.
@@ -30,6 +31,7 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 - Each player has one troop pool. An attack moves a percentage of that pool into an attack object aimed at a *target owner* (a player id or -1 for neutral) and a *target hex*.
 - Every tick `processAttack` recomputes the front: target-owned hexes adjacent to the attacker. It conquers `attackRate(front)` hexes, ordered by distance to the target hex plus a terrain-cost weight. Each hex costs `costOf(i)` troops.
 - An attack ends and returns its remaining troops when it runs out of troops or front.
+- Attack axes: an attack with `from >= 0` (client drags from own land in attack mode, intent `attack` with `from`) only conquers front hexes within `R.AXIS_WIDTH` of the segment `from`→`target` (`inAxis` in rules.js). Once the target hex is taken or the corridor has no front, `broadenAttack` turns it into a normal broad attack (merging into an existing one). A player can have several axes against the same owner; clicks still merge into the single broad attack. Fronts are cached per (attacker, target) pair for one tick in `frontOf`. Inside the corridor `axisPriority` orders hexes as a wedge (flanks catch up before the tip advances), so an axis is a ~3-hex spear, not a 1-hex needle. Axis hexes of players cost `R.AXIS_COST`×. Speed comes from the whole shared border (`attackRate(all.length, n)`) and is split between the `n` attacks on the same pair, so axes direct the push but don't speed it up. `scripts/axis-duel.js [seed] [troops] [secs]` compares broad attack vs one axis vs a pincer on an identical deterministic setup.
 - If two players attack each other, the attacks cancel out at creation (`createAttack`).
 - `setOwner` is the only way to change ownership. It maintains `land`, `incomeSum` and building counts, triggers elimination and capital loss (`loseCapital`), and marks supply dirty.
 - Supply: `updateSupply` (≤ 1×/s) BFSes from each player's capital; unreached own hexes form pockets (`this.pockets`, `this.cut`). Cut hexes give no income, no defense bonus and no military-base cover (`hexCost(..., cut)`); encircled pockets surrender after `siegeTime` in `resolveSieges`. Pockets go to clients as `pk` only when they change.

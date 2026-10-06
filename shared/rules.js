@@ -1,6 +1,8 @@
 // Pravidla a konstanty sdílené serverem i klientem.
 // Klient z nich počítá odhady v tooltipu, takže vždy odpovídají tomu, co spočítá server.
 
+import { segPos } from './hex.js';
+
 export const T = { WATER: 0, PLAINS: 1, FOREST: 2, HILLS: 3, MOUNTAIN: 4, DESERT: 5, RIVER: 6 };
 
 // cost = násobitel ceny dobytí, income = příspěvek k produkci
@@ -117,7 +119,32 @@ export const R = {
   CLASH_SLOW_PER: 2.5, // zpomalení = podíl zničené síly × tohle…
   CLASH_SLOW_MAX: 0.6, // …nejvýš o 60 %
   CLASH_SLOW_S: 3, // zpomalení během téhle doby lineárně odezní
+
+  // Osa útoku (tažení myší): útok postupuje jen v pruhu podél šipky, u cíle se rozšíří na celou hranici
+  AXIS_WIDTH: 1.5, // poloviční šířka pruhu v hexech (osa je hrot široký asi 3 hexy)
+  AXIS_MAX: 6, // nejvíc souběžných os na hráče
+  AXIS_COST: 0.8, // soustředěný úder: hex hráče v pruhu osy stojí jen tolik z běžné ceny
+  AXIS_SLOPE: 3, // tvar klínu osy: o kolik hexů smí bok zaostávat za hrotem na každý hex od osy
 };
+
+/** Leží hex `i` v pruhu osy útoku z hexu `from` do hexu `to`? */
+export function inAxis(i, from, to, w) {
+  return segPos(i, from, to, w).off <= R.AXIS_WIDTH;
+}
+
+/**
+ * Pořadí dobývání v pruhu osy (nižší = dřív). Osa postupuje jako klín: hroty se posunou dál,
+ * až když boky doženou tvar klínu (každý hex od osy = AXIS_SLOPE hexů zpoždění), takže nevznikne tenká jehla.
+ */
+export function axisPriority(i, from, to, w, terrain) {
+  const { left, off } = segPos(i, from, to, w);
+  return off * R.AXIS_SLOPE - left + (TERRAIN[terrain].cost - 1) * 1.5;
+}
+
+/** Násobitel ceny dobytí hexu útokem: osa proti hráči je levnější (soustředěný úder), proti neutrálu ne. */
+export function axisCostMult(axis, neutral) {
+  return axis && !neutral ? R.AXIS_COST : 1;
+}
 
 /** Pořadí dobývání hexů na frontě: nižší = dřív. Útok míří k cíli a upřednostňuje levný terén. */
 export function frontPriority(dist, terrain) {
@@ -131,9 +158,12 @@ export function clashSlow(destroyed, strength) {
   return Math.min(R.CLASH_SLOW_MAX, ratio * R.CLASH_SLOW_PER);
 }
 
-/** Kolik hexů dobude útok za tick podle délky fronty. */
-export function attackRate(frontier) {
-  return 0.25 + Math.sqrt(frontier) * 0.17;
+/**
+ * Kolik hexů dobude útok za tick podle délky fronty (celé společné hranice s cílem).
+ * Víc útoků na stejného vlastníka (osy) si tuhle rychlost dělí rovným dílem.
+ */
+export function attackRate(frontier, shared = 1) {
+  return (0.25 + Math.sqrt(frontier) * 0.17) / shared;
 }
 
 export function buildCost(type, count) {

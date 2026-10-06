@@ -36,6 +36,17 @@ export function hexDist(a, b, w) {
   return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
 }
 
+/**
+ * Poloha středu hexu `i` vůči úsečce mezi středy hexů `a` a `b`, v hexech (rozteč středů = 1):
+ * `left` = kolik zbývá podél úsečky do `b` (průmět, oříznutý na úsečku), `off` = vzdálenost od úsečky.
+ */
+export function segPos(i, a, b, w) {
+  const [px, py] = hexCenter(i, w, 1), [ax, ay] = hexCenter(a, w, 1), [bx, by] = hexCenter(b, w, 1);
+  const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+  const k = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return { left: (1 - k) * Math.sqrt(len2) / SQRT3, off: Math.hypot(px - ax - dx * k, py - ay - dy * k) / SQRT3 };
+}
+
 /** Všechny hexy do vzdálenosti `radius` (včetně středu). */
 export function hexesWithin(start, radius, nb) {
   const seen = new Set([start]);

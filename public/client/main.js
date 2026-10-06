@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, landReachable,
+  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, inAxis, axisPriority, axisCostMult, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -52,6 +52,7 @@ const G = {
   preview: null, previewOn: false, // odhad dobytého území pro hex pod myší
   port: -1, // vybraný vlastní přístav, ze kterého pluje příští loď (-1 = nejbližší)
   hoverAct: null, // co udělá klik v režimu útoku: 'attack' | 'boat' | 'bad' (ikona u kurzoru)
+  axis: -1, // začátek právě tažené osy útoku (hex), -1 = netáhne se
   hexesAround(i, r) { return hexesWithin(i, r, this.nb); },
   spawnOk(i) {
     if (i < 0 || this.terrain[i] === T.WATER) return false;
@@ -883,7 +884,7 @@ function renderSide() {
   const rows = [];
   for (const at of G.attacks) {
     if (at.a === G.pid) {
-      rows.push(`<li class="out"><span>${ic('b-attack')}</span><span class="grow">→ ${playerName(at.t)}</span>${chip('troops', fmt(at.tr))}
+      rows.push(`<li class="out"><span>${ic('b-attack')}</span><span class="grow">→ ${playerName(at.t)}${at.ax != null ? ' <small>(osa)</small>' : ''}</span>${chip('troops', fmt(at.tr))}
         <button class="x" data-act="cancel" data-id="${at.id}" title="Stáhnout útok (vojáci se vrátí)">✕</button></li>`);
     } else if (at.t === G.pid) {
       rows.push(`<li class="in"><span>${rIcon('def')}</span><span class="grow">← ${playerName(at.a)}</span>${chip('troops', fmt(at.tr))}</li>`);
@@ -1020,13 +1021,16 @@ function tooltipHtml(i) {
     return h + (p ? `<div class="tt-action ${G.spawnOk(i) ? 'ok">Klik = začít tady' : 'bad">Tady začít nejde – příliš blízko jiného hráče'}</div>` : '');
   }
   if (G.phase !== 'play' || !p?.alive) return h;
-  const hat = G.hoverAttack >= 0 && G.attacks.find((a) => a.id === G.hoverAttack);
+  const hat = G.axis < 0 && G.hoverAttack >= 0 && G.attacks.find((a) => a.id === G.hoverAttack);
   if (hat) return h + `<div class="tt-action warnc">Klik na zaměřovač = zrušit útok (vrátí se ${chip('troops', fmt(hat.tr))})</div>`;
 
   if (o === G.pid) {
     const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort, cut);
     h += `<div class="tt-cost">Nepřítele stojí dobytí ${chip('troops', `~${fmt(cost)}`)}</div>`;
-    if (G.mode === 'select') {
+    if (G.axis >= 0) {
+      G.hoverAct = 'bad';
+      h += '<div class="tt-action">Táhni šipku na cizí území</div>';
+    } else if (G.mode === 'select') {
       // v režimu myši klik na vlastní území nic nedělá
     } else if (G.mode !== 'attack') {
       const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode], G.site);
@@ -1059,6 +1063,10 @@ function tooltipHtml(i) {
     }
   }
   if (tr.cost !== 1) mods.unshift(`terén ×${num1(tr.cost)}`);
+  if (G.axis >= 0 && q) {
+    cost *= axisCostMult(true, false);
+    mods.push(`osa – soustředěný úder ×${num1(R.AXIS_COST)}`);
+  }
   h += `<div class="tt-cost">Cena dobytí: ${chip('troops', `~${fmt(cost)}`)} za hex${mods.length ? `<div class="tt-row small">${mods.join(' · ')}</div>` : ''}</div>`;
 
   if (G.mode === 'select') return h + (q ? `<div class="tt-action">Klik = vybrat hráče · útok: <b>E</b></div>` : '');
@@ -1073,6 +1081,15 @@ function tooltipHtml(i) {
   if (q && rel.ally) h += '<div class="tt-action bad">Spojenec – útok není možný.</div>';
   else if (q && rel.pact) h += `<div class="tt-action ${rel.pactEnd ? 'warnc' : 'bad'}">${rel.pactEnd ? `Vypovězený pakt o neútočení platí ještě ${rel.pactEnd} s.` : 'Pakt o neútočení – útok není možný.'}</div>`;
   else if (q && rel.truce) h += `<div class="tt-action warnc">Příměří ještě ${rel.truce} s.</div>`;
+  else if (G.axis >= 0) {
+    if (byLand) {
+      G.previewOn = true;
+      h += `<div class="tt-action ok">Pusť = osa útoku s ${chip('troops', fmt(send))} (≈ ${fmt(updatePreview(o, send, G.axis))} hexů v pruhu, u cíle se rozšíří)</div>`;
+    } else {
+      G.hoverAct = 'bad';
+      h += '<div class="tt-action bad">Osa útoku vede jen po souši k sousedovi.</div>';
+    }
+  }
   else if (G.port >= 0) {
     h += canBoat ? `<div class="tt-action ok">Klik = vyslat loď z vybraného přístavu s ${chip('troops', fmt(send))}</div>`
       : '<div class="tt-action bad">Loď může přistát jen na pobřeží.</div>';
@@ -1080,6 +1097,7 @@ function tooltipHtml(i) {
   else if (byLand) {
     G.previewOn = true;
     h += `<div class="tt-action ok">Klik = útok s ${chip('troops', fmt(send))} (≈ ${fmt(updatePreview(o, send))} hexů)</div>`;
+    h += '<div class="tt-row small">Tažením z vlastního území = osa útoku</div>';
   }
   else if (p.c.port > 0 && G.coastal[i]) h += `<div class="tt-action ok">Klik = vyslat loď s ${chip('troops', fmt(send))}</div>`;
   else if (G.coastal[i]) h += `<div class="tt-action bad">Nesousedí s tebou. Postav ${iconHTML(BUILDINGS.port.icon)} přístav a pošli sem loď.</div>`;
@@ -1088,11 +1106,12 @@ function tooltipHtml(i) {
 }
 
 /**
- * Odhad hexů, které útok s `troops` vojáky na vlastníka `o` dobude, když míří na hex `tg`.
+ * Odhad hexů, které útok s `troops` vojáky na vlastníka `o` dobude, když míří na hex `tg`
+ * (s `from` ≥ 0 jen v pruhu osy útoku z `from`).
  * Napodobuje processAttack na serveru (pořadí podle frontPriority, cena podle hexCost),
  * jen bez náhody a bez růstu vojáků během útoku – je to tedy jen přibližný náhled.
  */
-function estimateConquest(o, tg, troops) {
+function estimateConquest(o, tg, troops, from = -1) {
   const { owner, terrain, nb, w, pid } = G;
   const q = o >= 0 ? G.players[o] : null;
   let defTr = q ? q.tr : 0, defLand = q ? q.l : 0;
@@ -1100,7 +1119,7 @@ function estimateConquest(o, tg, troops) {
   const heap = []; // [priorita, hex], min-halda
   const push = (i) => {
     queued[i] = 1;
-    const e = [frontPriority(hexDist(i, tg, w), terrain[i]), i];
+    const e = [from >= 0 ? axisPriority(i, from, tg, w, terrain[i]) : frontPriority(hexDist(i, tg, w), terrain[i]), i];
     let k = heap.push(e) - 1;
     while (k > 0) {
       const up = (k - 1) >> 1;
@@ -1124,17 +1143,18 @@ function estimateConquest(o, tg, troops) {
     }
     return top;
   };
-  const target = (n) => n >= 0 && !queued[n] && owner[n] === o && terrain[n] !== T.WATER;
+  const target = (n) => n >= 0 && !queued[n] && owner[n] === o && terrain[n] !== T.WATER && (from < 0 || inAxis(n, from, tg, w));
   for (let i = 0; i < owner.length; i++) {
     if (owner[i] !== pid) continue;
     for (let d = 0; d < 6; d++) { const n = nb[i * 6 + d]; if (target(n)) push(n); }
   }
   const out = [];
+  const mult = axisCostMult(from >= 0, !q);
   while (heap.length) {
     const i = pop()[1];
-    const cost = q
+    const cost = mult * (q
       ? hexCost(terrain[i], false, defTr / Math.max(1, defLand), q.d / 100, fortCovered(i, owner, G.building, nb, G.site), G.cut[i] === 1)
-      : hexCost(terrain[i], true);
+      : hexCost(terrain[i], true));
     if (troops < cost) break;
     troops -= cost;
     out.push(i);
@@ -1145,11 +1165,11 @@ function estimateConquest(o, tg, troops) {
 }
 
 /** Náhled dobytí pro hex pod myší; přepočítává se nejvýš jednou za tick. */
-function updatePreview(o, send) {
-  const mine = G.attacks.find((a) => a.a === G.pid && a.t === o);
-  const troops = send + (mine ? mine.tr : 0); // server nový útok sloučí s běžícím
-  const key = `${G.hover}|${troops}|${G.time}`;
-  if (G.preview?.key !== key) G.preview = { key, hexes: estimateConquest(o, G.hover, troops) };
+function updatePreview(o, send, from = -1) {
+  const mine = from < 0 && G.attacks.find((a) => a.a === G.pid && a.t === o && a.ax == null);
+  const troops = send + (mine ? mine.tr : 0); // server nový široký útok sloučí s běžícím
+  const key = `${G.hover}|${troops}|${G.time}|${from}`;
+  if (G.preview?.key !== key) G.preview = { key, hexes: estimateConquest(o, G.hover, troops, from) };
   return G.preview.hexes.length;
 }
 
@@ -1249,11 +1269,12 @@ let drag = null, pinch = null;
 canvas.addEventListener('pointerdown', (e) => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pointers.size === 1) drag = { x: e.clientX, y: e.clientY, moved: false, button: e.button };
+  if (pointers.size === 1) drag = { x: e.clientX, y: e.clientY, moved: false, button: e.button, axis: axisStart(e) };
   else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) };
     drag = null;
+    G.axis = -1;
   }
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -1271,9 +1292,10 @@ canvas.addEventListener('pointermove', (e) => {
     if (drag) {
       if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6) {
         drag.moved = true;
-        canvas.classList.add('dragging');
+        if (drag.axis >= 0) G.axis = drag.axis;
+        else canvas.classList.add('dragging');
       }
-      if (drag.moved) renderer.pan(e.clientX - prev.x, e.clientY - prev.y);
+      if (drag.moved && drag.axis < 0) renderer.pan(e.clientX - prev.x, e.clientY - prev.y);
     }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
@@ -1283,7 +1305,16 @@ canvas.addEventListener('pointerup', (e) => {
   pointers.delete(e.pointerId);
   canvas.classList.remove('dragging');
   if (pointers.size < 2) pinch = null;
-  if (drag && !drag.moved) {
+  if (drag && drag.moved && drag.axis >= 0) {
+    const i = renderer.hexAt(e.clientX, e.clientY);
+    updateHover(e); // G.hoverAct podle cíle pod kurzorem
+    if (i >= 0 && G.hoverAct === 'attack') {
+      net.send({ t: 'attack', i, pct: G.pct, from: drag.axis });
+      if (!e.shiftKey) setMode('select');
+    }
+    G.axis = -1;
+    updateHover(e);
+  } else if (drag && !drag.moved) {
     if (drag.button === 0) clickHex(renderer.hexAt(e.clientX, e.clientY), e.shiftKey, renderer.attackAt(e.clientX, e.clientY));
     else if (drag.button === 2) {
       if (G.port >= 0) selectPort(-1);
@@ -1293,7 +1324,15 @@ canvas.addEventListener('pointerup', (e) => {
   }
   drag = null;
 });
-canvas.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); drag = null; pinch = null; });
+canvas.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); drag = null; pinch = null; G.axis = -1; });
+
+/** Tažení levým tlačítkem z vlastního území v režimu útoku kreslí osu útoku (jinak posouvá mapu). Vrací počáteční hex nebo -1. */
+function axisStart(e) {
+  if (e.button !== 0 || G.phase !== 'play' || G.mode !== 'attack' || G.port >= 0 || !me()?.alive) return -1;
+  if (renderer.attackAt(e.clientX, e.clientY)) return -1;
+  const i = renderer.hexAt(e.clientX, e.clientY);
+  return i >= 0 && G.owner[i] === G.pid && G.terrain[i] !== T.WATER ? i : -1;
+}
 canvas.addEventListener('pointerleave', () => { if (!pointers.size) { G.hover = -1; G.hoverAttack = -1; updateTooltip(); } });
 
 function updateHover(e) {

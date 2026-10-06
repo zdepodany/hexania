@@ -869,10 +869,15 @@ export class Renderer {
 
     // cíle mých útoků
     const pulse = 0.5 + 0.5 * this.wave(now, 220);
+    const myColor = G.players[G.pid]?.color || '#fff';
     for (const at of G.attacks) {
       if (at.a !== G.pid) continue;
-      const [x, y] = this.center(at.tg);
       const hot = at.id === G.hoverAttack;
+      if (at.ax != null) {
+        this.drawAxis(ctx, at.ax, at.tg, hot ? '#ff6b6b' : myColor, hot ? 0.75 : 0.45 + 0.15 * pulse);
+        continue;
+      }
+      const [x, y] = this.center(at.tg);
       ctx.strokeStyle = hot ? '#ff6b6b' : `rgba(255,255,255,${0.5 + 0.4 * pulse})`;
       ctx.lineWidth = 2 / this.cam.z + 0.5;
       ctx.beginPath();
@@ -882,6 +887,11 @@ export class Renderer {
       ctx.moveTo(x, y - S * 1.1); ctx.lineTo(x, y - S * 0.4);
       ctx.moveTo(x, y + S * 0.4); ctx.lineTo(x, y + S * 1.1);
       ctx.stroke();
+    }
+
+    // právě tažená osa útoku
+    if (G.axis >= 0 && hv >= 0 && hv !== G.axis) {
+      this.drawAxis(ctx, G.axis, hv, G.hoverAct === 'attack' ? myColor : '#888', 0.6);
     }
 
     ctx.textAlign = 'center';
@@ -1000,6 +1010,34 @@ export class Renderer {
     }
 
     if (this.alerts.length) this.drawAlerts(ctx, now);
+  }
+
+  /** Šipka osy útoku ze středu hexu `from` na střed hexu `to`. */
+  drawAxis(ctx, from, to, color, alpha) {
+    const [ax, ay] = this.center(from), [bx, by] = this.center(to);
+    const len = Math.hypot(bx - ax, by - ay);
+    if (len < 1e-3) return;
+    const ux = (bx - ax) / len, uy = (by - ay) / len, vx = -uy, vy = ux;
+    const head = Math.min(len * 0.6, S * 2.6), hw = S * 1.5, sw = S * 0.5;
+    const nx = bx - ux * head, ny = by - uy * head;
+    ctx.beginPath();
+    ctx.moveTo(ax + vx * sw, ay + vy * sw);
+    ctx.lineTo(nx + vx * sw, ny + vy * sw);
+    ctx.lineTo(nx + vx * hw, ny + vy * hw);
+    ctx.lineTo(bx, by);
+    ctx.lineTo(nx - vx * hw, ny - vy * hw);
+    ctx.lineTo(nx - vx * sw, ny - vy * sw);
+    ctx.lineTo(ax - vx * sw, ay - vy * sw);
+    ctx.closePath();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = Math.min(1, alpha + 0.3);
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.5 / this.cam.z + 0.4;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   // Síla útoků mezi hráči, kterých se účastním (divák vidí všechny), u místa, kde útok naposledy postoupil.
