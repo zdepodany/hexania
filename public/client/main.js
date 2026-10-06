@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, hexCost, buildError, fortCovered, frontPriority, landReachable,
+  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, hexCost, buildError, fortCovered, fortMult, frontPriority, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -18,8 +18,8 @@ const chip = (k, v) => `<span class="chip chip-${k}">${rIcon(k)}${v}</span>`; //
 // Bonusy vojáků a zlata v popisech budov a míst (texty jsou v shared/rules.js) převede na pilulky
 const resChips = (s) => s
   .replace(/([+−-]?[\d,]+(?: %)?) k maximu vojáků/g, (_, v) => chip('troops', `${v} max`))
-  .replace(/([+−-]?[\d,]+) voják(?:a|ů)\/s/g, (_, v) => chip('troops', `${v}/s`))
-  .replace(/([+−-]?[\d,]+) zlata\/s/g, (_, v) => chip('gold', `${v}/s`));
+  .replace(/([+−-]?[\d,]+) voj(?:áka?|áků|áci)\/s/g, (_, v) => chip('troops', `${v}/s`))
+  .replace(/([+−-]?[\d,]+) zlat[ao]\/s/g, (_, v) => chip('gold', `${v}/s`));
 const bIcon = (k) => `<svg class="bi" aria-hidden="true"><use href="#b-${k}"/></svg>`; // SVG ikona budovy z index.html
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -474,7 +474,7 @@ function onInit(m) {
   G.pid = m.you;
   G.settings = m.settings;
   G.canPause = m.canPause;
-  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, factory: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, fa: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, factory: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, fa: 0, ba: 0, ci: 0, po: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
   G.result = m.result;
   G.selected = -1;
   G.phase = '';
@@ -591,8 +591,8 @@ function rates(p) {
   const spd = G.phase === 'play' ? SPEEDS[G.settings.speed] || 1 : 0;
   const full = G.phase === 'play' && p.tr >= p.mx;
   return {
-    army: full ? 0 : (p.pr * s.army / tot + p.fa * R.FACTORY_TROOPS + p.tr * R.INTEREST) * spd,
-    gold: ((p.pr * s.eco / tot) * R.GOLD_RATE + p.mn * R.MINE_GOLD + p.fa * R.FACTORY_GOLD) * spd,
+    army: full ? 0 : troopRate(p.pr * s.army / tot, p.fa, p.ba, p.tr) * spd,
+    gold: goldRate(p.pr * s.eco / tot, p.mn, p.fa, p.ci, p.po) * spd,
     def: (p.pr * s.def / tot) * R.DEF_RATE * spd,
     full,
   };
@@ -871,7 +871,7 @@ function renderSide() {
         ${tile('Na hex', num1(dens))}${tile(`${rIcon('def')} Opevnění`, `+${q.d} %`, `Fronta: ${q.fr} hexů na hranici s hráči, kteří ho můžou napadnout`, 'def')}
       </div>
       <div class="diplo-blds">
-        <span title="Města">${bIcon('city')} <b>${q.c.city}</b></span><span title="Pevnosti">${bIcon('fort')} <b>${q.c.fort}</b></span>
+        <span title="Města">${bIcon('city')} <b>${q.c.city}</b></span><span title="Vojenské základny">${bIcon('fort')} <b>${q.c.fort}</b></span>
         <span title="Přístavy">${bIcon('port')} <b>${q.c.port}</b></span><span title="Továrny">${bIcon('factory')} <b>${q.c.factory}</b></span>
         ${sites ? `<span class="sites">${sites}</span>` : ''}
       </div>`);
@@ -998,13 +998,13 @@ function tooltipHtml(i) {
   const bid = G.building[i];
   const site = G.site[i] ? SITES[SITE_BY_ID[G.site[i]]] : null;
   const fort = fortCovered(i, G.owner, G.building, G.nb, G.site);
-  const pass = fort && G.site[i] === SITES.pass.id && !bid; // brání se jako pevnost díky průsmyku, ne budově
+  const forts = fort - (fort && G.site[i] === SITES.pass.id ? 1 : 0); // obsazený průsmyk se brání jako základna, ale není to budova
   if (site) h += `<div class="tt-row">${iconHTML(site.icon)} <b>${site.name}</b> – ${resChips(site.desc)}</div>`;
   if (bid) {
     const b = Object.values(BUILDINGS).find((x) => x.id === bid);
     h += `<div class="tt-row">Budova: <b>${iconHTML(b.icon)} ${b.name}</b></div>`;
-  } else if (fort && !pass) {
-    h += `<div class="tt-row">${iconHTML(BUILDINGS.fort.icon)} Chráněno pevností</div>`;
+  } else if (forts) {
+    h += `<div class="tt-row">${iconHTML(BUILDINGS.fort.icon)} Chráněno ${forts > 1 ? `${forts} vojenskými základnami` : 'vojenskou základnou'}</div>`;
   }
   if (q && q.cap === i) h += `<div class="tt-row">${iconHTML('👑')} <b>Hlavní město</b> – jeho ztráta na 60 s sníží produkci na polovinu</div>`;
   const cut = G.cut[i] === 1;
@@ -1031,7 +1031,7 @@ function tooltipHtml(i) {
       const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode], G.site);
       const b = BUILDINGS[G.mode];
       h += err ? `<div class="tt-action bad">${err}</div>`
-        : `<div class="tt-action ok">Klik = postavit ${b.name.toLowerCase()} za ${chip('gold', buildCost(G.mode, p.c[G.mode]))}</div>`;
+        : `<div class="tt-action ok">Klik = postavit ${b.acc || b.name.toLowerCase()} za ${chip('gold', buildCost(G.mode, p.c[G.mode]))}</div>`;
     } else if (bid === BUILDINGS.port.id) {
       h += `<div class="tt-action ok">${G.port === i ? 'Klik = zrušit výběr přístavu' : 'Klik = vybrat přístav, odkud poplují lodě'}</div>`;
     } else if (G.port >= 0) {
@@ -1052,7 +1052,10 @@ function tooltipHtml(i) {
     mods.push(`${chip('troops', num1(dens))} na hex`);
     if (q.d && !cut) mods.push(`opevnění ${chip('def', `+${q.d} %`)}`);
     if (cut) mods.push('odříznuto – bez opevnění');
-    if (fort) mods.push(pass ? `průsmyk ×${R.FORT_MULT}` : `pevnost ×${R.FORT_MULT}`);
+    if (fort) {
+      const what = [fort > forts ? 'průsmyk' : '', forts > 1 ? `${forts} základny` : forts ? 'základna' : ''].filter(Boolean).join(' + ');
+      mods.push(`${what} ×${num1(fortMult(fort))}`);
+    }
   }
   if (tr.cost !== 1) mods.unshift(`terén ×${num1(tr.cost)}`);
   h += `<div class="tt-cost">Cena dobytí: ${chip('troops', `~${fmt(cost)}`)} za hex${mods.length ? `<div class="tt-row small">${mods.join(' · ')}</div>` : ''}</div>`;

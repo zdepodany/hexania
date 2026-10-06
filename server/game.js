@@ -1,6 +1,6 @@
 import {
   T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, buildCost, hexCost, production, maxTroops, defBonus, defCap, frontLengths, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, buildCost, hexCost, production, goldRate, troopRate, maxTroops, defBonus, defCap, frontLengths, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -107,7 +107,7 @@ export class Game {
       troops: R.START_TROOPS, gold: R.START_GOLD, defPts: 0, def: 0, front: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
-      cutIncome: 0, cutCounts: { city: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
+      cutIncome: 0, cutCounts: { city: 0, fort: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
       counts: { city: 0, fort: 0, port: 0, factory: 0 },
       sites: { mine: 0, shrine: 0, pass: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
@@ -230,7 +230,7 @@ export class Game {
     const queue = new Int32Array(N);
     const mainPort = new Uint8Array(players.length);
     for (const p of players) {
-      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.port = 0; p.cutCounts.factory = 0; p.cutCounts.mine = 0;
+      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.fort = 0; p.cutCounts.port = 0; p.cutCounts.factory = 0; p.cutCounts.mine = 0;
       const c = p.capital;
       if (!p.alive || c < 0 || owner[c] !== p.id) continue;
       let qh = 0, qt = 0;
@@ -291,6 +291,7 @@ export class Game {
         if (building[i] === BUILDINGS.city.id) p.cutCounts.city++;
         else if (building[i] === BUILDINGS.port.id) p.cutCounts.port++;
         else if (building[i] === BUILDINGS.factory.id) p.cutCounts.factory++;
+        else if (building[i] === BUILDINGS.fort.id) p.cutCounts.fort++;
         if (this.site[i] === SITES.mine.id) p.cutCounts.mine++;
       }
       pockets.push({ o, hexes, to, end });
@@ -365,6 +366,9 @@ export class Game {
 
   /** Továrny spojené s hlavním městem. */
   activeFactories(p) { return Math.max(0, p.counts.factory - p.cutCounts.factory); }
+
+  /** Vojenské základny spojené s hlavním městem. */
+  activeBases(p) { return Math.max(0, p.counts.fort - p.cutCounts.fort); }
 
   density(p) { return p.troops / Math.max(1, p.land); }
 
@@ -491,13 +495,15 @@ export class Game {
       const tot = s.army + s.eco + s.def || 1;
       p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
       const fac = this.activeFactories(p) * penalty;
+      const cities = (p.counts.city - p.cutCounts.city) * penalty;
+      const ports = (p.counts.port - p.cutCounts.port) * penalty;
       if (p.troops < p.max) {
-        p.troops = Math.min(p.max, p.troops + (P * s.army / tot + fac * R.FACTORY_TROOPS + p.troops * R.INTEREST) * dt);
+        p.troops = Math.min(p.max, p.troops + troopRate(P * s.army / tot, fac, this.activeBases(p) * penalty, p.troops) * dt);
       } else {
         p.troops -= (p.troops - p.max) * 0.03 * dt;
       }
       if (p.allwin) p.troops = Math.max(p.troops, p.max);
-      p.gold += ((P * s.eco / tot) * R.GOLD_RATE + this.activeMines(p) * R.MINE_GOLD + fac * R.FACTORY_GOLD) * dt;
+      p.gold += goldRate(P * s.eco / tot, this.activeMines(p), fac, cities, ports) * dt;
       p.defPts += (P * s.def / tot) * R.DEF_RATE * dt;
       p.defPts -= p.defPts * R.DEF_DECAY * dt;
       p.defPts = Math.min(p.defPts, defCap(p.land));
@@ -1037,12 +1043,13 @@ export class Game {
     for (const [q, end] of p.pacts) pacts[q] = end === Infinity ? 0 : Math.max(1, Math.ceil(end - this.time));
     const oc = {}; // 'ally:q' / 'pact:q' -> za kolik sekund smím poslat novou nabídku
     for (const [k, until] of p.offerCd) if (until > this.time) oc[k] = Math.ceil(until - this.time);
+    const penalty = p.capLostUntil > this.time ? R.CAPITAL_LOSS_PROD : 1;
     return {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital, rd: p.ready, aw: p.away,
       cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
       tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, fr: p.front, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
-      s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * (p.capLostUntil > this.time ? R.CAPITAL_LOSS_PROD : 1),
+      s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * penalty, ba: this.activeBases(p) * penalty, ci: (p.counts.city - p.cutCounts.city) * penalty, po: (p.counts.port - p.cutCounts.port) * penalty,
       al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs], oc,
       bt: p.betrayals, tu: p.traitorUntil > this.time ? Math.ceil(p.traitorUntil - this.time) : 0,
     };

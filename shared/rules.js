@@ -15,10 +15,10 @@ export const TERRAIN = [
 ];
 
 export const BUILDINGS = {
-  city: { id: 1, name: 'Město', icon: '🏘️', baseCost: 150, grow: 0.6, desc: '+6 produkce/s a +300 k maximu vojáků.' },
-  fort: { id: 2, name: 'Pevnost', icon: '🏰', baseCost: 120, grow: 0.4, desc: 'Tvé hexy do vzdálenosti 2 se brání 2× lépe.' },
-  port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 100, grow: 0.5, desc: '+4 produkce/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
-  factory: { id: 4, name: 'Továrna', icon: '🏭', baseCost: 170, grow: 0.7, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
+  city: { id: 1, name: 'Město', icon: '🏘️', baseCost: 150, grow: 0.6, desc: '+6 produkce/s, +1 zlato/s a +300 k maximu vojáků.' },
+  fort: { id: 2, name: 'Vojenská základna', acc: 'vojenskou základnu', icon: '🏰', baseCost: 120, grow: 0.4, desc: '+3 vojáci/s. Tvé hexy do vzdálenosti 2 se brání 2× lépe; překrývající se základny se sčítají (každá další +50 %, max 3×).' },
+  port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 100, grow: 0.5, desc: '+4 produkce/s a +1 zlato/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
+  factory: { id: 4, name: 'Továrna', acc: 'továrnu', icon: '🏭', baseCost: 170, grow: 0.7, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
 };
 export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory'];
 
@@ -26,14 +26,14 @@ export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory'];
 export const SITES = {
   mine: { id: 1, name: 'Zlatý důl', icon: '⛏️', desc: '+1,2 zlata/s navíc, nezávisle na rozdělení produkce.' },
   shrine: { id: 2, name: 'Svatyně', icon: '⛩️', desc: '+15 % k maximu vojáků.' },
-  pass: { id: 3, name: 'Průsmyk', icon: '⛰️', desc: 'Jediná levná cesta přes hory. Kdo ho drží, brání ho jako pevností (×2).' },
+  pass: { id: 3, name: 'Průsmyk', icon: '⛰️', desc: 'Jediná levná cesta přes hory. Kdo ho drží, brání ho jako vojenskou základnou (×2, sčítá se se základnami v okolí).' },
 };
 export const SITE_BY_ID = [null, 'mine', 'shrine', 'pass'];
 
 // Povahy botů: server podle nich řídí chování, klient je jen zobrazuje.
 export const PERSONALITIES = {
   aggressor: { name: 'Agresor', icon: '⚔️', desc: 'Útočí brzy a často, málo staví, aliance skoro nepřijímá a rád zradí.' },
-  builder: { name: 'Budovatel', icon: '🏗️', desc: 'Šetří, staví města, továrny a pevnosti a útočí, až když má převahu.' },
+  builder: { name: 'Budovatel', icon: '🏗️', desc: 'Šetří, staví města, továrny a základny a útočí, až když má převahu.' },
   diplomat: { name: 'Diplomat', icon: '🕊️', desc: 'Sám nabízí aliance, ochotně je přijímá a spojence nezradí.' },
 };
 
@@ -59,6 +59,8 @@ export const R = {
   BASE_MAX: 150,
   MAX_PER_HEX: 10,
   CITY_MAX: 300,
+  CITY_GOLD: 1, // zlata za sekundu z každého zásobovaného města
+  PORT_GOLD: 1, // zlata za sekundu z každého zásobovaného přístavu
   INTEREST: 0.0025, // úrok z vojáků za sekundu (odměna za šetření)
 
   GOLD_RATE: 0.45, // zlato za jednotku produkce
@@ -74,7 +76,11 @@ export const R = {
   ATTACK_BASE: 5,
   DENSITY_MULT: 1.4, // jak moc zdražují útok vojáci obránce (na hex)
   DEF_LOSS: 0.9, // kolik vojáků (× hustota) obránce ztratí za každý ztracený hex
-  FORT_MULT: 2,
+  // Vojenská základna (v kódu 'fort')
+  FORT_MULT: 2, // první základna (nebo průsmyk) zdvojnásobí cenu dobytí
+  FORT_STACK: 0.5, // každá další překrývající se základna přidá +50 %
+  FORT_MAX: 3, // počítají se nejvýš 3 základny (tj. max ×3)
+  FORT_TROOPS: 3, // vojáků za sekundu z každé zásobované základny
 
   START_TROOPS: 300,
   START_GOLD: 120,
@@ -138,11 +144,20 @@ export function buildCost(type, count) {
   return Math.round(b.baseCost * (1 + b.grow * count));
 }
 
-/** Cena (ve vojácích) za dobytí jednoho hexu. Odříznutý hex (bez zásobování) nemá bonus opevnění. */
-export function hexCost(terrain, neutral, density = 0, defBonusValue = 0, fort = false, cut = false) {
+/** Násobitel ceny dobytí od `forts` vojenských základen (počet z fortCovered; true = 1). */
+export function fortMult(forts) {
+  const n = Math.min(R.FORT_MAX, +forts || 0);
+  return n > 0 ? R.FORT_MULT + (n - 1) * R.FORT_STACK : 1;
+}
+
+/**
+ * Cena (ve vojácích) za dobytí jednoho hexu. Odříznutý hex (bez zásobování) nemá bonus opevnění.
+ * `fort` = počet vojenských základen, které hex kryjí (viz fortCovered).
+ */
+export function hexCost(terrain, neutral, density = 0, defBonusValue = 0, fort = 0, cut = false) {
   const tc = TERRAIN[terrain].cost;
   if (neutral) return tc * R.NEUTRAL_MULT;
-  return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT) * (1 + (cut ? 0 : defBonusValue)) * (fort ? R.FORT_MULT : 1);
+  return tc * (R.ATTACK_BASE + density * R.DENSITY_MULT) * (1 + (cut ? 0 : defBonusValue)) * fortMult(fort);
 }
 
 /** Za kolik sekund se obklíčená kapsa o `size` hexech vzdá. */
@@ -152,6 +167,16 @@ export function siegeTime(size) {
 
 export function production(incomeSum, cities, ports = 0) {
   return R.BASE_PROD + Math.pow(Math.max(0, incomeSum), R.PROD_EXP) * R.PROD_PER_INCOME + cities * R.CITY_PROD + ports * R.PORT_PROD;
+}
+
+/** Přírůstek vojáků za sekundu: podíl produkce na armádu + zásobované továrny a základny + úrok. */
+export function troopRate(armyProd, factories, bases, troops) {
+  return armyProd + factories * R.FACTORY_TROOPS + bases * R.FORT_TROOPS + troops * R.INTEREST;
+}
+
+/** Zlato za sekundu: podíl produkce na ekonomiku + zásobované doly, továrny, města a přístavy. */
+export function goldRate(ecoProd, mines, factories, cities, ports) {
+  return ecoProd * R.GOLD_RATE + mines * R.MINE_GOLD + factories * R.FACTORY_GOLD + cities * R.CITY_GOLD + ports * R.PORT_GOLD;
 }
 
 export function maxTroops(land, cities, shrines = 0) {
@@ -193,21 +218,27 @@ export function frontLengths(owner, terrain, nb, players, peace) {
   return front;
 }
 
-/** Je hex i chráněný pevností svého vlastníka (do vzdálenosti 2) nebo je to obsazený průsmyk? */
+/**
+ * Kolika vojenskými základnami svého vlastníka (do vzdálenosti 2) je hex i chráněný? Obsazený průsmyk se počítá jako jedna.
+ * 0 = nechráněný, takže výsledek jde používat i jako boolean.
+ */
 export function fortCovered(i, owner, building, nb, site) {
   const o = owner[i];
-  if (o < 0) return false;
-  if (building[i] === 2 || (site && site[i] === SITES.pass.id)) return true;
+  if (o < 0) return 0;
+  let n = site && site[i] === SITES.pass.id ? 1 : 0;
+  if (building[i] === 2) n++;
+  // základna ve vzdálenosti 2 je dosažitelná přes víc sousedů; každou počítáme jen jednou
+  const seen = [];
   for (let d = 0; d < 6; d++) {
-    const n = nb[i * 6 + d];
-    if (n < 0) continue;
-    if (building[n] === 2 && owner[n] === o) return true;
+    const a = nb[i * 6 + d];
+    if (a < 0) continue;
+    if (building[a] === 2 && owner[a] === o && !seen.includes(a)) { seen.push(a); n++; }
     for (let d2 = 0; d2 < 6; d2++) {
-      const m = nb[n * 6 + d2];
-      if (m >= 0 && building[m] === 2 && owner[m] === o) return true;
+      const m = nb[a * 6 + d2];
+      if (m >= 0 && m !== i && building[m] === 2 && owner[m] === o && !seen.includes(m)) { seen.push(m); n++; }
     }
   }
-  return false;
+  return n;
 }
 
 /**
