@@ -101,6 +101,7 @@ export class Game {
       sites: { mine: 0, shrine: 0, pass: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
       pacts: new Map(), pactReqs: new Set(), // pakt: hráč -> konec platnosti (Infinity = nevypovězen)
+      offerCd: new Map(), // 'ally:q' / 'pact:q' -> do kdy nesmím hráči q poslat novou nabídku (po odmítnutí)
       brokeWith: new Map(), betrayals: 0, traitorUntil: 0, // bývalý spojenec -> do kdy by útok na něj byl zradou
       pendingAlly: [], nextThink: 0,
       peakLand: 0, kills: 0, eliminatedAt: null,
@@ -764,6 +765,8 @@ export class Game {
     if (!pb || a === b || !pa.alive || !pb.alive || pa.allies.has(b)) return;
     if (pa.reqs.has(b)) return this.formAlliance(a, b);
     if (pb.reqs.has(a)) return this.err(a, 'Nabídka už byla odeslána.');
+    const cd = this.offerWait(pa, 'ally', b);
+    if (cd) return this.err(a, `${pb.name} tvou nabídku odmítl. Novou můžeš poslat za ${cd} s.`);
     pb.reqs.add(a);
     this.event(b, `🤝 ${pa.name} ti nabízí alianci.`, 'ally');
     this.event(a, `Nabídka aliance odeslána hráči ${pb.name}.`, 'info');
@@ -773,7 +776,16 @@ export class Game {
   declineAlly(a, b) {
     const pa = this.players[a];
     if (!pa.reqs.delete(b)) return;
+    this.players[b].offerCd.set(`ally:${a}`, this.time + R.OFFER_COOLDOWN_S);
     this.event(b, `${pa.name} odmítl tvou nabídku aliance.`, 'info');
+  }
+
+  /** Za kolik sekund smí `p` znovu nabídnout `kind` ('ally' | 'pact') hráči `q` (0 = hned). */
+  offerWait(p, kind, q) {
+    const until = p.offerCd.get(`${kind}:${q}`);
+    if (until === undefined) return 0;
+    if (until <= this.time) { p.offerCd.delete(`${kind}:${q}`); return 0; }
+    return Math.ceil(until - this.time);
   }
 
   formAlliance(a, b) {
@@ -832,6 +844,8 @@ export class Game {
     if (pa.pacts.has(b)) return this.err(a, 'Vypovězený pakt ještě běží. Nový uzavřete až po jeho skončení.');
     if (pa.pactReqs.has(b)) return this.formPact(a, b);
     if (pb.pactReqs.has(a)) return this.err(a, 'Nabídka už byla odeslána.');
+    const cd = this.offerWait(pa, 'pact', b);
+    if (cd) return this.err(a, `${pb.name} tvou nabídku odmítl. Novou můžeš poslat za ${cd} s.`);
     pb.pactReqs.add(a);
     this.event(b, `📜 ${pa.name} ti nabízí pakt o neútočení.`, 'ally');
     this.event(a, `Nabídka paktu o neútočení odeslána hráči ${pb.name}.`, 'info');
@@ -841,6 +855,7 @@ export class Game {
   declinePact(a, b) {
     const pa = this.players[a];
     if (!pa.pactReqs.delete(b)) return;
+    this.players[b].offerCd.set(`pact:${a}`, this.time + R.OFFER_COOLDOWN_S);
     this.event(b, `${pa.name} odmítl tvou nabídku paktu o neútočení.`, 'info');
   }
 
@@ -1009,13 +1024,15 @@ export class Game {
     for (const [q, until] of p.truce) if (until > this.time) truce[q] = Math.ceil(until - this.time);
     const pacts = {}; // 0 = platí, jinak za kolik sekund skončí
     for (const [q, end] of p.pacts) pacts[q] = end === Infinity ? 0 : Math.max(1, Math.ceil(end - this.time));
+    const oc = {}; // 'ally:q' / 'pact:q' -> za kolik sekund smím poslat novou nabídku
+    for (const [k, until] of p.offerCd) if (until > this.time) oc[k] = Math.ceil(until - this.time);
     return {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital, rd: p.ready, aw: p.away,
       cl: p.capLostUntil > this.time ? Math.ceil(p.capLostUntil - this.time) : 0,
       tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, fr: p.front, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
       s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * (p.capLostUntil > this.time ? R.CAPITAL_LOSS_PROD : 1),
-      al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs],
+      al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs], oc,
       bt: p.betrayals, tu: p.traitorUntil > this.time ? Math.ceil(p.traitorUntil - this.time) : 0,
     };
   }

@@ -87,6 +87,7 @@ export const R = {
   TRUCE_S: 20, // příměří po zrušení aliance
   MAX_PACTS: 3, // kolik paktů o neútočení bot nejvýš uzavře
   PACT_NOTICE_S: 30, // vypovězený pakt platí ještě tak dlouho
+  OFFER_COOLDOWN_S: 45, // po odmítnutí nabídky aliance/paktu ji lze témuž hráči poslat znovu až po této době
   BETRAY_WINDOW_S: 45, // útok do té doby po skončení příměří (po zrušení aliance) se počítá jako zrada
   TRAITOR_S: 180, // jak dlouho visí na zrádci označení
 

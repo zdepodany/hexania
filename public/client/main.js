@@ -103,6 +103,8 @@ function relation(q) {
     pactEnd: m.pa?.[q.id] || 0, // 0 = platí, jinak za kolik sekund skončí (vypovězen)
     pactTheyAsked: m.pq?.includes(q.id),
     pactIAsked: q.pq?.includes(m.id),
+    allyWait: m.oc?.[`ally:${q.id}`] || 0, // po odmítnutí: za kolik s smím nabídnout znovu
+    pactWait: m.oc?.[`pact:${q.id}`] || 0,
   };
 }
 
@@ -736,6 +738,8 @@ function renderQuickDiplo(q, m) {
         <button class="btn sm" data-act="decline" data-p="${q.id}">Odmítnout</button>`;
     } else if (rel.iAsked) {
       btns = '<span class="muted small">Nabídka aliance čeká na odpověď…</span>';
+    } else if (rel.allyWait) {
+      btns = `<button class="btn sm" disabled title="Hráč tvou nabídku odmítl">${ic('h-diplo')} Nabídnout alianci (za ${rel.allyWait} s)</button>`;
     } else {
       btns = `<button class="btn sm primary" data-act="ally" data-p="${q.id}">${ic('h-diplo')} Nabídnout alianci</button>`;
     }
@@ -749,6 +753,8 @@ function renderQuickDiplo(q, m) {
         btns += `<button class="btn sm danger" data-act="unpact" data-p="${q.id}" title="Pakt platí ještě ${R.PACT_NOTICE_S} s po vypovězení">${ic('g-rules')} Vypovědět pakt</button>`;
       } else if (rel.pactIAsked) {
         btns += '<span class="muted small">Nabídka paktu čeká na odpověď…</span>';
+      } else if (rel.pactWait) {
+        btns += `<button class="btn sm" disabled title="Hráč tvou nabídku odmítl">${ic('g-rules')} Nabídnout pakt (za ${rel.pactWait} s)</button>`;
       } else {
         btns += `<button class="btn sm" data-act="pact" data-p="${q.id}" title="Nesmíte na sebe útočit. Vypovězení platí až po ${R.PACT_NOTICE_S} s.">${ic('g-rules')} Nabídnout pakt o neútočení</button>`;
       }
