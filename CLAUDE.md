@@ -22,7 +22,7 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 
 **Server-authoritative simulation.** `server/game.js` (`Game` class) owns all state and runs at 4 ticks/s (`R.TICK_MS`). Clients only send intents (`attack`, `build`, `spawn`, `split`, `ally`, `decline`, `unally`, `donate`, `cancel`) and render what the server broadcasts. After each tick the server sends one `tick` message to everyone. It carries changes since the last tick (`ch` = flat `[hexIndex, owner, …]`, `bch` = building changes) plus the full compact state of every player, attack and boat. `init` carries the full map and state; it is sent on game start and on reconnect.
 
-**Shared rules are the single source of truth.** `shared/rules.js` contains every balance constant (`R`) and formula (`hexCost`, `production`, `maxTroops`, `defBonus`, `buildError`, `fortCovered`, `attackRate`). The server imports it via relative path; the client imports the same file as `/shared/rules.js`, served by Express. The client uses these functions to show exact cost and hex-count estimates in tooltips, so a formula change automatically updates the UI. Never duplicate game math in client code.
+**Shared rules are the single source of truth.** `shared/rules.js` contains every balance constant (`R`) and formula (`hexCost`, `production`, `maxTroops`, `buildError`, `fortCovered`, `attackRate`). The server imports it via relative path; the client imports the same file as `/shared/rules.js`, served by Express. The client uses these functions to show exact cost and hex-count estimates in tooltips, so a formula change automatically updates the UI. Never duplicate game math in client code.
 
 **Hex grid.** Hexes are pointy-top in odd-r offset layout, and a hex is addressed by a single integer `i = row * w + col`. Neighbours come from a precomputed `nb` Int32Array (`nb[i*6+d]`, -1 means off-map), built by `buildNeighbors` in `shared/hex.js`. The edge between a hex and its neighbour in direction `d` lies between the corners in `EDGE_CORNERS[d]`. Ownership is an `Int16Array` where -1 means neutral; water is decided by terrain, not by owner.
 
@@ -32,7 +32,7 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 - An attack ends and returns its remaining troops when it runs out of troops or front.
 - If two players attack each other, the attacks cancel out at creation (`createAttack`).
 - `setOwner` is the only way to change ownership. It maintains `land`, `incomeSum` and building counts, triggers elimination and capital loss (`loseCapital`), and marks supply dirty.
-- Supply: `updateSupply` (≤ 1×/s) BFSes from each player's capital; unreached own hexes form pockets (`this.pockets`, `this.cut`). Cut hexes give no income and no def bonus (`hexCost(..., cut)`); encircled pockets surrender after `siegeTime` in `resolveSieges`. Pockets go to clients as `pk` only when they change.
+- Supply: `updateSupply` (≤ 1×/s) BFSes from each player's capital; unreached own hexes form pockets (`this.pockets`, `this.cut`). Cut hexes give no income and are not covered by military bases (`hexCost(..., cut)`); encircled pockets surrender after `siegeTime` in `resolveSieges`. Pockets go to clients as `pk` only when they change.
 - Boats: `launchBoat` runs a BFS over water from the player's ports. On landing, the boat captures the landing hex and becomes a normal attack.
 
 **Rooms and networking (`server/index.js`).**

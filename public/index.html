@@ -414,11 +414,6 @@
         <div class="stat-value"><b id="v-gold">0</b> <span class="stat-inc" id="v-gold-inc">+0/s</span></div>
         <div class="bar ph"><div></div></div>
       </div>
-      <div class="stat" id="st-def" title="Opevnění: zdražuje všechny útoky na tvé území. Roste z části příjmu určené na obranu a rozpočítává se jen na frontu – hexy na hranici s hráči, kteří tě můžou napadnout (ne se spojenci a s hráči, se kterými máš pakt o neútočení). Kratší fronta = silnější obrana.">
-        <div class="stat-label"><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Opevnění</div>
-        <div class="stat-value"><b id="v-def">+0 %</b></div>
-        <div class="bar def"><div id="bar-def"></div></div>
-      </div>
       <div class="stat" id="st-land" title="Podíl na veškeré pevnině. Po dosažení cíle vyhráváš.">
         <div class="stat-label"><svg class="ri ri-land" aria-hidden="true"><use href="#r-land"/></svg> Území</div>
         <div class="stat-value"><b id="v-land">0 %</b><span class="muted" id="v-land-goal"></span></div>
@@ -437,18 +432,13 @@
     <aside id="economy" class="panel">
       <h4>Rozdělení příjmu <span class="muted small" id="v-prod"></span></h4>
       <div class="split" data-key="army">
-        <div class="split-head"><span><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</span><b data-pct>70 %</b></div>
-        <input type="range" min="0" max="100" value="70" />
+        <div class="split-head"><span><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</span><b data-pct>75 %</b></div>
+        <input type="range" min="0" max="100" value="75" />
         <div class="split-sub" data-sub></div>
       </div>
       <div class="split" data-key="eco">
-        <div class="split-head"><span><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</span><b data-pct>20 %</b></div>
-        <input type="range" min="0" max="100" value="20" />
-        <div class="split-sub" data-sub></div>
-      </div>
-      <div class="split" data-key="def">
-        <div class="split-head"><span><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Obrana</span><b data-pct>10 %</b></div>
-        <input type="range" min="0" max="100" value="10" />
+        <div class="split-head"><span><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</span><b data-pct>25 %</b></div>
+        <input type="range" min="0" max="100" value="25" />
         <div class="split-sub" data-sub></div>
       </div>
       <div id="warn-capital" class="warn hidden"></div>
@@ -610,7 +600,7 @@
           <h4>Jak vypadá tah hry</h4>
           <ol class="steps">
             <li><b>Vyděláváš</b> – území ti každou sekundu přináší body.</li>
-            <li><b>Rozdělíš příjem</b> mezi armádu, zlato a obranu (levý panel).</li>
+            <li><b>Rozdělíš příjem</b> mezi armádu a zlato (levý panel).</li>
             <li><b>Útočíš</b> na neutrální či cizí území a stavíš budovy.</li>
             <li><b>Domlouváš se</b> se spojenci a hlídáš hranice.</li>
           </ol>
@@ -631,21 +621,18 @@
         <section data-panel="income" hidden>
           <h3><svg class="h-icon" aria-hidden="true"><use href="#h-income"/></svg>Příjem a obrana</h3>
           <p>Každou sekundu vyprodukuješ body podle velikosti a kvality území. Levý panel určuje, kam jdou:</p>
-          <div class="cards3">
+          <div class="cards2">
             <div class="mini res-troops"><b><svg class="ri ri-troops" aria-hidden="true"><use href="#r-troops"/></svg> Armáda</b><span>Noví vojáci až do maxima. Zásoba navíc roste o malý úrok.</span></div>
-            <div class="mini res-gold"><b><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</b><span>Zlato na stavby.</span></div>
-            <div class="mini res-def"><b><svg class="ri ri-def" aria-hidden="true"><use href="#r-def"/></svg> Obrana</b><span>Opevnění zdražuje útoky na tebe až o 80 %.</span></div>
+            <div class="mini res-gold"><b><svg class="ri ri-gold" aria-hidden="true"><use href="#r-gold"/></svg> Ekonomika</b><span>Zlato na stavby, včetně vojenských základen.</span></div>
           </div>
-          <h4>Jak funguje opevnění</h4>
+          <h4>Jak se bránit</h4>
           <ul class="plain">
-            <li>Body se rozpočítávají jen na <b>frontu</b> – tvé hexy na hranici s hráči, kteří tě můžou napadnout.</li>
-            <li>Nepočítá se hranice s neutrální zemí, pobřeží, spojenci ani hráči s platným paktem o neútočení.</li>
-            <li>Při příměří nebo vypovězeném paktu se hranice už počítá – útok může brzy přijít.</li>
-            <li><b>Kratší fronta = silnější obrana.</b> Vyplatí se kompaktní tvar a hranice za horami nebo mořem.</li>
+            <li><b>Vojáci doma.</b> Cena útoku na tebe roste s počtem tvých vojáků na hex. Kdo všechno pošle do útoku, je doma slabý.</li>
+            <li><b>Vojenské základny</b> zvýší cenu dobytí tvých hexů do vzdálenosti 2 na 2,5×; překrývající se základny se sčítají (max ×3,5). Stav je tam, kde hrozí útok.</li>
+            <li><b>Terén.</b> Hory, kopce, lesy a obsazené průsmyky se dobývají dráž. Vyplatí se hranice za horami nebo mořem.</li>
           </ul>
-          <p>Cena útoku na hráče roste s počtem jeho vojáků na hex. Malý, hustě bráněný stát je tvrdý oříšek.</p>
           <h4>Barevná záře na hranici</h4>
-          <p>Ukazuje poměr sil se sousedem na daném úseku (vojáci, terén, opevnění, vojenské základny):</p>
+          <p>Ukazuje poměr sil se sousedem na daném úseku (vojáci, terén, vojenské základny):</p>
           <div class="legend">
             <span><i style="background:#22c55e"></i>jsi výrazně silnější</span>
             <span><i style="background:#d4b000"></i>vyrovnané</span>
@@ -668,9 +655,9 @@
         <section data-panel="supply" hidden>
           <h3><svg class="h-icon" aria-hidden="true"><use href="#h-crown"/></svg>Hlavní město a zásobování</h3>
           <p>Tvůj startovní hex je <b>hlavní město</b> (korunka na mapě).</p>
-          <div class="callout warn"><b>Když ho nepřítel dobude:</b> 60 s máš poloviční produkci, většina opevnění se rozpadne a hlavní město se přesune doprostřed tvého největšího území.</div>
+          <div class="callout warn"><b>Když ho nepřítel dobude:</b> 60 s máš poloviční produkci a hlavní město se přesune doprostřed tvého největšího území.</div>
           <h4><svg class="ri" aria-hidden="true"><use href="#h-cut"/></svg>Odříznuté území</h4>
-          <p>Území, které není po souši spojené s hlavním městem, je <b>odříznuté</b> (šrafované): nevynáší a nemá bonus opevnění. Kapsa s přístavem je zásobovaná po moři, pokud přístav máš i v hlavním území.</p>
+          <p>Území, které není po souši spojené s hlavním městem, je <b>odříznuté</b> (šrafované): nevynáší a nekryjí ho vojenské základny. Kapsa s přístavem je zásobovaná po moři, pokud přístav máš i v hlavním území.</p>
           <h4><svg class="ri" aria-hidden="true"><use href="#h-lock"/></svg>Obklíčení</h4>
           <p>Kapsa obklopená jen nepřáteli (bez neutrální země a spojenců) je <b>obklíčená</b> – bliká a po odpočtu se vzdá tomu, kdo ji obklíčil. Zachráníš ji, když ji znovu propojíš s hlavním městem.</p>
           <div class="callout tip"><b>Tip:</b> obkličuj soupeře přes úzká místa!</div>

@@ -316,17 +316,13 @@ select:disabled { opacity: 0.7; }
 #st-gold .stat-label { color: rgba(27, 19, 5, 0.72); }
 #st-gold .ri-gold { color: #1b1305; --ic-acc: #fff3d0; }
 #st-gold .stat-inc { font-size: 13px; font-weight: 500; color: #5a3a08; }
-/* Obrana a území: plné barevné karty */
-#topbar #st-def, #topbar #st-land { border: none; border-radius: 8px; margin-left: 6px; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 8px rgba(0, 0, 0, 0.25); }
-#topbar #st-def:hover, #topbar #st-land:hover { filter: brightness(1.08); }
-#st-def { background: linear-gradient(160deg, #4f92dc, #2a5c9c); }
+/* Území: plná barevná karta */
+#topbar #st-land { border: none; border-radius: 8px; margin-left: 6px; color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 2px 8px rgba(0, 0, 0, 0.25); }
+#topbar #st-land:hover { filter: brightness(1.08); }
 #st-land { background: linear-gradient(160deg, #f08a4b, #c2511d); }
-#st-def .stat-label { color: rgba(232, 243, 255, 0.8); }
 #st-land .stat-label, #st-land .stat-value .muted { color: rgba(255, 238, 226, 0.82); }
-#st-def .ri-def { color: #fff; --ic-acc: #cfe4fb; }
 #st-land .ri-land { color: #fff; --ic-acc: #ffd9bf; }
-#st-def .bar, #st-land .bar { background: rgba(0, 0, 0, 0.28); }
-#st-def .bar > div { background: #cfe4fb; }
+#st-land .bar { background: rgba(0, 0, 0, 0.28); }
 #st-land .bar > div { background: #ffe2cc; }
 #topbar #st-land + .stat { border-left: none; margin-left: 6px; }
 .stat.full #v-troops { color: var(--accent-2); }
@@ -891,17 +887,10 @@ table.keys kbd { margin-right: 3px; }
 .chip-def .ri { color: var(--def-2); --ic-acc: var(--def); }
 .chip-land { background: rgba(239, 125, 60, 0.16); border-color: rgba(239, 125, 60, 0.55); color: var(--land-2); }
 .chip-land .ri { color: var(--land-2); --ic-acc: var(--land); }
-.split[data-key=def] input[type='range'] { accent-color: var(--def); }
-.dt.def { background: rgba(74, 144, 226, 0.14); box-shadow: inset 0 0 0 1px rgba(74, 144, 226, 0.45); }
 .dt.land { background: rgba(239, 125, 60, 0.14); box-shadow: inset 0 0 0 1px rgba(239, 125, 60, 0.45); }
-.dt.def span, .dt.land span { display: flex; align-items: center; gap: 3px; }
-.dt.def span, .dt.def b { color: var(--def-2); }
+.dt.land span { display: flex; align-items: center; gap: 3px; }
 .dt.land span, .dt.land b { color: var(--land-2); }
-.dt.def span .ri { width: 12px; height: 12px; color: var(--def-2); --ic-acc: var(--def); }
 .dt.land span .ri { width: 12px; height: 12px; color: var(--land-2); --ic-acc: var(--land); }
-.mini.res-def { background: rgba(74, 144, 226, 0.1); border-color: rgba(74, 144, 226, 0.45); }
-.mini.res-def b { color: var(--def-2); }
-.mini.res-def .ri { color: var(--def-2); --ic-acc: var(--def); }
 
 /* Vlastní ikony budov a míst v textu (map-icons.js) */
 .mi { width: 1.3em; height: 1.3em; vertical-align: -0.3em; }

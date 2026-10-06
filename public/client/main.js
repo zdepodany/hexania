@@ -45,7 +45,7 @@ const G = {
   pockets: [], // odříznuté kapsy ze serveru: { o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }
   players: [], pid: -1, attacks: [], boats: [], phase: '', paused: false, canPause: false, time: 0, startIn: -1, settings: {},
   buildingList: [], hover: -1, hoverAttack: -1, mode: 'select', pct: 0.4, selected: -1, result: null,
-  split: { army: 70, eco: 20, def: 10 },
+  split: { army: 75, eco: 25 },
   laterReqs: new Set(), // nabídky odložené tlačítkem „Později“, klíč `ally:id` / `pact:id`
   myBorder: new Set(),
   ownerVer: 0, // roste s každou změnou vlastníků (klíč pro cache v reachable)
@@ -534,7 +534,7 @@ function applyTick(m, initial) {
   for (const k of G.laterReqs) if (!live.has(k)) G.laterReqs.delete(k);
   G.attacks = m.at;
   G.boats = m.bo;
-  renderer.frontDirty = true; // vojáci i opevnění se mění každý tick → přebarvit hranici
+  renderer.frontDirty = true; // vojáci se mění každý tick → přebarvit hranici
   renderer.updateBoats(m.bo);
   // lodě mířící na mé území hlásíme už během plavby, v místě přistání
   if (watch) {
@@ -587,13 +587,12 @@ function focusMe() {
 
 function rates(p) {
   const s = G.split;
-  const tot = s.army + s.eco + s.def || 1;
+  const tot = s.army + s.eco || 1;
   const spd = G.phase === 'play' ? SPEEDS[G.settings.speed] || 1 : 0;
   const full = G.phase === 'play' && p.tr >= p.mx;
   return {
     army: full ? 0 : troopRate(p.pr * s.army / tot, p.fa, p.ba, p.tr) * spd,
     gold: goldRate(p.pr * s.eco / tot, p.mn, p.fa, p.ci, p.po) * spd,
-    def: (p.pr * s.def / tot) * R.DEF_RATE * spd,
     full,
   };
 }
@@ -633,8 +632,6 @@ function updateHud() {
     $('#st-troops').classList.toggle('near', !r.full && p.tr >= p.mx * 0.9);
     $('#v-gold').textContent = fmt(p.g);
     $('#v-gold-inc').textContent = `+${num1(r.gold)}/s`;
-    $('#v-def').textContent = `+${p.d} %`;
-    $('#bar-def').style.width = pctOf(p.d, R.DEF_MAX_BONUS * 100) + '%';
     const land = pctOf(p.l, G.landTotal);
     $('#v-land').textContent = `${num1(land)} %`;
     $('#bar-land').style.width = Math.min(100, pctOf(land, G.settings.winPct)) + '%';
@@ -648,8 +645,6 @@ function updateHud() {
       $('#v-prod').textContent = `· ${num1(p.pr * (SPEEDS[G.settings.speed] || 1))} bodů/s`;
       setHTML($('.split[data-key=army] [data-sub]'), r.full ? 'armáda je plná' : `${chip('troops', `+${num1(r.army)}/s`)} nových vojáků`);
       setHTML($('.split[data-key=eco] [data-sub]'), `${chip('gold', `+${num1(r.gold)}/s`)} na stavby`);
-      setHTML($('.split[data-key=def] [data-sub]'), p.d >= R.DEF_MAX_BONUS * 100 - 0.5
-        ? `${chip('def', `+${p.d} %`)} – opevnění je na maximu` : `${chip('def', `+${p.d} %`)} z max. ${R.DEF_MAX_BONUS * 100} %, fronta ${p.fr} hexů`);
       const wc = $('#warn-capital');
       wc.classList.toggle('hidden', !p.cl);
       if (p.cl) setHTML(wc, `${ic('h-crown')} Ztratil jsi hlavní město – produkce je ještě ${p.cl} s poloviční.`);
@@ -868,7 +863,7 @@ function renderSide() {
       ${rep}
       <div class="diplo-tiles">
         ${tile(`${rIcon('land')} Území`, `${num1(pctOf(q.l, G.landTotal))} %`, '', 'land')}${tile(`${rIcon('troops')} Vojáci`, fmt(q.tr), '', 'troops')}
-        ${tile('Na hex', num1(dens))}${tile(`${rIcon('def')} Opevnění`, `+${q.d} %`, `Fronta: ${q.fr} hexů na hranici s hráči, kteří ho můžou napadnout`, 'def')}
+        ${tile('Na hex', num1(dens))}${tile('Produkce', `${num1(q.pr * (SPEEDS[G.settings.speed] || 1))}/s`)}
       </div>
       <div class="diplo-blds">
         <span title="Města">${bIcon('city')} <b>${q.c.city}</b></span><span title="Vojenské základny">${bIcon('fort')} <b>${q.c.fort}</b></span>
@@ -1010,7 +1005,7 @@ function tooltipHtml(i) {
   const cut = G.cut[i] === 1;
   if (cut) {
     const pk = G.pockets.find((x) => x.h.includes(i));
-    h += '<div class="tt-row warnc">' + ic('h-cut') + ' Odříznuto od hlavního města – nevynáší, bez opevnění</div>';
+    h += '<div class="tt-row warnc">' + ic('h-cut') + ' Odříznuto od hlavního města – nevynáší, základny ho nekryjí</div>';
     if (pk && pk.to >= 0) h += `<div class="tt-row warnc">Obklíčeno hráčem ${esc(G.players[pk.to].name)} – vzdá se za ${Math.max(0, Math.ceil(pk.end - G.time))} s</div>`;
   }
 
@@ -1023,7 +1018,7 @@ function tooltipHtml(i) {
   if (hat) return h + `<div class="tt-action warnc">Klik na zaměřovač = zrušit útok (vrátí se ${chip('troops', fmt(hat.tr))})</div>`;
 
   if (o === G.pid) {
-    const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort, cut);
+    const cost = hexCost(t, false, p.tr / Math.max(1, p.l), fort, cut);
     h += `<div class="tt-cost">Nepřítele stojí dobytí ${chip('troops', `~${fmt(cost)}`)}</div>`;
     if (G.mode === 'select') {
       // v režimu myši klik na vlastní území nic nedělá
@@ -1048,11 +1043,10 @@ function tooltipHtml(i) {
     mods.push(`neutrální území ×${num1(R.NEUTRAL_MULT)}`);
   } else {
     const dens = q.tr / Math.max(1, q.l);
-    cost = hexCost(t, false, dens, q.d / 100, fort, cut);
+    cost = hexCost(t, false, dens, fort, cut);
     mods.push(`${chip('troops', num1(dens))} na hex`);
-    if (q.d && !cut) mods.push(`opevnění ${chip('def', `+${q.d} %`)}`);
-    if (cut) mods.push('odříznuto – bez opevnění');
-    if (fort) {
+    if (cut && fort) mods.push('odříznuto – základny nekryjí');
+    else if (fort) {
       const what = [fort > forts ? 'průsmyk' : '', forts > 1 ? `${forts} základny` : forts ? 'základna' : ''].filter(Boolean).join(' + ');
       mods.push(`${what} ×${num1(fortMult(fort))}`);
     }
@@ -1132,7 +1126,7 @@ function estimateConquest(o, tg, troops) {
   while (heap.length) {
     const i = pop()[1];
     const cost = q
-      ? hexCost(terrain[i], false, defTr / Math.max(1, defLand), q.d / 100, fortCovered(i, owner, G.building, nb, G.site), G.cut[i] === 1)
+      ? hexCost(terrain[i], false, defTr / Math.max(1, defLand), fortCovered(i, owner, G.building, nb, G.site), G.cut[i] === 1)
       : hexCost(terrain[i], true);
     if (troops < cost) break;
     troops -= cost;
@@ -1427,7 +1421,7 @@ function setSplitValue(key, v) {
   for (const k of others) s[k] = sumO === 0 ? rest / others.length : (s[k] / sumO) * rest;
   s[key] = v;
   for (const k of others) s[k] = Math.round(s[k]);
-  const diff = 100 - (s.army + s.eco + s.def);
+  const diff = 100 - (s.army + s.eco);
   s[others[0]] += diff;
   syncSplitUI();
   sendSplit();
