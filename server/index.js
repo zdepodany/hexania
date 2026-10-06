@@ -26,7 +26,7 @@ const DEFAULT_SETTINGS = {
 };
 const CHOICES = {
   mapSize: Object.keys(MAP_SIZES),
-  mapType: ['continents', 'pangea', 'islands'],
+  mapType: ['continents', 'pangea', 'islands', 'world'],
   botLevel: ['easy', 'normal', 'hard', 'extreme'],
   speed: Object.keys(SPEEDS),
 };

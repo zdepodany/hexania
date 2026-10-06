@@ -1,5 +1,6 @@
 import { T, SITES } from '../shared/rules.js';
 import { buildNeighbors, hexDist } from '../shared/hex.js';
+import { worldSampler } from './world.js';
 
 export function mulberry32(seed) {
   let a = seed | 0;
@@ -47,6 +48,8 @@ const TYPES = {
   continents: { land: 0.5, cellDiv: 4, fall: 0.9, parts: { area: 1100, min: 2, max: 4, channel: 2, sizeVar: 0.15, margin: 0.2, spread: 0.95 } },
   pangea: { land: 0.56, cellDiv: 3, fall: 1.8 },
   islands: { land: 0.4, cellDiv: 7, fall: 0.5, parts: { area: 420, min: 5, max: 99, channel: 1.6, sizeVar: 0.6, margin: 0, spread: 0.75 } },
+  // pevnina podle skutečné mapy světa (server/world.js), šum jen zvlní pobřeží a krajinu
+  world: { world: true, cellDiv: 14, fall: 0, desert: 0.15 },
 };
 
 const SITE_MIN_DIST = 6;
@@ -166,6 +169,8 @@ export function generateMap({ w, h, type = 'continents', seed = 1 }) {
   const elev = fbm(rng, maxX, maxY, w / cfg.cellDiv, 5);
   const moist = fbm(rng, maxX, maxY, w / 5, 4);
   const shape = cfg.parts ? partsShape(rng, maxX, maxY, w, cfg.parts) : null;
+  const world = cfg.world ? worldSampler(w) : null;
+  const coastNoise = world ? fbm(rng, maxX, maxY, 4, 3) : null;
 
   const e = new Float32Array(N), m = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -179,17 +184,23 @@ export function generateMap({ w, h, type = 'continents', seed = 1 }) {
       e[i] = k === null ? -1 : e[i] * 0.6 + k * 0.9;
     }
     m[i] = moist(x, y);
+    if (world) {
+      const s = world((x + 0.25) / w, (r + 0.5) / h);
+      const coast = s.land - 0.5 + (coastNoise(x, y) - 0.5) * 0.3; // jemný šum na hraně pobřeží
+      e[i] = coast < 0 ? coast - 0.5 : 0.05 + coast * 0.2 + (e[i] - 0.5) * 0.4 + s.ridge;
+      m[i] = m[i] * 0.5 + s.wet * 0.8 - s.dry * 0.9;
+    }
     if (c === 0 || r === 0 || c === w - 1 || r === h - 1) e[i] = -1;
   }
 
   const terrain = new Uint8Array(N);
-  const seaLevel = quantile(e, 1 - cfg.land);
+  const seaLevel = cfg.world ? 0 : quantile(e, 1 - cfg.land);
   const landE = [], landM = [];
   for (let i = 0; i < N; i++) if (e[i] >= seaLevel) { landE.push(e[i]); landM.push(m[i]); }
   const mountainLevel = quantile(landE, 0.92);
   const hillLevel = quantile(landE, 0.8);
   const forestLevel = quantile(landM, 0.7);
-  const desertLevel = quantile(landM, 0.1);
+  const desertLevel = quantile(landM, cfg.desert ?? 0.1);
 
   for (let i = 0; i < N; i++) {
     if (e[i] < seaLevel) terrain[i] = T.WATER;

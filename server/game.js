@@ -4,11 +4,22 @@ import {
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
+import { WORLD_ASPECT } from './world-proj.js';
 import { botThink, botOnAllyRequest, botOnPactRequest } from './bot.js';
 
 export const CHEATS = ['motherlode', 'aezakmi', 'fps', 'joey', 'allwin'];
 
 export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86] };
+// Svět má jen ~⅓ pevniny a pevný poměr stran, proto je při stejné velikosti větší a o něco víc pevniny
+const WORLD_AREA = 1.9;
+
+/** Rozměry mapy [w, h] podle velikosti a typu */
+export function mapDims(size, type) {
+  const [w, h] = MAP_SIZES[size] || MAP_SIZES.medium;
+  if (type !== 'world') return [w, h];
+  const ww = Math.round(Math.sqrt(w * h * WORLD_AREA * WORLD_ASPECT * 0.866));
+  return [ww, Math.round(ww / (WORLD_ASPECT * 0.866))];
+}
 
 const BOT_NAMES = [
   'Bohemie', 'Morava', 'Slezsko', 'Vikingové', 'Kartágo', 'Byzanc', 'Mongolové', 'Sparta',
@@ -32,7 +43,7 @@ export class Game {
   constructor(settings, humans, emit) {
     this.settings = settings;
     this.emit = emit;
-    const [w, h] = MAP_SIZES[settings.mapSize] || MAP_SIZES.medium;
+    const [w, h] = mapDims(settings.mapSize, settings.mapType);
     this.w = w; this.h = h; this.N = w * h;
     this.seed = (Math.random() * 2 ** 31) | 0;
     const map = generateMap({ w, h, type: settings.mapType, seed: this.seed });

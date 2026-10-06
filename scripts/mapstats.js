@@ -1,11 +1,11 @@
 // Statistika ostrovů: node scripts/mapstats.js [typ] [velikost] [počet seedů]
 import { generateMap } from '../server/map.js';
-import { MAP_SIZES } from '../server/game.js';
+import { mapDims } from '../server/game.js';
 import { T } from '../shared/rules.js';
 import { buildNeighbors } from '../shared/hex.js';
 
 const [type = 'islands', size = 'medium', runs = '8'] = process.argv.slice(2);
-const [w, h] = MAP_SIZES[size];
+const [w, h] = mapDims(size, type);
 const nb = buildNeighbors(w, h);
 for (let s = 1; s <= +runs; s++) {
   const { terrain } = generateMap({ w, h, type, seed: s * 7919 });
