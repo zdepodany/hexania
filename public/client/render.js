@@ -754,9 +754,95 @@ export class Renderer {
       const to = [ax + (bx - ax) * f, ay + (by - ay) * f];
       const prev = this.boatPos.get(b.id);
       const from = prev ? this.currentBoat(prev, now) : to;
-      next.set(b.id, { from, to, t0: now, dir: bx - ax });
+      next.set(b.id, { from, to, t0: now, dir: bx - ax, dy: by - ay });
     }
     this.boatPos = next;
+  }
+
+  // loď: trup s kýlem, paluba, stěžeň s plachtou v barvě hráče, vlnící se kýl a pěna za zádí
+  drawBoat(ctx, x, y, bp, color, now, id) {
+    const dirX = bp.dir >= 0 ? 1 : -1;
+    const bob = this.fx ? Math.sin(now / 340 + id * 1.7) : 0;
+    ctx.save();
+    ctx.translate(x, y + bob * S * 0.05);
+    ctx.scale(dirX, 1);
+
+    // stín a pěna na hladině
+    ctx.fillStyle = 'rgba(0,20,40,0.28)';
+    ctx.beginPath(); ctx.ellipse(0, S * 0.5, S * 0.95, S * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    if (this.fx) {
+      const w = 0.5 + 0.5 * Math.sin(now / 160 + id);
+      ctx.strokeStyle = `rgba(255,255,255,${0.35 + 0.2 * w})`;
+      ctx.lineWidth = Math.max(1, S * 0.07);
+      ctx.lineCap = 'round';
+      for (let k = 0; k < 3; k++) {
+        const len = S * (0.5 + 0.35 * k) * (0.8 + 0.2 * w);
+        ctx.beginPath();
+        ctx.moveTo(-S * 0.85 - k * S * 0.12, S * (0.28 + k * 0.1));
+        ctx.lineTo(-S * 0.85 - len, S * (0.3 + k * 0.1) + (k - 1) * S * 0.04);
+        ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = Math.max(1, S * 0.08);
+    ctx.beginPath();
+    ctx.moveTo(-S * 0.7, S * 0.5); ctx.quadraticCurveTo(0, S * 0.62, S * 0.8, S * 0.46);
+    ctx.stroke();
+
+    // trup (špičatý příď vpravo)
+    const hull = ctx.createLinearGradient(0, 0, 0, S * 0.5);
+    hull.addColorStop(0, '#8a5a30'); hull.addColorStop(1, '#4e301a');
+    ctx.fillStyle = hull;
+    ctx.strokeStyle = 'rgba(20,10,0,0.9)';
+    ctx.lineWidth = Math.max(1, S * 0.07);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-S * 0.85, 0);
+    ctx.lineTo(S * 0.7, 0);
+    ctx.quadraticCurveTo(S * 1.0, S * 0.02, S * 1.12, -S * 0.14);   // zdvižený příď
+    ctx.quadraticCurveTo(S * 0.95, S * 0.42, S * 0.4, S * 0.5);
+    ctx.lineTo(-S * 0.55, S * 0.5);
+    ctx.quadraticCurveTo(-S * 0.85, S * 0.38, -S * 0.85, 0);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // pruh v barvě hráče podél boku
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(-S * 0.82, S * 0.06); ctx.lineTo(S * 0.82, S * 0.06);
+    ctx.quadraticCurveTo(S * 0.9, S * 0.13, S * 0.8, S * 0.2);
+    ctx.lineTo(-S * 0.78, S * 0.2); ctx.closePath(); ctx.fill();
+    // paluba a zábradlí
+    ctx.fillStyle = '#d9b680';
+    ctx.beginPath(); ctx.ellipse(0, -S * 0.02, S * 0.8, S * 0.1, 0, 0, Math.PI * 2); ctx.fill();
+
+    // stěžeň
+    ctx.strokeStyle = '#3a2512';
+    ctx.lineWidth = Math.max(1.2, S * 0.09);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -S * 1.25); ctx.stroke();
+    // hlavní plachta (nadmutá)
+    const flap = this.fx ? Math.sin(now / 260 + id) * S * 0.05 : 0;
+    ctx.fillStyle = '#f6f1e4';
+    ctx.strokeStyle = 'rgba(40,30,20,0.8)';
+    ctx.lineWidth = Math.max(1, S * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(S * 0.05, -S * 1.2);
+    ctx.quadraticCurveTo(S * (0.8 + 0.1), -S * 0.75 + flap, S * 0.7, -S * 0.22);
+    ctx.lineTo(S * 0.05, -S * 0.22);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    // znak hráče na plachtě
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(S * 0.32, -S * 0.68, S * 0.17, 0, Math.PI * 2); ctx.fill();
+    // zadní kosatka
+    ctx.fillStyle = shade(color, 0.85);
+    ctx.beginPath();
+    ctx.moveTo(-S * 0.05, -S * 1.0); ctx.lineTo(-S * 0.62, -S * 0.25); ctx.lineTo(-S * 0.05, -S * 0.25);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    // vlajka na stěžni
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -S * 1.25); ctx.lineTo(-S * 0.38, -S * (1.17 + (this.fx ? 0.03 * Math.sin(now / 120 + id) : 0))); ctx.lineTo(0, -S * 1.08);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
   }
 
   currentBoat(bp, now) {
@@ -1065,23 +1151,8 @@ export class Renderer {
       const bp = this.boatPos.get(b.id);
       if (!bp) continue;
       const [x, y] = this.currentBoat(bp, now);
-      const color = G.players[b.o].color;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = shade(color, 0.7);
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(-S * 0.8, 0); ctx.lineTo(S * 0.8, 0); ctx.lineTo(S * 0.5, S * 0.45); ctx.lineTo(-S * 0.5, S * 0.45);
-      ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(0, -S * 0.95); ctx.lineTo(S * 0.55 * (bp.dir >= 0 ? 1 : -1), -S * 0.1); ctx.lineTo(0, -S * 0.1);
-      ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      ctx.restore();
-      this.text(ctx, fmt(b.tr), x, y - S * 1.35, S * 0.75, '#fff');
+      this.drawBoat(ctx, x, y, bp, G.players[b.o].color, now, b.id);
+      this.text(ctx, fmt(b.tr), x, y - S * 1.7, S * 0.75, '#fff');
     }
 
     this.drawAttackLabels(ctx, now);
