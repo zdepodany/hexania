@@ -48,6 +48,18 @@ export const FRONT_ALPHA = 0.8;
 
 const hash = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
 
+/** Chaikinovo vyhlazení lomené čáry bodů [x, y, šířka]; krajní body zůstanou na místě. */
+function chaikin(pts) {
+  if (pts.length < 3) return pts;
+  const out = [pts[0]];
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const a = pts[k], b = pts[k + 1];
+    out.push(a.map((v, j) => v * 0.75 + b[j] * 0.25), a.map((v, j) => v * 0.25 + b[j] * 0.75));
+  }
+  out.push(pts[pts.length - 1]);
+  return out;
+}
+
 // Ozdoby terénu (stromky, hory, kopce) jako malá předkreslená plátna ve stylu scén budov:
 // obrys, světlo zleva shora, stín doprava. Rozměry jsou v poloměrech hexu, `base` = poměr
 // výšky plátna, kde objekt stojí na zemi.
@@ -456,6 +468,90 @@ export class Renderer {
     for (const [dx, dy, sp, sc] of items) this.stamp(ctx, sp, x + dx * S, y + dy * S, sc);
   }
 
+  /**
+   * Řeky: hladké křivky přes (mírně posunuté) středy hexů toku, šířka roste s počtem hexů proti
+   * proudu včetně přítoků, u ústí se koryto rozšíří. Toky jsou od pramene k ústí a hlavní tok
+   * je v poli před svými přítoky, takže pozpátku jsou přítoky spočtené dřív než tok, do kterého se vlévají.
+   */
+  drawRivers(ctx) {
+    const { rivers, terrain } = this.G;
+    const inflow = new Map();
+    const lines = [];
+    const mouths = new Set(); // hrany pobřeží (hex * 6 + směr), kudy řeka ústí do moře
+    // posun bodu uvnitř hexu, stejný pro všechny toky, aby soutok seděl přesně na hlavní řece
+    const point = (i) => {
+      const [x, y] = this.center(i);
+      const a = hash(i * 17 + 3) * Math.PI * 2, r = hash(i * 23 + 5) * S * 0.24;
+      return [x + Math.cos(a) * r, y + Math.sin(a) * r];
+    };
+    for (let p = rivers.length - 1; p >= 0; p--) {
+      const path = rivers[p];
+      const pts = [];
+      let acc = 0;
+      path.forEach((i, k) => {
+        const last = k === path.length - 1;
+        if (!last) acc += 1 + (inflow.get(i) || 0);
+        let x, y;
+        if (last && terrain[i] === T.WATER) {
+          // ústí: koryto končí přesně na hraně pobřeží, dál pokračuje nálevka do moře
+          const [px, py] = this.center(path[k - 1]), [cx, cy] = this.center(i);
+          x = (px + cx) / 2; y = (py + cy) / 2;
+        } else [x, y] = point(i);
+        const width = S * (0.12 + 0.36 * Math.min(1, Math.sqrt(acc / 45)));
+        const toSea = terrain[path[path.length - 1]] === T.WATER;
+        pts.push([x, y, toSea && last ? width * 2 : toSea && k === path.length - 2 ? width * 1.25 : width]);
+      });
+      const end = path[path.length - 1];
+      inflow.set(end, (inflow.get(end) || 0) + acc);
+      const mouth = terrain[end] === T.WATER;
+      if (mouth) {
+        const land = path[path.length - 2];
+        for (let d = 0; d < 6; d++) if (this.G.nb[land * 6 + d] === end) mouths.add(land * 6 + d);
+      }
+      lines.push({ pts: chaikin(chaikin(pts)), mouth });
+    }
+    ctx.lineJoin = 'round';
+    // nejdřív tmavší břehy všech toků, pak voda, aby soutoky splynuly; u ústí rovný konec na pobřeží
+    for (const [color, extra] of [[shade(TERRAIN[T.RIVER].color, 0.62), 2.4], [TERRAIN[T.RIVER].color, 0]]) {
+      ctx.strokeStyle = color;
+      for (const { pts, mouth } of lines) {
+        // břehy se těsně před ústím ztratí, koryto se otevře do moře
+        const n = mouth && extra ? pts.length - 2 : pts.length;
+        for (let k = 1; k < n; k++) {
+          ctx.lineCap = mouth && k === n - 1 ? 'butt' : 'round';
+          ctx.lineWidth = (pts[k - 1][2] + pts[k][2]) / 2 + extra;
+          ctx.beginPath();
+          ctx.moveTo(pts[k - 1][0], pts[k - 1][1]);
+          ctx.lineTo(pts[k][0], pts[k][1]);
+          ctx.stroke();
+        }
+      }
+    }
+    // nálevka ústí: koryto se rozšiřuje do moře a barva řeky se v něm postupně rozpustí
+    for (const { pts, mouth } of lines) {
+      if (!mouth) continue;
+      const [ax, ay] = pts[pts.length - 2], [mx, my, mw] = pts[pts.length - 1];
+      const len = Math.hypot(mx - ax, my - ay) || 1;
+      const dx = (mx - ax) / len, dy = (my - ay) / len;
+      const px = -dy, py = dx, reach = S * 1.1, back = 0.5;
+      const sx = mx - dx * back, sy = my - dy * back;
+      const ex = mx + dx * reach, ey = my + dy * reach;
+      const grad = ctx.createLinearGradient(sx, sy, ex, ey);
+      grad.addColorStop(0, TERRAIN[T.RIVER].color);
+      grad.addColorStop(0.3, rgba(TERRAIN[T.RIVER].color, 0.55));
+      grad.addColorStop(1, rgba('#4a90bf', 0));
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(sx + px * mw / 2, sy + py * mw / 2);
+      ctx.quadraticCurveTo(mx + dx * reach * 0.45 + px * mw * 0.6, my + dy * reach * 0.45 + py * mw * 0.6, ex + px * mw * 1.25, ey + py * mw * 1.25);
+      ctx.lineTo(ex - px * mw * 1.25, ey - py * mw * 1.25);
+      ctx.quadraticCurveTo(mx + dx * reach * 0.45 - px * mw * 0.6, my + dy * reach * 0.45 - py * mw * 0.6, sx - px * mw / 2, sy - py * mw / 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    return mouths;
+  }
+
   drawTerrain() {
     const G = this.G;
     const { w, h, terrain, nb } = G;
@@ -487,7 +583,7 @@ export class Renderer {
       const j = hash(i);
       let color;
       if (t === T.WATER) color = mix('#4a90bf', '#1b4468', Math.min(1, (Math.min(depth[i], 6) - 1) / 5));
-      else if (t === T.RIVER) color = shade(TERRAIN[T.PLAINS].color, 1.04 + j * 0.05);
+      else if (t === T.RIVER) color = shade('#95c862', 0.97 + j * 0.06); // úrodná niva
       else color = shade(TERRAIN[t].color, 0.93 + j * 0.12);
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -506,23 +602,7 @@ export class Renderer {
     }
     ctx.stroke();
 
-    // řeky – lomené čáry po skutečném toku, ústí končí na hraně moře
-    ctx.strokeStyle = TERRAIN[T.RIVER].color;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = S * 0.42;
-    ctx.beginPath();
-    for (const path of G.rivers) {
-      path.forEach((i, k) => {
-        let [x, y] = this.center(i);
-        if (k === path.length - 1 && terrain[i] === T.WATER) {
-          const [px, py] = this.center(path[k - 1]);
-          x = (x + px) / 2; y = (y + py) / 2;
-        }
-        if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-    }
-    ctx.stroke();
+    const mouths = this.drawRivers(ctx);
 
     // dekorace terénu
     const trees = decorSprites(this.res);
@@ -572,7 +652,7 @@ export class Renderer {
       const [x, y] = this.center(i);
       for (let d = 0; d < 6; d++) {
         const n = nb[i * 6 + d];
-        if (n < 0 || terrain[n] !== T.WATER) continue;
+        if (n < 0 || terrain[n] !== T.WATER || mouths.has(i * 6 + d)) continue; // v ústí řeky pobřežní linka chybí
         const [a, b] = EDGE_CORNERS[d];
         ctx.moveTo(x + CORNERS[a][0], y + CORNERS[a][1]);
         ctx.lineTo(x + CORNERS[b][0], y + CORNERS[b][1]);

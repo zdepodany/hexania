@@ -159,6 +159,129 @@ function placeSites(rng, terrain, nb, w, landCount) {
   return site;
 }
 
+const RIVER_SHARE = 0.045; // podíl pevniny, kudy tečou řeky
+const RIVER_MIN = 5; // nejkratší samostatná řeka (hexů)
+const BRANCH_MIN = 3; // nejkratší přítok
+
+/** Min-halda indexů hexů podle klíče. */
+function minHeap() {
+  const idx = [], key = [];
+  return {
+    get size() { return idx.length; },
+    push(i, k) {
+      let p = idx.length;
+      idx.push(i); key.push(k);
+      while (p > 0) {
+        const q = (p - 1) >> 1;
+        if (key[q] <= k) break;
+        idx[p] = idx[q]; key[p] = key[q]; p = q;
+      }
+      idx[p] = i; key[p] = k;
+    },
+    pop() {
+      const top = idx[0];
+      const li = idx.pop(), lk = key.pop();
+      if (idx.length) {
+        let p = 0;
+        for (;;) {
+          let c = 2 * p + 1;
+          if (c >= idx.length) break;
+          if (c + 1 < idx.length && key[c + 1] < key[c]) c++;
+          if (key[c] >= lk) break;
+          idx[p] = idx[c]; key[p] = key[c]; p = c;
+        }
+        idx[p] = li; key[p] = lk;
+      }
+      return top;
+    },
+  };
+}
+
+/**
+ * Říční síť podle odtoku: „zaplavení“ od moře (priority flood) dá každému hexu pevniny směr odtoku
+ * po nejnižší cestě k moři (i přes bezodtoké prohlubně), pak se sečte, kolik deště do hexu steče
+ * shora. Řeky jsou hexy s největším průtokem – vznikají v horách, slévají se v přítoky a vždy
+ * dotečou do moře. Výšku zvlní jemný šum, aby toky v rovině meandrovaly.
+ * Vrací toky (pole indexů od pramene k ústí); poslední prvek je mořský hex nebo hex hlavní řeky,
+ * do které se přítok vlévá. Hlavní tok je v poli vždy před svými přítoky.
+ */
+function traceRivers(rng, terrain, nb, w, e, m, maxX, maxY) {
+  const N = terrain.length;
+  const wiggle = fbm(rng, maxX, maxY, 5, 3);
+  const z = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const r = (i / w) | 0;
+    z[i] = e[i] + (wiggle((i % w) + 0.5 * (r & 1), r * 0.866) - 0.5) * 0.16;
+  }
+
+  const down = new Int32Array(N).fill(-1);
+  const level = new Float32Array(N);
+  const done = new Uint8Array(N);
+  const order = [];
+  const heap = minHeap();
+  for (let i = 0; i < N; i++) if (terrain[i] === T.WATER) { done[i] = 1; level[i] = -Infinity; heap.push(i, -Infinity); }
+  while (heap.size) {
+    const cur = heap.pop();
+    for (let d = 0; d < 6; d++) {
+      const n = nb[cur * 6 + d];
+      if (n < 0 || done[n]) continue;
+      done[n] = 1;
+      down[n] = cur;
+      level[n] = Math.max(z[n], level[cur] + 1e-4);
+      heap.push(n, level[n]);
+      order.push(n);
+    }
+  }
+
+  // průtok: déšť (víc ve vlhku a v horách) stéká po směru odtoku
+  const flow = new Float32Array(N);
+  for (const i of order) {
+    const t = terrain[i];
+    flow[i] = t === T.DESERT ? 0.15 : 0.4 + Math.min(1, Math.max(0, m[i])) + (t === T.MOUNTAIN ? 0.8 : t === T.HILLS ? 0.4 : 0);
+  }
+  for (let k = order.length - 1; k >= 0; k--) {
+    const i = order[k];
+    if (terrain[down[i]] !== T.WATER) flow[down[i]] += flow[i];
+  }
+  if (!order.length) return [];
+  const limit = quantile(order.map((i) => flow[i]), 1 - RIVER_SHARE);
+  const wet = (i) => i >= 0 && terrain[i] !== T.WATER && flow[i] >= limit;
+
+  // od ústí proti proudu: hlavní tok vede přítokem s největším průtokem, ostatní jsou přítoky
+  const rivers = [];
+  const queue = [];
+  for (const i of order) if (wet(i) && terrain[down[i]] === T.WATER) queue.push(i);
+  queue.sort((a, b) => flow[b] - flow[a]);
+  for (let q = 0; q < queue.length; q++) {
+    const mouth = queue[q];
+    if (terrain[down[mouth]] !== T.WATER && terrain[down[mouth]] !== T.RIVER) continue; // vlévá se do zahozeného toku
+    const path = [mouth], branches = [];
+    for (let cur = mouth; ;) {
+      const ups = [];
+      for (let d = 0; d < 6; d++) {
+        const n = nb[cur * 6 + d];
+        if (n >= 0 && down[n] === cur && wet(n)) ups.push(n);
+      }
+      if (!ups.length) break;
+      ups.sort((a, b) => flow[b] - flow[a]);
+      branches.push(...ups.slice(1));
+      path.push(ups[0]);
+      cur = ups[0];
+    }
+    path.reverse();
+    while (path.length && terrain[path[0]] === T.MOUNTAIN) path.shift(); // pramen až pod horami
+    const tributary = terrain[down[mouth]] !== T.WATER;
+    if (path.length < (tributary ? BRANCH_MIN : RIVER_MIN)) continue;
+    for (const i of path) terrain[i] = T.RIVER;
+    path.push(down[mouth]);
+    rivers.push(path);
+    // přítoky zpracuj až po hlavním toku, větší dřív
+    branches.sort((a, b) => flow[b] - flow[a]);
+    queue.push(...branches);
+  }
+  return rivers;
+}
+
 /** Vygeneruje terén (Uint8Array hodnot T.*), toky řek (pole indexů od pramene k ústí) a zajímavá místa. */
 export function generateMap({ w, h, type = 'continents', seed = 1 }) {
   const cfg = TYPES[type] || TYPES.continents;
@@ -229,37 +352,7 @@ export function generateMap({ w, h, type = 'continents', seed = 1 }) {
     else if (!water && comp.length < 5) for (const j of comp) terrain[j] = T.WATER;
   }
 
-  // Řeky: z hor tečou do nejnižšího souseda, dokud nedorazí k moři
-  const riverCount = Math.round(N / 450);
-  const rivers = [];
-  for (let k = 0; k < riverCount; k++) {
-    let start = -1;
-    for (let t = 0; t < 80; t++) {
-      const i = Math.floor(rng() * N);
-      if (terrain[i] === T.MOUNTAIN || terrain[i] === T.HILLS) { start = i; break; }
-    }
-    if (start < 0) continue;
-    const path = [];
-    const visited = new Set([start]);
-    let cur = start, reachedSea = false, mouth = -1;
-    for (let step = 0; step < 90; step++) {
-      let best = -1, bestE = Infinity;
-      for (let d = 0; d < 6; d++) {
-        const n = nb[cur * 6 + d];
-        if (n < 0 || visited.has(n)) continue;
-        if (terrain[n] === T.WATER || terrain[n] === T.RIVER) { reachedSea = true; mouth = n; break; }
-        if (e[n] < bestE) { bestE = e[n]; best = n; }
-      }
-      if (reachedSea || best < 0) break;
-      visited.add(best);
-      path.push(best);
-      cur = best;
-    }
-    if (path.length < 4) continue;
-    for (const i of path) terrain[i] = T.RIVER;
-    if (mouth >= 0) path.push(mouth);
-    rivers.push(path);
-  }
+  const rivers = traceRivers(rng, terrain, nb, w, e, m, maxX, maxY);
 
   let landCount = 0;
   for (let i = 0; i < N; i++) if (terrain[i] !== T.WATER) landCount++;
