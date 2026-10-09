@@ -75,7 +75,7 @@ const GFX_NAMES = { high: 'Vysoká', medium: 'Střední', low: 'Nízká' };
 const gfx = (() => {
   let saved = {};
   try { saved = JSON.parse(store.get('hx_gfx', '{}')) || {}; } catch { /* poškozený záznam → výchozí */ }
-  const g = { preset: 'high', ...GFX_PRESETS.high, frontPrev: 'glow', renderer: 'gl', auto: true, ...saved };
+  const g = { preset: 'high', ...GFX_PRESETS.high, frontPrev: 'glow', renderer: 'gl', auto: true, tips: 'off', ...saved };
   if (!saved.front && store.get('hx_front', 'on') === 'off') g.front = 'off'; // dřívější přepínač klávesou B
   return g;
 })();
@@ -1272,6 +1272,7 @@ function updateTooltip() {
   if (G.hover < 0 || screen !== 'game') { setCursorAct(); return tt.classList.add('hidden'); }
   tt.innerHTML = tooltipHtml(G.hover);
   setCursorAct();
+  if (gfx.tips !== 'on') return tt.classList.add('hidden'); // HTML se počítá dál, nastavuje kurzor a náhled útoku
   tt.classList.remove('hidden');
   const r = tt.getBoundingClientRect();
   let x = mouse.x + 18, y = mouse.y + 18;
@@ -1503,6 +1504,7 @@ function setGfx(changes) {
   store.set('hx_gfx', JSON.stringify(gfx));
   applyGfx();
   renderGfx();
+  if (G.hover >= 0) updateTooltip();
 }
 
 function renderGfx() {

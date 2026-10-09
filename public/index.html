@@ -525,7 +525,7 @@
         <button class="icon-btn" id="btn-menu" title="Menu / pauza (Esc)"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
       </div>
       <div id="minimap-wrap" class="panel">
-        <div class="mm-head"><span>Mapa</span><button id="mm-toggle" class="mm-btn" title="Skrýt/zobrazit minimapu (M)">–</button></div>
+        <div class="mm-head"><span></span><button id="mm-toggle" class="mm-btn" title="Skrýt/zobrazit minimapu (M)">–</button></div>
         <canvas id="minimap"></canvas>
       </div>
     </div>
@@ -586,6 +586,10 @@
         <div class="gfx-row">
           <div class="gfx-desc"><span class="gfx-label">Efekty</span><span class="gfx-hint">Omezené = bez záblesků, pulzování a rázových vln.</span></div>
           <div class="seg" data-gfx-key="fx"><button data-v="full">Plné</button><button data-v="reduced">Omezené</button></div>
+        </div>
+        <div class="gfx-row">
+          <div class="gfx-desc"><span class="gfx-label">Popis hexu pod myší</span><span class="gfx-hint">Okno s detaily a cenou při najetí na políčko.</span></div>
+          <div class="seg" data-gfx-key="tips"><button data-v="on">Zapnuto</button><button data-v="off">Vypnuto</button></div>
         </div>
         <div class="gfx-row">
           <div class="gfx-desc"><span class="gfx-label">Vykreslování</span><span class="gfx-hint" id="gfx-renderer-hint"></span></div>
