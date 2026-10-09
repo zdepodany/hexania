@@ -1,6 +1,7 @@
 import { SQRT3, EDGE_CORNERS, pixelToHex, hexDist } from '/shared/hex.js';
 import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, R, buildError, hexCost, fortCovered } from '/shared/rules.js';
 import { MAP_ICONS } from './map-icons.js';
+import { SCENE_BOX, SITE_NEUTRAL, sceneVariants, sceneSprite, sceneFx } from './scenes.js';
 
 export const S = 14; // poloměr hexu ve světových jednotkách
 const CORNERS = Array.from({ length: 6 }, (_, k) => {
@@ -46,6 +47,197 @@ export const FRONT_GLOW = 2.2; // šířka záře v poloměrech hexu (polovina m
 export const FRONT_ALPHA = 0.8;
 
 const hash = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
+
+// Ozdoby terénu (stromky, hory, kopce) jako malá předkreslená plátna ve stylu scén budov:
+// obrys, světlo zleva shora, stín doprava. Rozměry jsou v poloměrech hexu, `base` = poměr
+// výšky plátna, kde objekt stojí na zemi.
+const TREE_LEAF = ['#4f8a3c', '#5b9a43', '#447c35'];
+const TREE_PINE = ['#2f6b3a', '#38774a'];
+let decorCache = null;
+function decorSprites(res) {
+  if (decorCache?.res === res) return decorCache;
+  const px = Math.max(8, Math.ceil(S * res * 1.5)); // trochu nadvzorkovat kvůli zoomu
+  const sprite = (W, H, base, draw, shadow = 'rgba(16,36,10,0.32)', sw = 0.19) => {
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(px * W);
+    c.height = Math.ceil(px * H);
+    const g = c.getContext('2d');
+    g.setTransform(px, 0, 0, px, px * W / 2, px * H * base);
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    // stín na zemi doprava
+    g.fillStyle = shadow;
+    g.beginPath(); g.ellipse(sw * 0.4, 0, sw, sw * 0.32, 0, 0, Math.PI * 2); g.fill();
+    draw(g);
+    return { c, ww: W * S, wh: H * S, base };
+  };
+  const make = (draw) => sprite(0.62, 0.78, 0.86, draw);
+  const OUTLINE = '#1f3a17';
+  const leaf = TREE_LEAF.map((col) => make((g) => {
+    g.strokeStyle = OUTLINE;
+    g.lineWidth = 0.028;
+    g.fillStyle = '#6b4a2a';
+    g.beginPath(); g.rect(-0.028, -0.16, 0.056, 0.16); g.fill(); g.stroke();
+    const blobs = [[0, -0.36, 0.16], [-0.11, -0.27, 0.12], [0.11, -0.26, 0.12], [0.02, -0.22, 0.12]];
+    g.beginPath();
+    for (const [bx, by, br] of blobs) { g.moveTo(bx + br, by); g.arc(bx, by, br, 0, Math.PI * 2); }
+    g.lineWidth = 0.05;
+    g.stroke();
+    g.fillStyle = shade(col, 0.82);
+    g.fill();
+    // osvětlená levá horní část koruny
+    g.fillStyle = col;
+    g.beginPath(); g.arc(-0.03, -0.38, 0.12, 0, Math.PI * 2); g.arc(-0.12, -0.29, 0.08, 0, Math.PI * 2); g.fill();
+    g.fillStyle = shade(col, 1.25);
+    g.beginPath(); g.arc(-0.06, -0.42, 0.05, 0, Math.PI * 2); g.fill();
+  }));
+  const pine = TREE_PINE.map((col) => make((g) => {
+    g.strokeStyle = OUTLINE;
+    g.lineWidth = 0.028;
+    g.fillStyle = '#5a3b22';
+    g.beginPath(); g.rect(-0.025, -0.09, 0.05, 0.09); g.fill(); g.stroke();
+    const tiers = [[-0.08, 0.17, 0.2], [-0.22, 0.14, 0.18], [-0.35, 0.1, 0.17]];
+    for (const [ty, hw, th] of tiers) {
+      g.fillStyle = shade(col, 0.85);
+      g.beginPath(); g.moveTo(-hw, ty); g.lineTo(hw, ty); g.lineTo(0, ty - th); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = shade(col, 1.15);
+      g.beginPath(); g.moveTo(-hw + 0.02, ty - 0.01); g.lineTo(0, ty - 0.01); g.lineTo(0, ty - th + 0.02); g.closePath(); g.fill();
+    }
+  }));
+
+  // hory: tvar štítu (vrchol px, rameno sh), skalní žebra, volitelně sněhová čepice
+  const ROCK_L = '#b9b1a9', ROCK_D = '#6c645e', ROCK_OUT = '#3a3430';
+  const peak = (pxv, sh, snow) => sprite(1.0, 0.95, 0.92, (g) => {
+    const top = -0.82, L = -0.46, R = 0.46;
+    const ridge = [[L, 0], [L + 0.12, -0.24], [pxv - 0.14, top + 0.26 + sh], [pxv, top], [pxv + 0.13, top + 0.22], [R - 0.1, -0.3 - sh * 0.5], [R, 0]];
+    const mid = pxv + 0.06;
+    g.strokeStyle = ROCK_OUT;
+    g.lineWidth = 0.028;
+    const fillPath = (pts) => { g.beginPath(); g.moveTo(...pts[0]); for (const q of pts.slice(1)) g.lineTo(...q); g.closePath(); };
+    fillPath(ridge); g.fillStyle = ROCK_D; g.fill();
+    // osvětlená levá stěna až po hřbet od vrcholu dolů
+    fillPath([[L, 0], ...ridge.slice(1, 4), [pxv - 0.02, top + 0.3], [mid, 0]]); g.fillStyle = ROCK_L; g.fill();
+    // skalní žebra
+    g.strokeStyle = 'rgba(61,55,51,0.55)';
+    g.lineWidth = 0.02;
+    g.beginPath();
+    g.moveTo(pxv, top); g.lineTo(pxv - 0.02, top + 0.3); g.lineTo(mid, 0);
+    g.moveTo(pxv - 0.12, top + 0.34); g.lineTo(pxv - 0.22, -0.18);
+    g.moveTo(pxv + 0.14, top + 0.36); g.lineTo(pxv + 0.24, -0.12);
+    g.stroke();
+    if (snow) {
+      const sy = top + 0.4;
+      g.fillStyle = '#f4f6f9';
+      fillPath([[pxv, top], [pxv - 0.17, sy - 0.04], [pxv - 0.11, sy - 0.1], [pxv - 0.06, sy], [pxv - 0.01, sy - 0.06], [pxv - 0.02, top + 0.3]]);
+      g.fill();
+      g.fillStyle = '#cfd7e2';
+      fillPath([[pxv, top], [pxv - 0.02, top + 0.3], [pxv + 0.04, sy - 0.04], [pxv + 0.1, sy - 0.01], [pxv + 0.16, top + 0.27]]);
+      g.fill();
+    }
+    g.strokeStyle = ROCK_OUT;
+    g.lineWidth = 0.032;
+    fillPath(ridge); g.stroke();
+  }, 'rgba(30,24,18,0.3)', 0.42);
+  const snowy = [peak(-0.04, 0, true), peak(0.06, 0.06, true), peak(-0.1, 0.1, true)];
+  const rocky = [peak(-0.04, 0, false), peak(0.06, 0.06, false), peak(-0.1, 0.1, false)];
+
+  // kopce: oblý pahorek se světlou levou stranou a trsy trávy
+  const HILL = ['#c2a771', '#b89d68', '#c9b07c'];
+  const hill = HILL.map((col, v) => sprite(0.9, 0.5, 0.86, (g) => {
+    const w = 0.4, hgt = 0.22 + v * 0.03;
+    const dome = () => { g.beginPath(); g.moveTo(-w, 0); g.bezierCurveTo(-w * 0.75, -hgt * 1.3, w * 0.75, -hgt * 1.3, w, 0); g.closePath(); };
+    dome();
+    g.fillStyle = shade(col, 0.78); g.fill();
+    g.save(); dome(); g.clip();
+    g.fillStyle = col;
+    g.beginPath(); g.ellipse(-w * 0.35, -hgt * 0.35, w * 0.75, hgt * 0.95, -0.2, 0, Math.PI * 2); g.fill();
+    g.fillStyle = shade(col, 1.12);
+    g.beginPath(); g.ellipse(-w * 0.4, -hgt * 0.75, w * 0.32, hgt * 0.22, -0.3, 0, Math.PI * 2); g.fill();
+    g.restore();
+    g.strokeStyle = '#6e5a36';
+    g.lineWidth = 0.028;
+    dome(); g.stroke();
+    g.strokeStyle = '#7f8a45';
+    g.lineWidth = 0.02;
+    g.beginPath();
+    for (const [tx, ty] of [[-0.18, -0.12], [0.12, -0.2], [0.24, -0.06]]) {
+      g.moveTo(tx - 0.03, ty); g.lineTo(tx - 0.045, ty - 0.05); g.moveTo(tx, ty); g.lineTo(tx, ty - 0.06); g.moveTo(tx + 0.03, ty); g.lineTo(tx + 0.045, ty - 0.05);
+    }
+    g.stroke();
+  }, 'rgba(60,45,20,0.28)', 0.36));
+
+  // poušť: duna se zahnutým hřebenem, světlou návětrnou a stinnou závětrnou stranou
+  const SAND = ['#e8d79f', '#e2cf92'];
+  const dune = SAND.map((col, v) => sprite(1.0, 0.42, 0.8, (g) => {
+    const w = 0.44, hgt = 0.2 + v * 0.03, cx = 0.08 - v * 0.12;
+    const outline = () => { g.beginPath(); g.moveTo(-w, 0); g.quadraticCurveTo(cx - 0.2, -hgt * 0.9, cx, -hgt); g.quadraticCurveTo(cx + 0.12, -hgt * 0.7, w, 0); g.closePath(); };
+    outline();
+    g.fillStyle = shade(col, 1.06); g.fill();
+    // závětrná strana za hřebenem, ve stínu
+    g.fillStyle = shade(col, 0.82);
+    g.beginPath(); g.moveTo(cx, -hgt); g.quadraticCurveTo(cx + 0.12, -hgt * 0.7, w, 0); g.quadraticCurveTo(cx + 0.1, -hgt * 0.25, cx, -hgt); g.fill();
+    // vlnky v písku na návětrné straně
+    g.strokeStyle = shade(col, 0.88);
+    g.lineWidth = 0.014;
+    g.beginPath();
+    for (const k of [0.3, 0.55, 0.78]) {
+      g.moveTo(-w + (cx + w) * k * 0.6, -hgt * k * 0.5 + 0.01);
+      g.quadraticCurveTo(-w + (cx + w) * (k * 0.6 + 0.12), -hgt * k * 0.68, -w + (cx + w) * (k * 0.6 + 0.28), -hgt * k * 0.55);
+    }
+    g.stroke();
+    g.strokeStyle = '#9c8650';
+    g.lineWidth = 0.022;
+    g.beginPath(); g.moveTo(-w, 0); g.quadraticCurveTo(cx - 0.2, -hgt * 0.9, cx, -hgt); g.quadraticCurveTo(cx + 0.12, -hgt * 0.7, w, 0); g.stroke();
+  }, 'rgba(120,90,30,0.18)', 0.38));
+
+  const cactus = sprite(0.5, 0.7, 0.88, (g) => {
+    const col = '#5f9b4a';
+    const arm = (sx, dir, y0, y1) => {
+      g.beginPath(); g.moveTo(0, y0); g.lineTo(sx * dir, y0); g.lineTo(sx * dir, y1); return g;
+    };
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    const draw = (w, c) => {
+      g.strokeStyle = c;
+      g.lineWidth = w;
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -0.46); g.stroke();
+      arm(0.11, -1, -0.18, -0.32).stroke();
+      arm(0.1, 1, -0.24, -0.38).stroke();
+    };
+    draw(0.11, '#1f3a17');
+    draw(0.07, col);
+    g.strokeStyle = shade(col, 1.25);
+    g.lineWidth = 0.02;
+    g.beginPath(); g.moveTo(-0.012, -0.04); g.lineTo(-0.012, -0.44); g.stroke();
+  }, 'rgba(120,90,30,0.25)', 0.14);
+
+  const rocks = sprite(0.5, 0.3, 0.8, (g) => {
+    g.strokeStyle = '#4a4038';
+    g.lineWidth = 0.022;
+    for (const [rx, ry, rr, c] of [[-0.08, -0.04, 0.08, '#a39686'], [0.07, -0.025, 0.06, '#b5a896'], [0.0, 0.0, 0.04, '#9a8d7c']]) {
+      g.fillStyle = c;
+      g.beginPath(); g.ellipse(rx, ry, rr, rr * 0.72, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+  }, 'rgba(120,90,30,0.25)', 0.16);
+
+  const palm = sprite(0.8, 0.85, 0.9, (g) => {
+    g.lineCap = 'round';
+    g.strokeStyle = '#1f3a17'; g.lineWidth = 0.075;
+    g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(0.02, -0.3, 0.09, -0.52); g.stroke();
+    g.strokeStyle = '#9a6b3c'; g.lineWidth = 0.045; g.stroke();
+    const tx = 0.09, ty = -0.52;
+    for (const [ex, ey, cy] of [[-0.26, -0.42, -0.66], [-0.22, -0.6, -0.72], [0.36, -0.44, -0.66], [0.33, -0.62, -0.74], [0.1, -0.72, -0.78]]) {
+      g.strokeStyle = '#1f3a17'; g.lineWidth = 0.075;
+      g.beginPath(); g.moveTo(tx, ty); g.quadraticCurveTo((tx + ex) / 2, cy, ex, ey); g.stroke();
+      g.strokeStyle = '#4f8a3c'; g.lineWidth = 0.045; g.stroke();
+    }
+    g.fillStyle = '#7a4c28';
+    g.beginPath(); g.arc(tx - 0.03, ty + 0.03, 0.03, 0, Math.PI * 2); g.arc(tx + 0.03, ty + 0.035, 0.03, 0, Math.PI * 2); g.fill();
+  }, 'rgba(120,90,30,0.25)', 0.24);
+
+  decorCache = { res, leaf, pine, snowy, rocky, hill, dune, cactus, rocks, palm };
+  return decorCache;
+}
 
 export class Renderer {
   constructor(canvas) {
@@ -186,6 +378,84 @@ export class Renderer {
     return c;
   }
 
+  /**
+   * Les: 4–5 stromků rozházených po hexu, seřazených odzadu dopředu. U hor a kopců víc smrků.
+   * Stromky jsou předkreslené (decorSprites), takže i velká mapa se kreslí rychle.
+   */
+  drawForest(ctx, i, x, y, trees) {
+    const high = this.countNb(i, T.MOUNTAIN) + this.countNb(i, T.HILLS);
+    const pineChance = 0.15 + high * 0.14;
+    const slots = hash(i + 101) < 0.5
+      ? [[-0.36, -0.22], [0.3, -0.26], [-0.02, 0.06], [-0.4, 0.38], [0.36, 0.4]]
+      : [[-0.1, -0.32], [0.42, -0.06], [-0.46, 0.04], [0.06, 0.3], [-0.24, 0.52], [0.4, 0.48]];
+    const n = slots.length - (hash(i + 211) < 0.35 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      const h = (m) => hash(i * 17 + k * 5 + m);
+      const tx = x + (slots[k][0] + (h(1) - 0.5) * 0.14) * S;
+      const ty = y + (slots[k][1] + (h(2) - 0.5) * 0.12) * S;
+      const kind = h(3) < pineChance ? trees.pine : trees.leaf;
+      const spr = kind[Math.floor(h(4) * kind.length)];
+      this.stamp(ctx, spr, tx, ty, 1.02 + h(5) * 0.3);
+    }
+  }
+
+  /** Kolik sousedů hexu má daný terén */
+  countNb(i, t) {
+    const { terrain, nb } = this.G;
+    let n = 0;
+    for (let d = 0; d < 6; d++) { const q = nb[i * 6 + d]; if (q >= 0 && terrain[q] === t) n++; }
+    return n;
+  }
+
+  /** Razítko předkresleného stromku/hory/kopce, které stojí patou v (x, y) */
+  stamp(ctx, spr, x, y, sc) {
+    const w = spr.ww * sc, h = spr.wh * sc;
+    ctx.drawImage(spr.c, x - w / 2, y - h * spr.base, w, h);
+  }
+
+  /** Hory: velký štít vzadu a menší vpředu; uvnitř pohoří víc sněhu, na okraji holá skála. */
+  drawMountain(ctx, i, x, y, spr) {
+    const inner = this.countNb(i, T.MOUNTAIN);
+    const h = (m) => hash(i * 31 + m);
+    const pick = (m) => {
+      const set = h(m) < 0.15 + inner * 0.15 ? spr.snowy : spr.rocky;
+      return set[Math.floor(h(m + 1) * set.length)];
+    };
+    const flip = h(9) < 0.5 ? -1 : 1;
+    const peaks = [[-0.04 * flip + (h(2) - 0.5) * 0.12, 0.36, 1.35 + h(3) * 0.2, 0]];
+    if (h(6) < 0.7) peaks.push([0.44 * flip, 0.62, 0.68 + h(4) * 0.12, 10]);
+    for (const [dx, dy, sc, m] of peaks) this.stamp(ctx, pick(m), x + dx * S, y + dy * S, sc);
+  }
+
+  /** Kopce: dva až tři oblé pahorky. */
+  drawHills(ctx, i, x, y, spr) {
+    const h = (m) => hash(i * 29 + m);
+    const flip = h(1) < 0.5 ? -1 : 1;
+    const mounds = [[0.16 * flip, 0.12, 1.4], [-0.3 * flip, 0.5, 1.05]];
+    if (h(2) < 0.4) mounds.push([0.4 * flip, 0.6, 0.7]);
+    for (const [k, [dx, dy, sc]] of mounds.entries()) {
+      const set = spr.hill;
+      this.stamp(ctx, set[Math.floor(h(3 + k) * set.length)], x + (dx + (h(6 + k) - 0.5) * 0.1) * S, y + dy * S, sc * (0.9 + h(9 + k) * 0.2));
+    }
+  }
+
+  /** Poušť: dvě duny, občas kaktus nebo kameny, u vody palma. */
+  drawDesert(ctx, i, x, y, spr) {
+    const h = (m) => hash(i * 37 + m);
+    const flip = h(1) < 0.5 ? -1 : 1;
+    const wet = this.countNb(i, T.WATER) + this.countNb(i, T.RIVER) > 0;
+    const items = [
+      [0.14 * flip, 0.02, spr.dune[Math.floor(h(2) * spr.dune.length)], 1.05 + h(3) * 0.2],
+      [-0.24 * flip, 0.48, spr.dune[Math.floor(h(4) * spr.dune.length)], 0.8 + h(5) * 0.15],
+    ];
+    const r = h(6);
+    if (wet && r < 0.45) items.push([-0.42 * flip, 0.1, spr.palm, 0.95 + h(7) * 0.2]);
+    else if (r < 0.32) items.push([0.42 * flip, 0.4, spr.cactus, 0.85 + h(7) * 0.25]);
+    else if (r < 0.5) items.push([0.4 * flip, 0.42, spr.rocks, 1.5]);
+    items.sort((a, b) => a[1] - b[1]);
+    for (const [dx, dy, sp, sc] of items) this.stamp(ctx, sp, x + dx * S, y + dy * S, sc);
+  }
+
   drawTerrain() {
     const G = this.G;
     const { w, h, terrain, nb } = G;
@@ -255,42 +525,16 @@ export class Renderer {
     ctx.stroke();
 
     // dekorace terénu
+    const trees = decorSprites(this.res);
     for (let i = 0; i < N; i++) {
       const t = terrain[i];
       const [x, y] = this.center(i);
-      const j = hash(i), j2 = hash(i + 7919);
       if (t === T.FOREST) {
-        ctx.fillStyle = '#3d6e2e';
-        for (const [dx, dy] of [[-0.35, 0.15], [0.3, 0.25], [-0.02, -0.3]]) {
-          ctx.beginPath();
-          ctx.arc(x + dx * S + (j - 0.5) * 3, y + dy * S + (j2 - 0.5) * 3, S * 0.24, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        this.drawForest(ctx, i, x, y, trees);
       } else if (t === T.MOUNTAIN) {
-        const peak = (px, py, s) => {
-          ctx.fillStyle = '#6d6661';
-          ctx.beginPath();
-          ctx.moveTo(px - s, py + s * 0.7);
-          ctx.lineTo(px, py - s * 0.8);
-          ctx.lineTo(px + s, py + s * 0.7);
-          ctx.fill();
-          ctx.fillStyle = '#f2f2f2';
-          ctx.beginPath();
-          ctx.moveTo(px - s * 0.33, py - s * 0.23);
-          ctx.lineTo(px, py - s * 0.8);
-          ctx.lineTo(px + s * 0.33, py - s * 0.23);
-          ctx.fill();
-        };
-        peak(x - S * 0.2, y + S * 0.05, S * 0.55);
-        peak(x + S * 0.35, y + S * 0.2, S * 0.38);
+        this.drawMountain(ctx, i, x, y, trees);
       } else if (t === T.HILLS) {
-        ctx.strokeStyle = '#8c7548';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(x - S * 0.25, y + S * 0.25, S * 0.3, Math.PI * 1.1, Math.PI * 1.9);
-        ctx.moveTo(x + S * 0.52, y + S * 0.05);
-        ctx.arc(x + S * 0.28, y + S * 0.05, S * 0.25, Math.PI * 1.9, Math.PI * 1.1, true);
-        ctx.stroke();
+        this.drawHills(ctx, i, x, y, trees);
       } else if (t === T.CRATER) {
         // spálená země: nepravidelné praskliny a pásy popela, žádné kruhy ani díry
         ctx.lineCap = 'round';
@@ -315,12 +559,7 @@ export class Renderer {
         ctx.lineTo(x + S * 0.5, y + ay + (hash(i + 57) - 0.5) * S * 0.5);
         ctx.stroke();
       } else if (t === T.DESERT) {
-        ctx.fillStyle = '#c2ad6e';
-        for (let k = 0; k < 3; k++) {
-          ctx.beginPath();
-          ctx.arc(x + (hash(i * 3 + k) - 0.5) * S, y + (hash(i * 5 + k) - 0.5) * S, 1.1, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        this.drawDesert(ctx, i, x, y, trees);
       }
     }
 
@@ -1067,11 +1306,12 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // zajímavá místa: zlatý kosočtverec, u obsazených s okrajem v barvě vlastníka
+    // zajímavá místa: scéna na podstavci, při velkém oddálení zlatý kosočtverec, u obsazených s okrajem v barvě vlastníka
     for (const { i, s } of G.siteList) {
       const [x, y] = this.center(i);
       if (!vis(x, y)) continue;
       const o = G.owner[i];
+      if (this.drawScene(ctx, SITE_BY_ID[s], i, x, y, o >= 0 ? G.players[o].color : SITE_NEUTRAL, now)) continue;
       const r = S * 0.82;
       ctx.fillStyle = 'rgba(255,244,210,0.94)';
       ctx.strokeStyle = o >= 0 ? G.players[o].color : '#d4a72c';
@@ -1089,6 +1329,7 @@ export class Renderer {
       const [x, y] = this.center(i);
       if (!vis(x, y)) continue;
       const o = G.owner[i];
+      if (this.drawScene(ctx, BUILDING_BY_ID[b], i, x, y, o >= 0 ? G.players[o].color : '#888888', now)) continue;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.strokeStyle = o >= 0 ? G.players[o].color : '#888';
       ctx.lineWidth = 2.2;
@@ -1343,6 +1584,58 @@ export class Renderer {
     }
     const s = size * 1.3;
     ctx.drawImage(c, x - s / 2, y - s / 2, s, s);
+  }
+
+  /**
+   * Budova nebo místo jako malá scéna na podstavci (scenes.js) s kouřem, světly a třpytkami. Při velkém
+   * oddálení vrací false a místo ní se kreslí běžný odznak s ikonou, protože detaily by splynuly.
+   */
+  drawScene(ctx, type, i, x, y, color, now) {
+    const n = sceneVariants(type);
+    const px = S * this.cam.z * this.dpr;
+    if (!n || px < 11) return false;
+    const b = Math.min(128, 2 ** Math.ceil(Math.log2(px)));
+    const v = Math.floor(hash(i) * n);
+    const key = `${type}${v}${color}${b}`;
+    let c = this.sprites.get(key);
+    if (!c) {
+      c = sceneSprite(type, v, color, b);
+      this.sprites.set(key, c);
+    }
+    const k = S / b;
+    ctx.drawImage(c, x + SCENE_BOX.x0 * S, y + SCENE_BOX.y0 * S, c.width * k, c.height * k);
+    const { smoke, lights, glints } = sceneFx(type, v);
+    if (this.fx && px >= 16) {
+      for (const sm of smoke) {
+        for (let m = 0; m < 3; m++) {
+          const t = (now / 2400 + m / 3 + hash(i + 7)) % 1;
+          ctx.fillStyle = sm.dark ? `rgba(110,110,116,${0.6 * (1 - t)})` : `rgba(232,232,236,${0.55 * (1 - t)})`;
+          ctx.beginPath();
+          ctx.arc(x + (sm.x + 0.12 * t + 0.02 * Math.sin(now / 400 + m)) * S, y + (sm.y - 0.3 * t) * S, (0.03 + 0.05 * t) * sm.s * S, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    if (this.fx && glints && px >= 16) {
+      // třpytky: čtyřcípé hvězdičky, které postupně problikávají
+      ctx.fillStyle = '#fffbe6';
+      glints.forEach((gl, m) => {
+        const a = Math.sin(now / 420 + m * 2.3 + hash(i) * 6);
+        if (a <= 0.3) return;
+        const r = 0.09 * S * (a - 0.3) / 0.7, q = r * 0.22, gx = x + gl.x * S, gy = y + gl.y * S;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy - r); ctx.lineTo(gx + q, gy - q); ctx.lineTo(gx + r, gy); ctx.lineTo(gx + q, gy + q);
+        ctx.lineTo(gx, gy + r); ctx.lineTo(gx - q, gy + q); ctx.lineTo(gx - r, gy); ctx.lineTo(gx - q, gy - q);
+        ctx.closePath(); ctx.fill();
+      });
+    }
+    for (const l of lights) {
+      ctx.fillStyle = `rgba(255,59,48,${0.65 + 0.35 * this.wave(now, 260)})`;
+      ctx.beginPath();
+      ctx.arc(x + l.x * S, y + l.y * S, 0.035 * S, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return true;
   }
 
   /** Ikona z MAP_ICONS vlevo od textu, dvojice vystředěná na x; vrací celkovou šířku */

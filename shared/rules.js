@@ -138,7 +138,7 @@ export const R = {
   NUKER_S: 300, // jak dlouho je odpalovač atomovky označený (boti s ním neuzavřou alianci ani pakt)
   NUKE_RANGE: 22, // dosah ze sila v hexech
   NUKE_RADIUS: 2, // poloměr výbuchu v hexech (19 hexů)
-  NUKE_FLIGHT_S: 30, // doba letu – cíl i dopad vidí všichni; padne-li silo, raketa se zřítí
+  NUKE_FLIGHT_S: 15, // doba letu – cíl i dopad vidí všichni; padne-li silo, raketa se zřítí
   NUKE_TROOP_LOSS: 1.5, // vojáci (× hustota) ztracení za každý zničený hex
   CLEAN_COST: 60, // zlato za vyčištění jednoho hexu kráteru na pláň
 };
