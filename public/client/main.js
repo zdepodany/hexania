@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, inAxis, axisPriority, axisCostMult, landReachable,
+  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, inAxis, axisPriority, axisCostMult, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -143,6 +143,20 @@ function addLog(html, kind = 'info') {
   setTimeout(() => li.classList.add('fade'), 15000);
 }
 
+function addLobbyChat(m) {
+  const log = $('#lobby-log');
+  const li = document.createElement('li');
+  li.innerHTML = `<span class="who" style="color:${m.color}">${esc(m.name)}:</span> ${esc(m.text)}`;
+  log.appendChild(li);
+  while (log.children.length > 30) log.firstChild.remove();
+}
+$('#lobby-chat-input').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const text = e.target.value.trim();
+  if (text) net.send({ t: 'chat', text });
+  e.target.value = '';
+});
+
 function setHTML(el, html) {
   if (el._html !== html) { el._html = html; el.innerHTML = html; }
 }
@@ -211,6 +225,7 @@ function renderLobby() {
       <span class="mname">${esc(m.name)}${m.id === room.you ? ' <span class="muted">(ty)</span>' : ''}</span>
       <span class="mtags">${m.id === room.host ? '<span class="tag host" title="Hostitel"><svg class="ri" aria-hidden="true"><use href="#h-crown"/></svg> host</span>' : ''}${m.connected ? '' : '<span class="tag off">odpojen</span>'}</span></li>`)
     .join('');
+  $('#lobby-log-wrap').classList.toggle('hidden', !!room.solo);
   const nBots = Number(room.settings.bots) || 0;
   $('#member-count').textContent = `${room.members.length} ${room.members.length === 1 ? 'člověk' : room.members.length < 5 ? 'lidé' : 'lidí'}${nBots ? ` + ${nBots} ${nBots === 1 ? 'bot' : nBots < 5 ? 'boti' : 'botů'}` : ''}`;
   const taken = new Set(room.members.filter((m) => m.id !== room.you).map((m) => m.color));
@@ -230,6 +245,8 @@ function renderLobby() {
   // Stav cheatů vidí všichni, přepínat smí jen hostitel
   $('#cheats').checked = !!room.cheats;
   $('#cheats').disabled = !isHost();
+  $('#nukes').checked = room.settings.nukes === 'on';
+  $('#nukes').disabled = !isHost();
   const start = $('#start');
   start.disabled = !isHost();
   start.textContent = isHost() ? 'Spustit hru' : 'Čeká se na hostitele…';
@@ -240,7 +257,7 @@ const EMO = {
   '👑': 'h-crown', '⛓': 'h-cut', '🔒': 'h-lock', '🏳': 'h-flag', '🚩': 'h-flag', '🏁': 'h-flag', '☠': 'd-hard',
   '⚔': 'b-attack', '⚠': 'e-warn', '⛵': 'h-boat', '🤝': 'h-diplo', '💔': 'e-unally', '🗡': 'h-dagger', '📜': 'g-rules',
   '💰': 'r-gold', '🪖': 'r-troops', '🧪': 'i-flask', '💥': 'e-clash', '⏸': 'i-pause', '👁': 'e-eye', '🏆': 'e-trophy',
-  '🎯': 'h-target', '🤖': 'g-bot', '👥': 'e-players', '🏗': 'p-builder', '🕊': 'h-diplo',
+  '🎯': 'h-target', [GLYPH.nuke]: 'i-nuke', [GLYPH.anti]: 'i-anti', '🤖': 'g-bot', '👥': 'e-players', '🏗': 'p-builder', '🕊': 'h-diplo',
 };
 const ic = (id) => `<svg class="ri ei ei-${id}" aria-hidden="true"><use href="#${id}"/></svg>`;
 // Budovy a místa mají barevné obrázky z map-icons.js; delší klíče musí být v regexu dřív
@@ -349,6 +366,7 @@ $('#settings').addEventListener('change', (e) => {
   net.send({ t: 'settings', settings: { [el.name]: numeric ? Number(el.value) : el.value } });
 });
 $('#cheats').addEventListener('change', (e) => net.send({ t: 'cheats', on: e.target.checked }));
+$('#nukes').addEventListener('change', (e) => net.send({ t: 'settings', settings: { nukes: e.target.checked ? 'on' : 'off' } }));
 $('#start').onclick = () => net.send({ t: 'start' });
 function leaveRoom() {
   net.send({ t: 'leave' });
@@ -418,7 +436,13 @@ function onMessage(m) {
       }
       break;
     case 'clash': onClash(m); break;
+    case 'boom': if (G.owner) renderer.boom(m.i, m.r); break;
+    case 'chatlog':
+      $('#lobby-log').innerHTML = '';
+      for (const c of m.list) addLobbyChat(c);
+      break;
     case 'chat':
+      if (!room?.inGame) addLobbyChat(m);
       addLog(`<span class="who" style="color:${m.color}">${esc(m.name)}:</span> ${esc(m.text)}`, 'chat');
       break;
     case 'over':
@@ -475,9 +499,11 @@ function onInit(m) {
   G.pid = m.you;
   G.settings = m.settings;
   G.canPause = m.canPause;
-  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, factory: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, fa: 0, ba: 0, ci: 0, po: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, factory: 0, silo: 0 }, ms: 0, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, fa: 0, ba: 0, ci: 0, po: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
   G.result = m.result;
   G.selected = -1;
+  G.selHex = -1;
+  G.nukes = [];
   G.phase = '';
   G.hover = -1;
   setMode('select');
@@ -518,6 +544,11 @@ function applyTick(m, initial) {
     for (let k = 0; k < m.bch.length; k += 2) G.building[m.bch[k]] = m.bch[k + 1];
     rebuildBuildingList();
   }
+  if (m.tch?.length) {
+    for (let k = 0; k < m.tch.length; k += 2) G.terrain[m.tch[k]] = m.tch[k + 1];
+    renderer.refreshTerrain();
+  }
+  G.nukes = m.nk || [];
   if (G.port >= 0 && (G.owner[G.port] !== G.pid || G.building[G.port] !== BUILDINGS.port.id)) G.port = -1;
   if (m.pk) {
     G.pockets = m.pk;
@@ -654,7 +685,7 @@ function updateHud() {
         + (p.d < r.def ? `, roste na +${r.def} %` : p.d > r.def ? `, klesá na +${r.def} %` : r.def >= R.DEF_MAX_BONUS * 100 ? ' (maximum)' : ''));
       const wc = $('#warn-capital');
       wc.classList.toggle('hidden', !p.cl);
-      if (p.cl) setHTML(wc, `${ic('h-crown')} Ztratil jsi hlavní město – produkce je ještě ${p.cl} s poloviční.`);
+      if (p.cl) setHTML(wc, `${ic('h-crown')} Hlavní město je v cizích rukou – produkce je poloviční, dokud ho nedobudeš zpět.`);
       let cutN = 0, siege = null;
       for (const pk of G.pockets) {
         if (pk.o !== G.pid) continue;
@@ -669,6 +700,7 @@ function updateHud() {
       }
 
       for (const type of Object.keys(BUILDINGS)) {
+        if (BUILDINGS[type].upgrade) continue;
         const cost = buildCost(type, p.c[type]);
         setHTML($(`[data-cost=${type}]`), chip('gold', cost));
         const btn = $(`.mode[data-mode=${type}]`);
@@ -772,6 +804,57 @@ function renderQuickDiplo(q, m) {
       <button class="btn qd-focus" data-act="focus" data-p="${q.id}" title="Ukázat na mapě">${ic('h-target')}</button></div>`);
 }
 
+// Akce nad vlastním hexem (jen když host zapnul atomovky): základna → silo, silo → atomovka, kráter → vyčistit
+const nukesOn = () => G.settings.nukes === 'on';
+function selectableHex(i) {
+  if (!nukesOn() || i < 0 || G.owner[i] !== G.pid) return false;
+  return [BUILDINGS.fort.id, BUILDINGS.silo.id].includes(G.building[i]) || G.terrain[i] === T.CRATER;
+}
+/** Vykreslí panel akcí vybraného hexu do #qdiplo; vrací false, když žádný hex vybraný není. */
+function renderHexAct() {
+  const i = G.selHex, p = me();
+  if (i >= 0 && !(p?.alive && G.phase === 'play' && selectableHex(i))) G.selHex = -1;
+  if (G.selHex < 0) return false;
+  const gold = (cost) => `<span class="${p.g >= cost ? '' : 'short'}">${chip('gold', cost)}</span>`;
+  const btn = (act, label, cost, hint = '', extra = '') => `<button class="btn sm${p.g >= cost ? '' : ' cant'}" data-act="${act}" data-i="${i}" ${extra} title="${hint}">${label} ${gold(cost)}</button>`;
+  let title, body;
+  if (G.terrain[i] === T.CRATER) {
+    title = `${ic('i-nuke')} Kráter`;
+    body = `${btn('clean', 'Vyčistit hex', R.CLEAN_COST, 'Z kráteru bude zase pláň')}${btn('cleanAll', 'Vyčistit souvislé', R.CLEAN_COST, 'Vyčistí všechny sousedící krátery na tvém území, dokud stačí zlato. Cena je za každý hex.')}`;
+  } else if (G.building[i] === BUILDINGS.fort.id) {
+    title = `${iconHTML(BUILDINGS.fort.icon)} ${BUILDINGS.fort.name}`;
+    body = `${btn('silo', `${iconHTML(BUILDINGS.silo.icon)} Vylepšit na raketové silo`, R.NUKE_UPGRADE_COST, 'Základna přestane vyrábět vojáky a bránit okolí, ale umožní atomovku')}`;
+  } else {
+    title = `${iconHTML(BUILDINGS.silo.icon)} ${BUILDINGS.silo.name}`;
+    const cut = G.cut[i] === 1;
+    const incoming = G.nukes.filter((n) => n.o !== G.pid && hexDist(i, n.i, G.w) <= R.NUKE_RANGE);
+    body = cut ? '<span class="muted small">Silo je odříznuté od hlavního města – nemůže střílet.</span>'
+      : p.ms === 1 ? `<button class="btn sm danger" data-act="aim" data-i="${i}">${ic('i-nuke')} Odpálit – vybrat cíl</button>
+          <span class="muted small">dosah ${R.NUKE_RANGE} hexů · poloměr výbuchu ${R.NUKE_RADIUS} · let ${R.NUKE_FLIGHT_S} s · zničíš-li naváděcí silo, raketa se zřítí</span>`
+      : p.ms === 2 ? (incoming.length
+          ? incoming.map((n) => `<button class="btn sm danger" data-act="intercept" data-id="${n.id}">${ic('i-anti')} Sestřelit raketu hráče ${esc(G.players[n.o].name)} (${n.e} s, ${Math.round(R.ANTI_CHANCE * 100)} %)</button>`).join('')
+          : `<span class="muted small">${ic('i-anti')} Protiraketa čeká. Žádná cizí raketa v dosahu ${R.NUKE_RANGE} hexů.</span>`)
+      : `${btn('arm', `${ic('i-nuke')} Koupit atomovku`, R.NUKE_COST, 'V zásobě je jen jedna věc: atomovka, nebo protiraketa')}${btn('arm', `${ic('i-anti')} Koupit protiraketu`, R.ANTI_COST, `Sestřelí cizí atomovku mířící do dosahu ${R.NUKE_RANGE} hexů, šance ${Math.round(R.ANTI_CHANCE * 100)} %`, 'data-k="anti"')}`;
+  }
+  setHTML($('#qdiplo'), `<div class="qd-tab"><b>${title}</b>
+      <button class="qd-x" data-act="hexclose" title="Zavřít (Esc)">✕</button></div>
+    <div class="qd-body"><div class="qd-btns">${body}</div></div>`);
+  return true;
+}
+
+/** Tooltip v režimu zaměřování atomovky: dosah od nejbližšího zásobovaného sila. */
+function nukeTip(i) {
+  let h = '';
+  const silos = G.buildingList.filter((b) => b.b === BUILDINGS.silo.id && G.owner[b.i] === G.pid && G.cut[b.i] !== 1);
+  const d = Math.min(Infinity, ...silos.map((b) => hexDist(b.i, i, G.w)));
+  if (G.terrain[i] === T.WATER) h = '<div class="tt-action bad">Cílem musí být pevnina.</div>';
+  else if (!silos.length) h = '<div class="tt-action bad">Žádné tvé silo není zásobované.</div>';
+  else if (d > R.NUKE_RANGE) h = `<div class="tt-action bad">Mimo dosah (${d} z ${R.NUKE_RANGE} hexů od sila).</div>`;
+  else h = `<div class="tt-action ok">Klik = odpálit atomovku. Zničí území a budovy v okruhu ${R.NUKE_RADIUS} hexů a dopadne za ${R.NUKE_FLIGHT_S} s.</div>`;
+  if (!h.includes('ok')) G.hoverAct = 'bad';
+  return h;
+}
+
 function playerName(o) {
   return o < 0 ? 'Neutrální země' : esc(G.players[o].name);
 }
@@ -828,6 +911,7 @@ function renderSide() {
   setHTML($('#leaderboard'), sorted.map((q) => {
     const rel = relation(q);
     const badges = [
+      q.nu ? `<span class="badge traitor" title="Odpálil atomovku – ještě ${q.nu} s s ním boti neuzavřou alianci ani pakt">${ic('i-nuke')} atomový útočník</span>` : '',
       q.tu ? `<span class="badge traitor" title="Zrádce – nedávno zrušil alianci a hned zaútočil (zrad celkem: ${q.bt})">${ic('h-dagger')} zrádce</span>` : '',
       rel.ally ? '<span class="badge ally">spojenec</span>' : '',
       rel.pact ? `<span class="badge pact">${rel.pactEnd ? `pakt končí ${rel.pactEnd}s` : 'pakt'}</span>` : '',
@@ -878,7 +962,7 @@ function renderSide() {
         ${sites ? `<span class="sites">${sites}</span>` : ''}
       </div>`);
   }
-  renderQuickDiplo(q, m);
+  if (!renderHexAct()) renderQuickDiplo(q, m);
 
   // útoky a lodě
   const rows = [];
@@ -1008,7 +1092,7 @@ function tooltipHtml(i) {
   } else if (forts) {
     h += `<div class="tt-row">${iconHTML(BUILDINGS.fort.icon)} Chráněno ${forts > 1 ? `${forts} vojenskými základnami` : 'vojenskou základnou'}</div>`;
   }
-  if (q && q.cap === i) h += `<div class="tt-row">${iconHTML('👑')} <b>Hlavní město</b> – jeho ztráta na 60 s sníží produkci na polovinu</div>`;
+  if (q && q.cap === i) h += `<div class="tt-row">${iconHTML('👑')} <b>Hlavní město</b> – zůstává na místě i po dobytí; dokud ho majitel nedobyde zpět, má poloviční produkci</div>`;
   const cut = G.cut[i] === 1;
   if (cut) {
     const pk = G.pockets.find((x) => x.h.includes(i));
@@ -1024,6 +1108,7 @@ function tooltipHtml(i) {
   const hat = G.axis < 0 && G.hoverAttack >= 0 && G.attacks.find((a) => a.id === G.hoverAttack);
   if (hat) return h + `<div class="tt-action warnc">Klik na zaměřovač = zrušit útok (vrátí se ${chip('troops', fmt(hat.tr))})</div>`;
 
+  if (G.mode === 'nuke') return h + nukeTip(i);
   if (o === G.pid) {
     const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort, cut);
     h += `<div class="tt-cost">Nepřítele stojí dobytí ${chip('troops', `~${fmt(cost)}`)}</div>`;
@@ -1031,7 +1116,7 @@ function tooltipHtml(i) {
       G.hoverAct = 'bad';
       h += '<div class="tt-action">Táhni šipku na cizí území</div>';
     } else if (G.mode === 'select') {
-      // v režimu myši klik na vlastní území nic nedělá
+      if (selectableHex(i)) h += '<div class="tt-action ok">Klik = otevřít akce</div>';
     } else if (G.mode !== 'attack') {
       const err = buildError(G.mode, i, G.pid, G.owner, G.building, G.terrain, G.nb, p.g, p.c[G.mode], G.site);
       const b = BUILDINGS[G.mode];
@@ -1247,11 +1332,18 @@ function clickHex(i, shift, at) {
   if (G.phase !== 'play') return;
   if (G.mode === 'select') {
     // výchozí režim: klik jen vybere hráče, útočí se až v režimu útoku
+    if (selectableHex(i)) { G.selHex = G.selHex === i ? -1 : i; G.selected = -1; return updateHud(); }
+    G.selHex = -1;
     const o = G.terrain[i] === T.WATER ? -1 : G.owner[i];
     G.selected = o >= 0 && o !== G.pid && G.selected !== o ? o : -1;
     return updateHud();
   }
   if (!me().alive) return;
+  if (G.mode === 'nuke') {
+    net.send({ t: 'nuke', i });
+    if (!shift) setMode('select');
+    return;
+  }
   if (G.mode === 'attack' && G.owner[i] === G.pid && G.terrain[i] !== T.WATER) {
     if (G.building[i] === BUILDINGS.port.id) return selectPort(G.port === i ? -1 : i);
     if (G.port >= 0) return selectPort(-1);
@@ -1319,6 +1411,7 @@ canvas.addEventListener('pointerup', (e) => {
     else if (drag.button === 2) {
       if (G.port >= 0) selectPort(-1);
       else if (G.mode !== 'select') setMode('select');
+      else if (G.selHex >= 0) { G.selHex = -1; updateHud(); }
       else if (G.selected >= 0) { G.selected = -1; updateHud(); }
     }
   }
@@ -1365,6 +1458,13 @@ document.addEventListener('pointerdown', (e) => {
     case 'unpact': net.send({ t: 'unpact', p }); break;
     case 'donate': net.send({ t: 'donate', p, k: el.dataset.k, pct: 0.25 }); break;
     case 'cancel': net.send({ t: 'cancel', id: Number(el.dataset.id) }); break;
+    case 'silo': net.send({ t: 'silo', i: Number(el.dataset.i) }); break;
+    case 'arm': net.send({ t: 'arm', k: el.dataset.k }); break;
+    case 'intercept': net.send({ t: 'intercept', id: Number(el.dataset.id) }); break;
+    case 'aim': setMode('nuke'); toast('Vyber cíl na mapě (Esc nebo pravé tlačítko = zrušit).', 'info'); break;
+    case 'clean': net.send({ t: 'clean', i: Number(el.dataset.i) }); break;
+    case 'cleanAll': net.send({ t: 'clean', i: Number(el.dataset.i), all: true }); break;
+    case 'hexclose': G.selHex = -1; updateHud(); break;
     case 'focus': {
       const l = renderer.labels.find((x) => x.o === p);
       if (l) renderer.focus(l.x, l.y, Math.max(renderer.cam.z, 1.3));
@@ -1515,6 +1615,7 @@ addEventListener('keydown', (e) => {
     if (!$('#over').classList.contains('hidden')) return $('#over').classList.add('hidden');
     if (G.port >= 0) return selectPort(-1);
     if (G.mode !== 'select') return setMode('select');
+    if (G.selHex >= 0) { G.selHex = -1; return updateHud(); }
     if (G.selected >= 0) { G.selected = -1; return updateHud(); }
     return openMenu();
   }
@@ -1626,7 +1727,7 @@ $('#terrain-table').innerHTML = TERRAIN.map((t) => `<tr><td><span class="sw" sty
   <td><b>${t.name}</b></td><td>${t.cost ? `×${num1(t.cost)}` : '–'}</td><td class="muted">${t.cost ? `příjem ${num1(t.income)}` : 'jen lodí'}</td></tr>`).join('')
   + '<tr><td></td><td colspan="3" class="muted small">×N = kolikrát dražší je dobytí, příjem = kolik hex vydělává</td></tr>';
 $('#building-list').innerHTML = Object.values(BUILDINGS)
-  .map((b) => `<li><b>${iconHTML(b.icon)} ${b.name}</b> (od ${chip('gold', b.baseCost)}) – ${resChips(b.desc)}</li>`).join('')
+  .map((b) => `<li><b>${iconHTML(b.icon)} ${b.name}</b> (${b.upgrade ? `vylepšení základny za ${chip('gold', R.NUKE_UPGRADE_COST)}, jen s atomovkami` : `od ${chip('gold', b.baseCost)}`}) – ${resChips(b.desc)}</li>`).join('')
   + '<li class="muted">Každá další budova stejného typu je dražší.</li>';
 $('#site-list').innerHTML = Object.values(SITES).map((x) => `<li><b>${iconHTML(x.icon)} ${x.name}</b> – ${resChips(x.desc)}</li>`).join('');
 $('#personality-list').innerHTML = Object.entries(PERSONALITIES).map(([k, x]) => `<li><b>${persIcon(k)} ${x.name}</b> – ${x.desc}</li>`).join('');

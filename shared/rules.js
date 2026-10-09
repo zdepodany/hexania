@@ -3,7 +3,7 @@
 
 import { segPos } from './hex.js';
 
-export const T = { WATER: 0, PLAINS: 1, FOREST: 2, HILLS: 3, MOUNTAIN: 4, DESERT: 5, RIVER: 6 };
+export const T = { WATER: 0, PLAINS: 1, FOREST: 2, HILLS: 3, MOUNTAIN: 4, DESERT: 5, RIVER: 6, CRATER: 7 };
 
 // cost = násobitel ceny dobytí, income = příspěvek k produkci
 export const TERRAIN = [
@@ -14,6 +14,7 @@ export const TERRAIN = [
   { name: 'Hory', cost: 3, income: 0.25, color: '#8f8781', desc: 'Dobytí stojí 3× víc. Přirozená hradba.' },
   { name: 'Poušť', cost: 1, income: 0.3, color: '#dccb8e', desc: 'Levná na dobytí, ale skoro nic nevynáší.' },
   { name: 'Řeka', cost: 1.8, income: 1.6, color: '#74b6c4', desc: 'Úrodná – nejvyšší příjem. Útok přes řeku je dražší.' },
+  { name: 'Kráter', cost: 20, income: 0, color: '#4b3d38', desc: 'Pozůstatek atomového výbuchu. Nic nevynáší a dobytí stojí 20× víc. Vlastník ho může za zlato vyčistit na pláň.' },
 ];
 
 export const BUILDINGS = {
@@ -21,8 +22,12 @@ export const BUILDINGS = {
   fort: { id: 2, name: 'Vojenská základna', acc: 'vojenskou základnu', icon: '🏰', baseCost: 90, grow: 0.3, desc: '+3 vojáci/s. Tvé hexy do vzdálenosti 2 se brání 2× lépe; překrývající se základny se sčítají (každá další +50 %, max 3×).' },
   port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 100, grow: 0.5, desc: '+4 produkce/s a +1 zlato/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
   factory: { id: 4, name: 'Továrna', acc: 'továrnu', icon: '🏭', baseCost: 170, grow: 0.7, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
+  // Nestaví se, vzniká vylepšením vojenské základny (jen když host zapnul atomovky)
+  silo: { id: 5, name: 'Raketové silo', icon: '\uE001', baseCost: 0, grow: 0, upgrade: true, desc: 'Vylepšená vojenská základna: nevyrábí vojáky ani nebrání okolí, ale uchovává a odpaluje atomovku.' },
 };
-export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory'];
+// Znaky z privátní oblasti Unicode: klíče pro vlastní ikony (klient je v textu nahradí SVG), nikdy se nezobrazí jako emoji
+export const GLYPH = { nuke: '\uE002', anti: '\uE003' };
+export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory', 'silo'];
 
 // Zajímavá místa: generují se s mapou, nedají se postavit ani zbořit a patří tomu, kdo drží jejich hex.
 export const SITES = {
@@ -100,8 +105,7 @@ export const R = {
   HISTORY_S: 5, // jak často se ukládá vzorek pro graf na konci hry
 
   // Hlavní město a zásobování
-  CAPITAL_LOSS_S: 60, // jak dlouho trvá postih po ztrátě hlavního města
-  CAPITAL_LOSS_PROD: 0.5, // násobitel produkce během postihu
+  CAPITAL_LOSS_PROD: 0.5, // násobitel produkce, dokud je hlavní město v cizích rukou
   SIEGE_S: 10, // odpočet, než se obklíčená kapsa vzdá…
   SIEGE_PER_HEX_S: 0.4, // …plus tolik za každý její hex
   SIEGE_MAX_S: 45,
@@ -125,6 +129,18 @@ export const R = {
   AXIS_MAX: 6, // nejvíc souběžných os na hráče
   AXIS_COST: 0.8, // soustředěný úder: hex hráče v pruhu osy stojí jen tolik z běžné ceny
   AXIS_SLOPE: 3, // tvar klínu osy: o kolik hexů smí bok zaostávat za hrotem na každý hex od osy
+
+  // Atomovky (volitelné): silo = vylepšená vojenská základna, raketa se kupuje a drží v zásobě
+  NUKE_UPGRADE_COST: 300, // zlato za vylepšení základny na silo
+  NUKE_COST: 4500, // zlato za jednu atomovku (v zásobě nejvýš jedna věc: atomovka, nebo protiraketa)
+  ANTI_COST: 1500, // zlato za protiraketu
+  ANTI_CHANCE: 0.7, // šance, že protiraketa atomovku zničí
+  NUKER_S: 300, // jak dlouho je odpalovač atomovky označený (boti s ním neuzavřou alianci ani pakt)
+  NUKE_RANGE: 22, // dosah ze sila v hexech
+  NUKE_RADIUS: 2, // poloměr výbuchu v hexech (19 hexů)
+  NUKE_FLIGHT_S: 30, // doba letu – cíl i dopad vidí všichni; padne-li silo, raketa se zřítí
+  NUKE_TROOP_LOSS: 1.5, // vojáci (× hustota) ztracení za každý zničený hex
+  CLEAN_COST: 60, // zlato za vyčištění jednoho hexu kráteru na pláň
 };
 
 /** Leží hex `i` v pruhu osy útoku z hexu `from` do hexu `to`? */
@@ -263,8 +279,10 @@ export function landReachable(i, pid, owner, terrain, nb) {
 /** Vrátí text chyby, nebo null, pokud se dá stavět. */
 export function buildError(type, i, pid, owner, building, terrain, nb, gold, count, site) {
   if (!BUILDINGS[type]) return 'Neznámá budova.';
+  if (BUILDINGS[type].upgrade) return 'Silo vzniká vylepšením vojenské základny.';
   if (i < 0 || owner[i] !== pid) return 'Stavět můžeš jen na svém území.';
   if (building[i]) return 'Tady už budova stojí.';
+  if (terrain[i] === T.CRATER) return 'V kráteru se stavět nedá. Nejdřív ho vyčisti.';
   if (site && site[i]) return `Tady je ${SITES[SITE_BY_ID[site[i]]].name.toLowerCase()}, stavět se tu nedá.`;
   let coast = false;
   for (let d = 0; d < 6; d++) {

@@ -1,5 +1,5 @@
-import { SQRT3, EDGE_CORNERS, pixelToHex } from '/shared/hex.js';
-import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, buildError, hexCost, fortCovered } from '/shared/rules.js';
+import { SQRT3, EDGE_CORNERS, pixelToHex, hexDist } from '/shared/hex.js';
+import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, R, buildError, hexCost, fortCovered } from '/shared/rules.js';
 import { MAP_ICONS } from './map-icons.js';
 
 export const S = 14; // poloměr hexu ve světových jednotkách
@@ -12,6 +12,7 @@ const BOAT_LERP_MS = 250;
 const ALERT_MS = 3500; // jak dlouho varování o útoku přetrvá po poslední ztrátě
 const ALERT_MERGE = S * 22; // ztráty blíž než tohle se slévají do jednoho varování
 const CLASH_MS = 1800; // jak dlouho je vidět střet útoku s protiútokem
+const BOOM_MS = 2600; // jak dlouho je vidět výbuch atomovky
 const HIT_MS = 1200; // jak dlouho štítek útoku po střetu svítí
 const TILE_C = 12, TILE_R = 12; // dlaždice vrstvy vlastníků (sloupce × řádky hexů), překreslují se jen změněné
 export const FRONT_MIN_MS = 500; // záře na hranici se přebarvuje nejvýš 2× za sekundu
@@ -60,6 +61,7 @@ export class Renderer {
     this.alerts = []; // varování o útocích na mě: { id, key, o, kind, x, y, t0, tHit, tLast }
     this.alertSeq = 0;
     this.clashes = []; // střety útoků: { x, y, n, t0 }
+    this.booms = []; // výbuchy atomovek: { x, y, r, t0 }
     this.atLabels = new Map(); // id útoku -> { x, y, v (zobrazený počet), hit (čas střetu) }
     this.frontOn = true;
     this.frontMode = 'glow'; // 'glow' = rozmazaná záře, 'lines' = jen obarvené hrany (levnější)
@@ -160,6 +162,7 @@ export class Renderer {
     this.flashes.clear();
     this.alerts = [];
     this.clashes = [];
+    this.booms = [];
     this.atLabels.clear();
     this.boatPos.clear();
     this.frontEdges = this.frontLayer = this.frontKs = null;
@@ -169,6 +172,11 @@ export class Renderer {
     this.drawTerrain();
     this.ownersDirty = true;
     this.fit();
+  }
+
+  /** Terén se změnil (kráter, vyčištění) → překreslit. */
+  refreshTerrain() {
+    this.drawTerrain();
   }
 
   makeLayer() {
@@ -282,6 +290,29 @@ export class Renderer {
         ctx.arc(x - S * 0.25, y + S * 0.25, S * 0.3, Math.PI * 1.1, Math.PI * 1.9);
         ctx.moveTo(x + S * 0.52, y + S * 0.05);
         ctx.arc(x + S * 0.28, y + S * 0.05, S * 0.25, Math.PI * 1.9, Math.PI * 1.1, true);
+        ctx.stroke();
+      } else if (t === T.CRATER) {
+        // spálená země: nepravidelné praskliny a pásy popela, žádné kruhy ani díry
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let k = 0; k < 3; k++) {
+          const a0 = (hash(i * 7 + k) + k / 3) * Math.PI * 2;
+          ctx.strokeStyle = '#1d1512';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a0) * S * 0.12, y + Math.sin(a0) * S * 0.12);
+          for (let q = 1; q <= 3; q++) {
+            const a1 = a0 + (hash(i * 13 + k * 5 + q) - 0.5) * 1.1;
+            ctx.lineTo(x + Math.cos(a1) * S * (0.12 + q * 0.26), y + Math.sin(a1) * S * (0.12 + q * 0.26));
+          }
+          ctx.stroke();
+        }
+        ctx.strokeStyle = 'rgba(150,130,118,0.28)';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        const ay = (hash(i + 31) - 0.5) * S * 0.9;
+        ctx.moveTo(x - S * 0.55, y + ay);
+        ctx.lineTo(x + S * 0.5, y + ay + (hash(i + 57) - 0.5) * S * 0.5);
         ctx.stroke();
       } else if (t === T.DESERT) {
         ctx.fillStyle = '#c2ad6e';
@@ -628,6 +659,54 @@ export class Renderer {
     if (this.fx) this.flashes.set(i, performance.now());
   }
 
+  /** Výbuch atomovky: záblesk a rázová vlna o poloměru r hexů. */
+  boom(i, r) {
+    const [x, y] = this.center(i);
+    this.booms.push({ x, y, r, t0: performance.now() });
+  }
+
+  drawBooms(ctx, now) {
+    this.booms = this.booms.filter((b) => now - b.t0 < BOOM_MS);
+    for (const b of this.booms) {
+      const k = (now - b.t0) / BOOM_MS;
+      const rad = S * SQRT3 * (b.r + 0.6);
+      if (this.fx) {
+        ctx.fillStyle = `rgba(255,235,190,${0.85 * Math.max(0, 1 - k * 2.2)})`;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, rad * Math.min(1, 0.4 + k * 2), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255,120,40,${0.9 * (1 - k)})`;
+        ctx.lineWidth = (8 * (1 - k) + 1) / this.cam.z + 1;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, rad * (0.3 + 1.3 * k), 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = k > 0.6 ? (1 - k) / 0.4 : 1;
+      this.iconText(ctx, 'nuke', '', b.x, b.y - S * (1 + 2 * k), Math.max(S * 1.6, 22 / this.cam.z), '#ffb36b', 800);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** Atomovky ve vzduchu: pulzující okruh výbuchu a odpočet dopadu. */
+  drawNukes(ctx, now) {
+    const G = this.G;
+    const pulse = 0.5 + 0.5 * this.wave(now, 150);
+    for (const n of G.nukes) {
+      const [x, y] = this.center(n.i);
+      const rad = S * SQRT3 * (R.NUKE_RADIUS + 0.5);
+      ctx.fillStyle = `rgba(255,60,40,${0.12 + 0.1 * pulse})`;
+      ctx.strokeStyle = `rgba(255,70,50,${0.7 + 0.3 * pulse})`;
+      ctx.lineWidth = 2.5 / this.cam.z + 1;
+      ctx.setLineDash([S * 0.5, S * 0.3]);
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      this.iconText(ctx, 'nuke', `${n.e} s`, x, y, Math.max(S * 1.1, 15 / this.cam.z), '#fff', 800);
+    }
+  }
+
   // Střet útoku s protiútokem: záblesk v místě srážky a plovoucí ztráta; přeživší útok krátce zrudne.
   clash(m) {
     const now = performance.now();
@@ -829,10 +908,10 @@ export class Renderer {
 
     // náhled: dosah pevnosti / spawnu
     if (hv >= 0) {
-      const { area, bad } = this.hoverArea();
+      const { area, bad, nuke } = this.hoverArea();
       const color = bad ? 'rgba(255,90,90,0.95)' : 'rgba(255,255,255,0.95)';
       if (area) {
-        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        ctx.fillStyle = nuke ? `rgba(255,60,40,${bad ? 0.1 : 0.3})` : 'rgba(255,255,255,0.14)';
         ctx.beginPath();
         for (const i of area) { const [x, y] = this.center(i); this.hexPath(ctx, x, y, 0.98); }
         ctx.fill();
@@ -856,6 +935,11 @@ export class Renderer {
     const G = this.G, hv = G.hover;
     if (hv < 0) return { area: null, bad: false };
     if (G.phase === 'spawn') return { area: G.hexesAround(hv, 2), bad: !G.spawnOk(hv) };
+    if (G.mode === 'nuke') {
+      const silos = G.buildingList.filter((b) => b.b === BUILDINGS.silo.id && G.owner[b.i] === G.pid && G.cut[b.i] !== 1);
+      const d = Math.min(Infinity, ...silos.map((b) => hexDist(b.i, hv, G.w)));
+      return { area: G.hexesAround(hv, R.NUKE_RADIUS), bad: d > R.NUKE_RANGE || G.terrain[hv] === T.WATER, nuke: true };
+    }
     if (G.mode === 'fort' || G.building[hv] === BUILDINGS.fort.id) return { area: G.hexesAround(hv, 2), bad: false };
     return { area: null, bad: false };
   }
@@ -931,7 +1015,7 @@ export class Renderer {
 
     // hlavní města
     for (const p of G.players) {
-      if (!p.alive || p.cap == null || p.cap < 0 || G.owner[p.cap] !== p.id) continue;
+      if (!p.alive || p.cap == null || p.cap < 0) continue;
       let [x, y] = this.center(p.cap);
       if (!vis(x, y)) continue;
       const small = G.building[p.cap] > 0 || G.site[p.cap] > 0; // na hexu stojí budova / místo → korunka menší, vedle ní
@@ -946,9 +1030,10 @@ export class Renderer {
       this.icon(ctx, '👑', x, y, S * (small ? 0.55 : 0.9));
     }
 
-    // vybraný přístav, ze kterého poplují lodě
-    if (G.port >= 0) {
-      const [x, y] = this.center(G.port);
+    // vybraný přístav, ze kterého poplují lodě, nebo hex s otevřenými akcemi
+    for (const sel of [G.port, G.selHex]) {
+      if (sel == null || sel < 0) continue;
+      const [x, y] = this.center(sel);
       ctx.strokeStyle = `rgba(255,255,255,${0.6 + 0.4 * pulse})`;
       ctx.lineWidth = 2.5 / this.cam.z + 1;
       ctx.setLineDash([S * 0.35, S * 0.25]);
@@ -964,6 +1049,15 @@ export class Renderer {
     if (hv >= 0 && G.phase === 'play' && pl && BUILDINGS[G.mode]) {
       const ok = !buildError(G.mode, hv, G.pid, G.owner, G.building, G.terrain, G.nb, pl.g, pl.c[G.mode], G.site);
       this.cursorIcon(ctx, hv, BUILDINGS[G.mode].icon, ok, pl.color, now);
+    }
+
+    // zaměřování atomovky: okruh výbuchu (v GL se plocha kreslí jen bíle, proto i zde)
+    if (hv >= 0 && G.phase === 'play' && G.mode === 'nuke') {
+      const { area, bad } = this.hoverArea();
+      ctx.fillStyle = `rgba(255,50,30,${bad ? 0.14 : 0.32 + 0.08 * pulse})`;
+      ctx.beginPath();
+      for (const i of area) { const [x, y] = this.center(i); this.hexPath(ctx, x, y, 0.98); }
+      ctx.fill();
     }
 
     // lodě
@@ -992,6 +1086,8 @@ export class Renderer {
 
     this.drawAttackLabels(ctx, now);
     if (this.clashes.length) this.drawClashes(ctx, now);
+    if (G.nukes?.length) this.drawNukes(ctx, now);
+    if (this.booms.length) this.drawBooms(ctx, now);
 
     // jména a vojáci
     for (const l of this.labels) {

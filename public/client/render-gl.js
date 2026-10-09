@@ -281,6 +281,18 @@ export class GLRenderer extends Renderer {
     this.terrainLayer = null;
   }
 
+  /** Terén se změnil (kráter, vyčištění): překreslit ho do 2D plátna a nahrát jako novou texturu. */
+  refreshTerrain() {
+    if (!this.gl) return super.refreshTerrain();
+    const gl = this.gl;
+    this.terrainLayer = this.makeLayer();
+    this.drawTerrain();
+    this.bind('uTerrain');
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.terrainLayer);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    this.releaseTerrain();
+  }
+
   /** Všechny textury znovu (nová mapa nebo obnovený kontext). */
   uploadMap() {
     const gl = this.gl, G = this.G;

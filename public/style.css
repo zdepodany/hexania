@@ -559,9 +559,9 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 .strength-head { display: flex; gap: 8px; align-items: baseline; font-size: 14px; }
 .strength input { width: 100%; margin: 4px 0 0; padding: 0; }
 
-#log-wrap { position: absolute; right: 0; bottom: 0; width: 330px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
-#log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 32vh; overflow: hidden; justify-content: flex-end; }
-#log li {
+#log-wrap, #lobby-log-wrap { position: absolute; right: 0; bottom: 0; width: 330px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+#log, #lobby-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 32vh; overflow: hidden; justify-content: flex-end; }
+#log li, #lobby-log li {
   background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px;
   line-height: 1.35; animation: pop 0.2s ease-out; transition: opacity 1s;
 }
@@ -573,8 +573,9 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 #log li.error { color: #ffb4b1; }
 #log li.cheat { border-color: rgba(186, 104, 200, 0.7); color: #e1bee7; }
 .cheat-toggle .row { display: flex; align-items: center; gap: 6px; color: var(--text); }
-#log .who { font-weight: 700; }
-#chat { pointer-events: auto; background: var(--panel); font-size: 13px; padding: 8px 10px; }
+#log .who, #lobby-log .who { font-weight: 700; }
+#lobby-log-wrap { position: fixed; right: 16px; bottom: 16px; }
+#chat, #lobby-chat-input { pointer-events: auto; background: var(--panel); font-size: 13px; padding: 8px 10px; }
 @keyframes pop { from { transform: translateY(6px); opacity: 0; } }
 
 .corner-btns { display: flex; gap: 6px; }
@@ -803,14 +804,14 @@ table.keys kbd { margin-right: 3px; }
 
 /* ------------------------------------------------------------ menší obrazovky */
 @media (max-width: 1250px) {
-  #log-wrap { width: 260px; }
-  #log { max-height: 20vh; }
+  #log-wrap, #lobby-log-wrap { width: 260px; }
+  #log, #lobby-log { max-height: 20vh; }
   .stat { min-width: 98px; padding: 4px 8px; }
   #st-troops, #st-gold { min-width: 124px; }
 }
 @media (max-width: 1020px) {
   #economy { top: 80px; width: 210px; border-top: 1px solid var(--border); border-radius: 0 var(--radius) var(--radius) 0; }
-  #log-wrap { display: none; }
+  #log-wrap, #lobby-log-wrap { display: none; }
   #side { top: 80px; width: 230px; border-top: 1px solid var(--border); border-radius: var(--radius) 0 0 var(--radius); max-height: calc(100vh - 280px); }
   #topbar { left: 0; right: 0; transform: none; overflow-x: auto; border-radius: 0; border-left: none; border-right: none; }
   .help { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: 92vh; }
@@ -905,3 +906,8 @@ table.keys kbd { margin-right: 3px; }
 
 /* Vlastní ikony budov a míst v textu (map-icons.js) */
 .mi { width: 1.3em; height: 1.3em; vertical-align: -0.3em; }
+
+/* akce nad hexem (silo, atomovka, kráter) */
+.btn.cant { opacity: 0.55; }
+.qd-btns .short { color: var(--danger); }
+

@@ -22,13 +22,14 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 const DEFAULT_SETTINGS = {
   mapSize: 'medium', mapType: 'continents', bots: 4, botLevel: 'normal',
-  speed: 'normal', winPct: 80, timeLimit: 0,
+  speed: 'normal', winPct: 80, timeLimit: 0, nukes: 'off',
 };
 const CHOICES = {
   mapSize: Object.keys(MAP_SIZES),
   mapType: ['continents', 'pangea', 'islands', 'world'],
   botLevel: ['easy', 'normal', 'hard', 'extreme'],
   speed: Object.keys(SPEEDS),
+  nukes: ['off', 'on'],
 };
 const clampInt = (v, lo, hi, def) => {
   const n = Math.round(Number(v));
@@ -67,6 +68,7 @@ class Room {
     this.members = [];
     this.hostId = null;
     this.settings = { ...DEFAULT_SETTINGS };
+    this.chatLog = []; // posledních pár zpráv z chatu v lobby, pro nově příchozí
     this.cheats = false; // záměrně mimo settings: stav posíláme jen hostiteli
     this.solo = false; // hra pro jednoho hráče: nikdo další se nepřipojí
     this.game = null;
@@ -110,6 +112,7 @@ class Room {
   }
 
   start() {
+    this.chatLog = [];
     const humans = this.members.filter((m) => m.connected);
     for (const m of this.members) m.pid = -1;
     humans.forEach((m, i) => { m.pid = i; });
@@ -190,6 +193,7 @@ wss.on('connection', (ws) => {
       }
       if (!room.hostId || !room.members.some((x) => x.pubId === room.hostId && x.connected)) room.hostId = member.pubId;
       room.broadcastRoom();
+      if (!room.game) room.send(member, { t: 'chatlog', list: room.chatLog });
       if (room.game) {
         if (member.pid >= 0) room.game.setAway(member.pid, false);
         room.send(member, room.game.initState(member.pid));
@@ -245,7 +249,11 @@ wss.on('connection', (ws) => {
           const res = room.game && member.pid >= 0 ? room.game.cheat(member.pid, code) : 'Cheaty fungují jen pro hráče v běžící hře.';
           return reply({ t: 'event', text: res, kind: 'cheat' });
         }
-        if (text) room.broadcast({ t: 'chat', name: member.name, color: member.color, text });
+        if (text) {
+          const msg = { t: 'chat', name: member.name, color: member.color, text };
+          if (!room.game) room.chatLog = [...room.chatLog, msg].slice(-40);
+          room.broadcast(msg);
+        }
         return;
       }
       default:

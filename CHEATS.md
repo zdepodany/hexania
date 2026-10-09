@@ -12,7 +12,7 @@ Testovací cheaty pro rychlejší zkoušení hry ve skutečném zápase.
 
 | Kód | Účinek |
 |---|---|
-| `/motherlode` | +5000 zlata hráči, který kód zadal |
+| `/motherlode` | +10000 zlata hráči, který kód zadal |
 | `/aezakmi` | Doplní vojáky hráče, který kód zadal, na jeho aktuální maximum |
 | `/joey` | Zapne/vypne: každý bot vždy přijme alianci i pakt o neútočení od hráče, který kód zadal – i nad svůj limit spojenců a paktů. Odpoví jako obvykle po 2–5 s. |
 | `/allwin` | Zapne/vypne: vojáci hráče, který kód zadal, se každý tick doplní na aktuální maximum, takže má pořád 100 %. |

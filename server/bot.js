@@ -40,7 +40,7 @@ const persOf = (p) => PERSONALITY[p.personality] || DEFAULT_PERSONALITY;
 
 const aliveCount = (g) => g.players.reduce((n, q) => n + (q.alive ? 1 : 0), 0);
 
-const isTraitor = (g, q) => q.traitorUntil > g.time;
+const isTraitor = (g, q) => q.traitorUntil > g.time || q.nukerUntil > g.time;
 
 /** Bot bere nejvýš 2 spojence a ke konci hry (≤ 5 přeživších) už nové aliance neuzavírá. Zrádcům nevěří. */
 function allianceOk(g, p, q) {

@@ -33,6 +33,10 @@ const SVG = {
     + `<path d='M3 28V15.5l5.5-4v4l5.5-4v4l5.5-4V28z' fill='#c4613f' ${O}/><path d='M19.5 28V14H23v14' fill='#c4613f' ${O}/>`
     + `<rect x='5.2' y='19.5' width='3.4' height='3.4' rx='.4' fill='#ffd36b' stroke='#141821' stroke-width='1.1'/><rect x='10.7' y='19.5' width='3.4' height='3.4' rx='.4' fill='#ffd36b' stroke='#141821' stroke-width='1.1'/><rect x='16.2' y='19.5' width='3.4' height='3.4' rx='.4' fill='#ffd36b' stroke='#141821' stroke-width='1.1'/>`
     + `<path d='M2 28.2h28' stroke='#141821' stroke-width='1.8' stroke-linecap='round'/>`,
+  silo: `<path d='M6 28V15.5h20V28z' fill='#9aa3ad' ${O}/><path d='M6 15.5l3-3h14l3 3z' fill='#6c7580' ${O}/>`
+    + `<path d='M16 2.5l3.4 6.4V20h-6.8V8.9z' fill='#e8ecf1' ${O}/><path d='M12.6 20l-3 4.6h3.4zM19.4 20l3 4.6H19z' fill='#e5484d' ${O}/><circle cx='16' cy='12.6' r='1.7' fill='#4f8fc9' stroke='#141821' stroke-width='1.1'/>`
+    + `<path d='M16 2.5l3.4 6.4h-6.8z' fill='#e5484d' ${O}/><path d='M2 28.2h28' stroke='#141821' stroke-width='1.8' stroke-linecap='round'/>`,
+  nuke: `<circle cx='16' cy='16' r='13.8' fill='#f3c26b' ${O}/><path d='M14.05 12.62L10.70 6.82A10.6 10.6 0 0 1 21.30 6.82L17.95 12.62A3.9 3.9 0 0 0 14.05 12.62ZM19.90 16.00L26.60 16.00A10.6 10.6 0 0 1 21.30 25.18L17.95 19.38A3.9 3.9 0 0 0 19.90 16.00ZM14.05 19.38L10.70 25.18A10.6 10.6 0 0 1 5.40 16.00L12.10 16.00A3.9 3.9 0 0 0 14.05 19.38Z' fill='#2a2420' stroke='#141821' stroke-width='1' stroke-linejoin='round'/><circle cx='16' cy='16' r='2.6' fill='#2a2420' stroke='#141821' stroke-width='1'/>`,
   pass: `<path d='M1.5 28L10 7l6.5 13L22 10l8.5 18z' fill='#8f8781' ${O}/>`
     + `<path d='M6.8 15L10 7l3.4 7-1.8-1-1.6 1.6-1.4-1.4z' fill='#f4f6f9' ${O}/><path d='M19.4 15L22 10l2.8 5.4-1.6-.8-1.3 1.2-1.2-1.2z' fill='#f4f6f9' ${O}/>`
     + `<path d='M15.8 28c-.4-2.2 1.4-3 1-5s-1.6-2-.8-3.4' fill='none' stroke='#141821' stroke-width='5.6' stroke-linecap='round'/><path d='M15.8 28c-.4-2.2 1.4-3 1-5s-1.6-2-.8-3.4' fill='none' stroke='#f0d49a' stroke-width='3.4' stroke-linecap='round'/>`
@@ -52,10 +56,10 @@ const SVG = {
     + `<rect x='5.5' y='13.5' width='21' height='16' rx='3' fill='#f3c26b' ${O}/><circle cx='16' cy='20' r='2.4' fill='#141821'/><path d='M16 21v4' stroke='#141821' stroke-width='2.4' stroke-linecap='round'/>`,
 };
 const KEYS = {
-  city: BUILDINGS.city.icon, fort: BUILDINGS.fort.icon, port: BUILDINGS.port.icon, factory: BUILDINGS.factory.icon,
+  city: BUILDINGS.city.icon, fort: BUILDINGS.fort.icon, silo: BUILDINGS.silo.icon, port: BUILDINGS.port.icon, factory: BUILDINGS.factory.icon,
   mine: SITES.mine.icon, shrine: SITES.shrine.icon, pass: SITES.pass.icon, crown: '👑',
   // jen pro texty na mapě (Renderer.iconText)
-  swords: '⚔', slow: '🐌', clash: '💥', lock: '🔒',
+  swords: '⚔', nuke: 'nuke', slow: '🐌', clash: '💥', lock: '🔒',
 };
 const URLS = new Map(Object.entries(SVG).map(([k, body]) => [KEYS[k],
   'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'>${body}</svg>`)]));
