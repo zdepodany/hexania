@@ -277,6 +277,7 @@ const SLIDERS = {
     { v: 'medium', icon: '⬢', size: 0.8, name: 'Střední', hint: '~1 900 hexů' },
     { v: 'large', icon: '⬢', size: 1, name: 'Velká', hint: '~3 300 hexů' },
     { v: 'huge', icon: '⬢', size: 1.2, name: 'Obrovská', hint: '~5 600 hexů' },
+    { v: 'extreme', icon: '⬢', size: 1.4, name: 'Extrémní', hint: '~11 200 hexů' },
   ],
   botLevel: [
     { v: 'easy', svg: 'd-easy', name: 'Lehká', color: 'var(--good)' },

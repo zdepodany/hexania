@@ -12,7 +12,7 @@ const pairKey = (a, t) => a * 65536 + t + 1;
 
 export const CHEATS = ['motherlode', 'aezakmi', 'fps', 'joey', 'allwin'];
 
-export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86] };
+export const MAP_SIZES = { small: [56, 38], medium: [76, 50], large: [100, 66], huge: [130, 86], extreme: [184, 122] };
 // Svět má jen ~⅓ pevniny a pevný poměr stran, proto je při stejné velikosti větší a o něco víc pevniny
 const WORLD_AREA = 1.9;
 
