@@ -260,6 +260,7 @@ export class Renderer {
     this.flashes = new Map(); // i -> čas
     this.ownersDirty = true;
     this.labels = [];
+    this.regLabels = [];
     this.ownersVersion = 0;
     this.boatPos = new Map();
     this.alerts = []; // varování o útocích na mě: { id, key, o, kind, x, y, t0, tHit, tLast }
@@ -753,34 +754,45 @@ export class Renderer {
     this.dirtyTiles.clear();
   }
 
-  /** Pozice jmen: vlastní hex nejblíže těžišti území. */
+  /**
+   * Pozice štítků: v každé oblasti (souvislém kusu území) vlastní hex nejblíže jejímu těžišti. Jméno hráče stojí
+   * v jeho největší oblasti (`labels`), ostatní oblasti mají jen počet vojáků své posádky (`regLabels`).
+   */
   computeLabels() {
-    const { w, h, owner } = this.G;
+    const { w, h, owner, region } = this.G;
+    if (!region) return;
     const sums = new Map();
     for (let r = 0, i = 0; r < h; r++) {
       for (let c = 0; c < w; c++, i++) {
-        const o = owner[i];
-        if (o < 0) continue;
-        let s = sums.get(o);
-        if (!s) { s = [0, 0, 0]; sums.set(o, s); }
+        const id = region[i];
+        if (id < 0) continue;
+        let s = sums.get(id);
+        if (!s) { s = [0, 0, 0]; sums.set(id, s); }
         s[0] += SW * (c + 0.5 * (r & 1)) + SW / 2;
         s[1] += S * 1.5 * r + S;
         s[2]++;
       }
     }
     const best = new Map();
-    for (const [o, s] of sums) best.set(o, { cx: s[0] / s[2], cy: s[1] / s[2], d: Infinity, x: 0, y: 0, n: s[2] });
+    for (const [id, s] of sums) best.set(id, { cx: s[0] / s[2], cy: s[1] / s[2], d: Infinity, x: 0, y: 0, n: s[2], o: owner[id], rid: id });
     for (let r = 0, i = 0; r < h; r++) {
       for (let c = 0; c < w; c++, i++) {
-        const o = owner[i];
-        if (o < 0) continue;
-        const b = best.get(o);
+        const id = region[i];
+        if (id < 0) continue;
+        const b = best.get(id);
         const x = SW * (c + 0.5 * (r & 1)) + SW / 2, y = S * 1.5 * r + S;
         const d = (x - b.cx) ** 2 + (y - b.cy) ** 2;
         if (d < b.d) { b.d = d; b.x = x; b.y = y; }
       }
     }
-    this.labels = [...best].map(([o, b]) => ({ o, x: b.x, y: b.y, n: b.n }));
+    const main = new Map(); // hráč -> oblast s hlavním městem, jinak největší
+    for (const b of best.values()) if (!main.has(b.o) || b.n > main.get(b.o).n) main.set(b.o, b);
+    for (const p of this.G.players) {
+      const b = p.cap >= 0 && owner[p.cap] === p.id && best.get(region[p.cap]);
+      if (b) main.set(p.id, b);
+    }
+    this.labels = [...main.values()].map((b) => ({ o: b.o, x: b.x, y: b.y, n: b.n, rid: b.rid }));
+    this.regLabels = [...best.values()].filter((b) => main.get(b.o) !== b).map((b) => ({ o: b.o, x: b.x, y: b.y, n: b.n, rid: b.rid }));
   }
 
   // ------------------------------------------------------------------ síla na hranici
@@ -828,14 +840,16 @@ export class Renderer {
     const fresh = !this.frontEdges;
     if (fresh) this.collectFrontEdges();
     const { owner, terrain, building, nb } = G;
-    const costOn = (i, q) => hexCost(terrain[i], false, q.tr / Math.max(1, q.l), q.d / 100, fortCovered(i, owner, building, nb, G.site), G.cut[i] === 1);
+    // posádka oblasti hexu a cena jeho dobytí podle hustoty té oblasti
+    const troopsAt = (i) => G.regTroops.get(G.region[i]) || 0;
+    const costOn = (i, q) => hexCost(terrain[i], false, troopsAt(i) / Math.max(1, G.regSize.get(G.region[i]) || 1), q.d / 100, fortCovered(i, owner, building, nb, G.site), G.cut[i] === 1);
     const edges = this.frontEdges;
     const ks = new Int8Array(edges.length); // -1 = hrana se nekreslí (spojenec, mrtvý hráč)
     edges.forEach(({ i, n }, e) => {
       const q = G.players[owner[n]];
       if (!q?.alive || me.al?.includes(q.id)) { ks[e] = -1; return; }
-      // já na něj: me.tr / cena jeho hexu; on na mě: q.tr / cena mého hexu
-      const mine = me.tr * costOn(i, me), theirs = q.tr * costOn(n, q);
+      // síla mé oblasti proti síle jeho oblasti, každá vážená cenou svého hexu
+      const mine = troopsAt(i) * costOn(i, me), theirs = troopsAt(n) * costOn(n, q);
       const lr = theirs <= 0 ? 9 : mine <= 0 ? -9 : Math.log2(mine / theirs);
       let k = 0;
       while (k < FRONT_STEPS.length && lr > FRONT_STEPS[k]) k++;
@@ -1494,7 +1508,14 @@ export class Renderer {
         if (Math.hypot(cx - l.x, cy - l.y) < fs * 1.2) { ly = cy + S * 0.8 + fs * 0.75; }
       }
       this.text(ctx, p.name, l.x, ly - fs * 0.35, fs, '#fff', 700);
-      this.text(ctx, fmt(p.tr ?? 0), l.x, ly + fs * 0.62, fs * 0.72, '#fff', 500);
+      // posádka oblasti, ve které štítek stojí (hráč s jedinou oblastí: všichni jeho vojáci)
+      this.text(ctx, fmt(G.regTroops.get(l.rid) ?? p.tr ?? 0), l.x, ly + fs * 0.62, fs * 0.72, '#fff', 500);
+    }
+    // posádky ostatních oblastí (ostrovy, kolonie, předmostí, kapsy)
+    for (const l of this.regLabels) {
+      const fs = Math.max(S * 0.5, Math.min(S * 2, Math.sqrt(l.n) * S * 0.2));
+      if (fs * this.cam.z < 8) continue;
+      this.text(ctx, fmt(G.regTroops.get(l.rid) ?? 0), l.x, l.y, fs * 0.8, '#fff', 500);
     }
 
     if (this.alerts.length) this.drawAlerts(ctx, now);

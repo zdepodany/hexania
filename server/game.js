@@ -1,6 +1,6 @@
 import {
   GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, attackAnchor, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, defTarget, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -60,6 +60,10 @@ export class Game {
     this.building = new Uint8Array(this.N);
     this.coastal = new Uint8Array(this.N);
     this.cut = new Uint8Array(this.N); // 1 = hex odříznutý od hlavního města svého vlastníka
+    // Oblasti (souvislé kusy území hráče), každá má vlastní posádku. Mezi přepočty (rebuildRegions) je setOwner udržuje přibližně.
+    this.region = new Int32Array(this.N).fill(-1); // id oblasti hexu = nejmenší index hexu oblasti (-1 = nikoho)
+    this.regs = new Map(); // id -> { id, o, size, troops, inc, city, port, factory, fort } (příjem a budovy jen zásobované)
+    this.regionsDirty = true;
     this.pockets = []; // odříznuté kapsy: { o, hexes, to, end } (to/end jen u obklíčených)
     this.supplyDirty = true;
     this.pocketsDirty = true; // poslat klientům nový seznam kapes
@@ -111,7 +115,9 @@ export class Game {
     this.players.push({
       id, name, color, bot, personality,
       alive: true, spawn: -1, capital: -1, missile: 0, nukerUntil: 0, // missile: 0 nic, 1 atomovka, 2 protiraketa ready: bot, away: false,
-      troops: R.START_TROOPS, gold: R.START_GOLD, def: 0, prod: 0, max: R.BASE_MAX,
+      troops: R.START_TROOPS, // součet posádek oblastí (ve hře ho udržuje addTroops a přepočet oblastí)
+      seat: -1, regs: [], // provizorní nebo skutečné hlavní město ze zásobování; oblasti hráče
+      gold: R.START_GOLD, def: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
       cutIncome: 0, cutCounts: { city: 0, fort: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
@@ -156,6 +162,17 @@ export class Game {
         if (old >= 0) this.event(old, `${icon} Přišel jsi o: ${name}.`, 'danger');
       }
     }
+    // oblast: ztracený hex z ní vypadne (vojáci zůstanou zbytku), získaný se přidá k sousední oblasti; dělení a spojení řeší přepočet
+    const ro = this.region[i];
+    if (ro >= 0) { const r = this.regs.get(ro); if (r) r.size--; this.region[i] = -1; }
+    if (o >= 0) {
+      for (let d = 0; d < 6; d++) {
+        const n = this.nb[i * 6 + d];
+        const r = n >= 0 && this.owner[n] === o && this.regs.get(this.region[n]);
+        if (r) { this.region[i] = r.id; r.size++; break; }
+      }
+    }
+    this.regionsDirty = true;
     this.owner[i] = o;
     this.changes.push(i, o);
     this.supplyDirty = true;
@@ -247,6 +264,7 @@ export class Game {
       p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.fort = 0; p.cutCounts.port = 0; p.cutCounts.factory = 0; p.cutCounts.mine = 0;
       if (!p.alive || p.capital < 0) continue;
       const c = owner[p.capital] === p.id ? p.capital : this.pickCapital(p); // dobyté hlavní město → provizorní centrum
+      p.seat = c;
       if (c < 0) continue;
       let qh = 0, qt = 0;
       queue[qt++] = c; seen[c] = 1;
@@ -314,6 +332,7 @@ export class Game {
     const key = (list) => list.map((pk) => `${pk.o}:${pk.to}:${pk.end}:${pk.hexes.join(',')}`).join('|');
     if (key(pockets) !== key(this.pockets)) this.pocketsDirty = true;
     this.pockets = pockets;
+    this.regionsDirty = true; // zásobování oblastí (příjem, budovy) se změnilo
   }
 
   /** Obklíčené kapsy, kterým vypršel odpočet, se vzdají obkličovateli. */
@@ -328,7 +347,7 @@ export class Game {
       for (const i of pk.hexes) {
         if (!p.alive) break;
         if (this.owner[i] !== p.id) continue;
-        p.troops = Math.max(0, p.troops - this.density(p) * R.DEF_LOSS); // posádka kapsy padne do zajetí
+        this.loseDefender(i, R.DEF_LOSS); // posádka kapsy padne do zajetí (zbytek zanikne s oblastí)
         this.setOwner(i, q.id);
         n++;
       }
@@ -343,6 +362,7 @@ export class Game {
     const p = this.players[pid];
     if (!p.alive) return;
     p.alive = false;
+    for (const r of p.regs) r.troops = 0;
     p.troops = 0;
     p.eliminatedAt = this.time;
     for (const at of [...this.attacks.values()]) if (at.a === pid || at.t === pid) this.endAttack(at, at.a !== pid);
@@ -365,13 +385,92 @@ export class Game {
   /** Vojenské základny spojené s hlavním městem. */
   activeBases(p) { return Math.max(0, p.counts.fort - p.cutCounts.fort); }
 
-  density(p) { return p.troops / Math.max(1, p.land); }
+  // ---------------------------------------------------------------- oblasti a posádky
+
+  /**
+   * Přepočítá oblasti z vlastnictví. Vojáci se zachovají: každý hex si odnese rovný díl posádky své dosavadní oblasti,
+   * takže rozdělení obklíčením dá částem vojáky podle velikosti a spojení je sečte. Oblast bez hexů zanikne i s posádkou.
+   * Spočítá i příjem a budovy oblastí pro ekonomiku (zásobované zvlášť).
+   */
+  rebuildRegions() {
+    this.regionsDirty = false;
+    const { N, owner, building, terrain, cut, players } = this;
+    const old = this.regs;
+    const region = computeRegions(owner, this.nb);
+    const regs = new Map();
+    for (const p of players) p.regs = [];
+    for (let i = 0; i < N; i++) {
+      const id = region[i];
+      if (id < 0) continue;
+      let r = regs.get(id);
+      if (!r) {
+        r = { id, o: owner[i], size: 0, troops: 0, inc: 0, city: 0, port: 0, factory: 0, fort: 0 };
+        regs.set(id, r);
+        players[r.o].regs.push(r);
+      }
+      r.size++;
+      const prev = old.get(this.region[i]);
+      if (prev && prev.size > 0) r.troops += prev.troops / prev.size;
+      if (cut[i]) continue;
+      const b = building[i];
+      r.inc += TERRAIN[terrain[i]].income;
+      if (b === BUILDINGS.city.id) r.city++;
+      else if (b === BUILDINGS.port.id) r.port++;
+      else if (b === BUILDINGS.factory.id) r.factory++;
+      else if (b === BUILDINGS.fort.id) r.fort++;
+    }
+    this.region = region;
+    this.regs = regs;
+    for (const p of players) {
+      p.troops = 0;
+      for (const r of p.regs) p.troops += r.troops;
+    }
+  }
+
+  /** Oblast s (provizorním) hlavním městem, jinak největší oblast hráče. */
+  seatRegion(p) {
+    const s = p.seat >= 0 && this.owner[p.seat] === p.id ? this.regs.get(this.region[p.seat]) : null;
+    if (s) return s;
+    let best = null;
+    for (const r of p.regs) if (this.regs.get(r.id) === r && (!best || r.size > best.size)) best = r;
+    return best;
+  }
+
+  /** Oblast prvního z hexů, který hráči pořád patří; jinak oblast hlavního města. */
+  regionFor(pid, hexes) {
+    for (const h of hexes) {
+      if (h < 0 || this.owner[h] !== pid) continue;
+      if (this.region[h] < 0 && this.regionsDirty) this.rebuildRegions(); // hex získaný v tomto ticku bez vlastního souseda
+      const r = this.regs.get(this.region[h]);
+      if (r) return r;
+    }
+    return this.seatRegion(this.players[pid]);
+  }
+
+  /** Změní posádku oblasti a s ní i součet vojáků hráče. */
+  addTroops(r, x) {
+    if (!r) return;
+    r.troops += x;
+    this.players[r.o].troops += x;
+  }
+
+  /** Obránce hexu i přijde o `k` × hustotu posádky své oblasti (volá se před setOwner). */
+  loseDefender(i, k) {
+    const r = this.owner[i] >= 0 && this.regs.get(this.region[i]);
+    if (r) this.addTroops(r, -Math.min(r.troops, (r.troops / Math.max(1, r.size)) * k));
+  }
+
+  /** Hustota posádky oblasti hexu i (vojáků na hex). */
+  densityAt(i) {
+    const r = this.regs.get(this.region[i]);
+    return r ? r.troops / Math.max(1, r.size) : 0;
+  }
 
   costOf(i) {
     const o = this.owner[i];
     if (o < 0) return hexCost(this.terrain[i], true);
     const d = this.players[o];
-    return hexCost(this.terrain[i], false, this.density(d), d.def, this.isFort(i), this.cut[i] === 1);
+    return hexCost(this.terrain[i], false, this.densityAt(i), d.def, this.isFort(i), this.cut[i] === 1);
   }
 
   borders(a, t) {
@@ -454,6 +553,11 @@ export class Game {
     for (const p of this.players) if (p.spawn < 0) this.randomSpawn(p);
     this.phase = 'play';
     for (const p of this.players) if (p.land === 0) this.eliminate(p.id, -1);
+    // počáteční vojáci jdou do oblasti s hlavním městem
+    const start = this.players.map((p) => p.troops);
+    for (const p of this.players) p.seat = p.capital;
+    this.rebuildRegions();
+    for (const p of this.players) if (p.alive) this.addTroops(this.seatRegion(p), start[p.id]);
     this.event(null, '⚔️ Hra začala! Rozšiřuj území do neobsazené země.', 'big');
   }
 
@@ -468,6 +572,7 @@ export class Game {
     } else {
       this.time += dt;
       if (this.supplyDirty && this.tickCount % 4 === 0) this.updateSupply();
+      if (this.regionsDirty) this.rebuildRegions();
       this.resolveSieges();
       this.economy(dt * this.speed);
       this.fronts.clear();
@@ -484,6 +589,7 @@ export class Game {
       for (const p of this.players) if (p.bot && p.alive) botThink(this, p);
       if (this.time >= this.nextSample) { this.recordHistory(); this.nextSample += R.HISTORY_S; }
       if (this.tickCount % 4 === 0) { this.expirePacts(); this.checkVictory(); }
+      if (this.regionsDirty) this.rebuildRegions(); // klienti si oblasti počítají z vlastnictví, musí sedět s `rg`
     }
     this.broadcast();
   }
@@ -500,12 +606,30 @@ export class Game {
       const fac = this.activeFactories(p) * penalty;
       const cities = (p.counts.city - p.cutCounts.city) * penalty;
       const ports = (p.counts.port - p.cutCounts.port) * penalty;
-      if (p.troops < p.max) {
-        p.troops = Math.min(p.max, p.troops + troopRate(P * s.army / tot, fac, this.activeBases(p) * penalty, p.troops) * dt);
-      } else {
-        p.troops -= (p.troops - p.max) * 0.03 * dt;
+      // Vojáci po oblastech: produkce z příjmu se dělí podle podílu oblastí na zásobovaném příjmu, města, přístavy,
+      // továrny a základny přidávají své oblasti, základ produkce oblasti s hlavním městem. Maximum platí pro celou
+      // říši jako dřív (oblasti samy omezené nejsou), takže hráč s jedinou oblastí má přesně stejná čísla jako s jedním poolem.
+      const seat = this.seatRegion(p);
+      let inc = 0;
+      for (const r of p.regs) inc += r.inc;
+      const incProd = production(inc, 0, 0) - R.BASE_PROD;
+      const total = p.troops;
+      if (total < p.max) {
+        const gain = [];
+        let sum = 0;
+        for (const r of p.regs) {
+          const prod = penalty * ((inc > 0 ? incProd * r.inc / inc : 0) + r.city * R.CITY_PROD + r.port * R.PORT_PROD + (r === seat ? R.BASE_PROD : 0));
+          const g = troopRate(prod * s.army / tot, r.factory * penalty, r.fort * penalty, r.troops) * dt;
+          gain.push(g); sum += g;
+        }
+        const k = sum > p.max - total ? (p.max - total) / sum : 1; // přírůstek nepřekročí maximum říše
+        p.regs.forEach((r, j) => this.addTroops(r, gain[j] * k));
+      } else if (total > 0) {
+        // přebytek nad maximem se rozpadá, rovným dílem z posádek všech oblastí
+        const k = 1 - (total - p.max) * 0.03 * dt / total;
+        for (const r of p.regs) this.addTroops(r, r.troops * (k - 1));
       }
-      if (p.allwin) p.troops = Math.max(p.troops, p.max);
+      if (p.allwin) this.fillRegions(p);
       p.gold += goldRate(P * s.eco / tot, this.activeMines(p), fac, cities, ports) * dt;
       const target = defTarget(s.def / tot);
       const step = R.DEF_RAMP * dt;
@@ -525,22 +649,21 @@ export class Game {
     if (!p.alive) return;
     if (!(idx >= 0 && idx < this.N) || this.terrain[idx] === T.WATER) return this.err(pid, 'Na moře zaútočit nejde.');
     const t = this.owner[idx];
-    if (t === pid) return this.err(pid, 'To je tvoje území.');
+    pct = Math.min(1, Math.max(0.01, Number(pct) || 0.4));
+    if (port >= 0 && (this.building[port] !== BUILDINGS.port.id || this.owner[port] !== pid)) return this.err(pid, 'Vybraný přístav už není tvůj.');
+    if (t === pid) {
+      // vlastní pobřeží jiné oblasti: přesun vojáků lodí
+      if (p.counts.port < 1 || !this.coastal[idx]) return this.err(pid, 'To je tvoje území.');
+      return this.launchBoat(pid, idx, pct, port);
+    }
     if (t >= 0) {
       const peace = this.peaceReason(pid, t);
       if (peace) return this.err(pid, peace);
     }
-    pct = Math.min(1, Math.max(0.01, Number(pct) || 0.4));
-    const amount = Math.floor(p.troops * pct);
-    if (amount < 1) return this.err(pid, 'Nemáš dost vojáků.');
-    if (t >= 0) this.checkBetrayal(pid, t);
-    if (port >= 0) {
-      if (this.building[port] !== BUILDINGS.port.id || this.owner[port] !== pid) return this.err(pid, 'Vybraný přístav už není tvůj.');
-      return this.launchBoat(pid, idx, amount, port);
-    }
     // Lodí i tam, kam se po souši nedojde (ostrov), i když s vlastníkem sousedíme jinde
-    if (!this.borders(pid, t) || (p.counts.port > 0 && !landReachable(idx, pid, this.owner, this.terrain, this.nb))) {
-      return this.launchBoat(pid, idx, amount);
+    if (port >= 0 || !this.borders(pid, t) || (p.counts.port > 0 && !landReachable(idx, pid, this.owner, this.terrain, this.nb))) {
+      if (t >= 0) this.checkBetrayal(pid, t);
+      return this.launchBoat(pid, idx, pct, port);
     }
     let axis = -1;
     if (from >= 0 && from < this.N && from !== idx) {
@@ -549,12 +672,25 @@ export class Game {
       if (n >= R.AXIS_MAX) return this.err(pid, `Najednou můžeš vést nejvýš ${R.AXIS_MAX} os útoku.`);
       axis = from;
     }
-    p.troops -= amount;
-    this.createAttack(pid, t, amount, idx, axis);
+    // vojáci jdou z oblasti, která na cílový úsek fronty naráží (u osy z oblasti jejího začátku)
+    const home = this.attackHome(pid, t, idx, axis);
+    const r = this.regionFor(pid, [home]);
+    const amount = Math.floor((r ? r.troops : 0) * pct);
+    if (amount < 1) return this.err(pid, 'V této oblasti nemáš dost vojáků.');
+    if (t >= 0) this.checkBetrayal(pid, t);
+    this.addTroops(r, -amount);
+    this.createAttack(pid, t, amount, idx, axis, home);
+  }
+
+  /** Vlastní hex, ze kterého útok na hex `idx` vychází: začátek osy, jinak attackHome (oblast s nejdelší hranicí na úseku). */
+  attackHome(pid, t, idx, axis) {
+    if (axis >= 0 && this.owner[axis] === pid) return axis;
+    const home = attackHome(pid, idx, this.frontOf(pid, t, true), this.owner, this.nb, this.region, this.w);
+    return home >= 0 ? home : this.players[pid].seat;
   }
 
   /** `from` ≥ 0 = nová osa útoku; jinak se útok sloučí s běžícím širokým útokem na stejného vlastníka. */
-  createAttack(pid, t, amount, idx, from = -1) {
+  createAttack(pid, t, amount, idx, from = -1, home = -1) {
     const p = this.players[pid];
     // střet s protiútokem – armády se navzájem vyruší, přeživší útok se na chvíli zpomalí
     // clash: i = hex střetu, n = zničeno na každé straně, p = nový útočník, q = protivník,
@@ -588,7 +724,7 @@ export class Game {
       at.target = idx;
     } else {
       // last = kde útok naposledy postoupil (štítek síly u fronty); po průlomu začíná v místě střetu
-      at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, from, progress: 0.5, dead: false, last: clash ? clash.i : -1, slow: 0, slowEnd: 0, seg };
+      at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, from, progress: 0.5, dead: false, last: clash ? clash.i : -1, slow: 0, slowEnd: 0, seg, home };
       this.attacks.set(at.id, at);
       if (t >= 0 && ![...this.attacks.values()].some((a) => a !== at && a.a === pid && a.t === t)) {
         this.event(t, `⚠️ ${p.name} na tebe útočí (${Math.floor(amount)} vojáků)!`, 'danger');
@@ -637,10 +773,8 @@ export class Game {
     if (at.dead) return;
     at.dead = true;
     this.attacks.delete(at.id);
-    if (returnTroops) {
-      const p = this.players[at.a];
-      if (p.alive) p.troops += at.troops;
-    }
+    // vojáci zůstanou tam, kde útok skončil (oblast posledního dobytého hexu), jinak se vrátí do výchozí oblasti
+    if (returnTroops && this.players[at.a].alive) this.addTroops(this.regionFor(at.a, [at.last, at.home]), at.troops);
   }
 
   cancelAttack(pid, id) {
@@ -684,14 +818,13 @@ export class Game {
     const mult = axisCostMult(axis, t < 0);
     front.sort((x, y) => key.get(x) - key.get(y));
 
-    const def = t >= 0 ? this.players[t] : null;
     for (let k = 0; k < n; k++) {
       const i = front[k];
       if (owner[i] !== t || !this.touches(i, at.a)) continue; // fronta mohla v tomto ticku zastarat
       const c = this.costOf(i) * mult;
       if (at.troops < c) return this.endAttack(at, true);
       at.troops -= c;
-      if (def) def.troops = Math.max(0, def.troops - this.density(def) * R.DEF_LOSS);
+      this.loseDefender(i, R.DEF_LOSS);
       this.setOwner(i, at.a);
       at.last = i;
       if (at.dead) return;
@@ -736,10 +869,14 @@ export class Game {
 
   // ---------------------------------------------------------------- lodě
 
-  /** `from` ≥ 0 = vyplout jen z tohoto přístavu, jinak z nejbližšího. */
-  launchBoat(pid, idx, amount, from = -1) {
+  /**
+   * Loď s `pct` vojáků oblasti, ze které vyplouvá (nejvýš boatCapacity jejích přístavů). `from` ≥ 0 = vyplout jen z tohoto
+   * přístavu, jinak z nejbližšího. Cíl na vlastním pobřeží = přesun vojáků do jiné oblasti (z přístavů té oblasti se nevyplouvá).
+   */
+  launchBoat(pid, idx, pct, from = -1) {
     const p = this.players[pid];
     const t = this.owner[idx];
+    const move = t === pid;
     if (p.counts.port < 1) {
       return this.err(pid, 'Toto území nesousedí s tvým. Na útok přes moře potřebuješ přístav.');
     }
@@ -758,8 +895,10 @@ export class Game {
     const port = new Int32Array(N).fill(-1);
     const seen = new Uint8Array(N);
     const queue = [];
+    const { region } = this;
     for (let i = from >= 0 ? from : 0; i < (from >= 0 ? from + 1 : N); i++) {
       if (building[i] !== 3 || owner[i] !== pid) continue;
+      if (move && region[i] === region[idx]) continue;
       for (let d = 0; d < 6; d++) {
         const n = nb[i * 6 + d];
         if (n >= 0 && terrain[n] === T.WATER && !seen[n]) { seen[n] = 1; port[n] = i; queue.push(n); }
@@ -774,15 +913,25 @@ export class Game {
         if (n >= 0 && terrain[n] === T.WATER && !seen[n]) { seen[n] = 1; prev[n] = cur; port[n] = port[cur]; queue.push(n); }
       }
     }
-    if (found < 0) return this.err(pid, from >= 0 ? 'Z tohoto přístavu se tam po moři nedostaneš.' : 'Z tvých přístavů se tam po moři nedostaneš.');
+    if (found < 0) {
+      if (move) return this.err(pid, from >= 0 ? 'Z tohoto přístavu sem vojáky nepřevezeš.' : 'Sem můžeš převážet vojáky jen lodí z přístavu v jiné své oblasti.');
+      return this.err(pid, from >= 0 ? 'Z tohoto přístavu se tam po moři nedostaneš.' : 'Z tvých přístavů se tam po moři nedostaneš.');
+    }
+    const home = port[found];
+    const r = this.regionFor(pid, [home]);
+    const want = Math.floor((r ? r.troops : 0) * pct);
+    const cap = boatCapacity(r ? r.port : 0);
+    const amount = Math.min(want, cap);
+    if (amount < 1) return this.err(pid, 'V oblasti přístavu nemáš dost vojáků.');
     const path = [idx];
     for (let cur = found; cur >= 0; cur = prev[cur]) path.push(cur);
-    path.push(port[found]);
+    path.push(home);
     path.reverse();
-    p.troops -= amount;
-    this.boats.push({ id: this.nextId++, o: pid, path, pos: 0, troops: amount, target: idx, t });
-    this.event(pid, `⛵ Loď vyplula s ${amount} vojáky (${path.length - 2} hexů plavby).`, 'info');
-    if (t >= 0) this.event(t, `⛵ Lodě hráče ${p.name} míří k tvému pobřeží!`, 'danger');
+    this.addTroops(r, -amount);
+    this.boats.push({ id: this.nextId++, o: pid, path, pos: 0, troops: amount, target: idx, t, home });
+    const full = want > cap ? ` – víc loď neuveze (kapacita ${cap})` : '';
+    this.event(pid, `⛵ ${move ? 'Přesun: loď' : 'Loď'} vyplula s ${amount} vojáky (${path.length - 2} hexů plavby)${full}.`, 'info');
+    if (t >= 0 && !move) this.event(t, `⛵ Lodě hráče ${p.name} míří k tvému pobřeží!`, 'danger');
   }
 
   moveBoats() {
@@ -800,23 +949,29 @@ export class Game {
     if (!p.alive) return;
     const i = b.target;
     const t = this.owner[i];
-    if (t === b.o || (t >= 0 && this.peaceReason(b.o, t))) {
-      p.troops += b.troops;
+    if (t === b.o) {
+      // vlastní pobřeží: vojáci se vylodí a posílí oblast, kde přistáli
+      this.addTroops(this.regionFor(b.o, [i, b.home]), b.troops);
+      this.event(b.o, `⛵ Posila ${Math.floor(b.troops)} vojáků dorazila.`, 'info');
+      return;
+    }
+    if (t >= 0 && this.peaceReason(b.o, t)) {
+      this.addTroops(this.regionFor(b.o, [b.home]), b.troops);
       this.event(b.o, '⛵ Loď se vrátila, cíl už nebyl nepřátelský.', 'info');
       return;
     }
     const c = this.costOf(i);
-    const def = t >= 0 ? this.players[t] : null;
     if (b.troops < c) {
-      if (def) def.troops = Math.max(0, def.troops - b.troops * 0.5);
+      const r = t >= 0 && this.regs.get(this.region[i]);
+      if (r) this.addTroops(r, -Math.min(r.troops, b.troops * 0.5));
       this.event(b.o, '⛵ Vylodění se nezdařilo – obránci byli příliš silní.', 'error');
       return;
     }
     b.troops -= c;
-    if (def) def.troops = Math.max(0, def.troops - this.density(def) * R.DEF_LOSS);
+    this.loseDefender(i, R.DEF_LOSS);
     this.setOwner(i, b.o);
     this.event(b.o, '⛵ Vylodění se podařilo!', 'good');
-    if (b.troops >= 1) this.createAttack(b.o, t, b.troops, i);
+    if (b.troops >= 1) this.createAttack(b.o, t, b.troops, i, -1, i);
   }
 
   // ---------------------------------------------------------------- stavby, ekonomika
@@ -836,6 +991,7 @@ export class Game {
     this.building[i] = BUILDINGS[type].id;
     p.counts[type]++;
     this.bchanges.push(i, BUILDINGS[type].id);
+    this.regionsDirty = true;
     if (!p.bot) this.event(pid, `${BUILDINGS[type].icon} Postaveno: ${BUILDINGS[type].name}.`, 'good');
   }
 
@@ -862,6 +1018,7 @@ export class Game {
     if (o >= 0) this.players[o].incomeSum += TERRAIN[t].income - TERRAIN[this.terrain[i]].income;
     this.terrain[i] = t;
     this.tchanges.push(i, t);
+    this.regionsDirty = true;
   }
 
   /** Vojenskou základnu vylepší na raketové silo. */
@@ -875,6 +1032,7 @@ export class Game {
     p.gold -= R.NUKE_UPGRADE_COST;
     this.building[i] = BUILDINGS.silo.id;
     p.counts.fort--; p.counts.silo++;
+    this.regionsDirty = true;
     this.bchanges.push(i, BUILDINGS.silo.id);
     this.event(pid, `${BUILDINGS.silo.icon} Základna vylepšena na raketové silo.`, 'good');
   }
@@ -963,20 +1121,17 @@ export class Game {
   /** Výbuch: hexy v okruhu ztratí majitele i budovy a změní se v kráter. Hlavní města zůstanou stát. */
   detonate(n) {
     const caps = new Set(this.players.map((q) => q.capital));
-    const dens = this.players.map((q) => this.density(q));
     const lost = new Map();
     let buildings = 0;
     for (const i of hexesWithin(n.i, R.NUKE_RADIUS, this.nb)) {
       if (this.terrain[i] === T.WATER || caps.has(i)) continue;
       const o = this.owner[i];
       if (this.building[i]) buildings++;
-      if (o >= 0) lost.set(o, (lost.get(o) || 0) + 1);
+      if (o >= 0) { lost.set(o, (lost.get(o) || 0) + 1); this.loseDefender(i, R.NUKE_TROOP_LOSS); }
       this.setOwner(i, -1);
       this.setTerrain(i, T.CRATER);
     }
     for (const [o, k] of lost) {
-      const q = this.players[o];
-      q.troops = Math.max(0, q.troops - dens[o] * R.NUKE_TROOP_LOSS * k);
       this.event(o, `${GLYPH.nuke} Atomovka zničila ${k} tvých hexů!`, 'danger');
     }
     const total = [...lost.values()].reduce((a, b) => a + b, 0);
@@ -1153,9 +1308,11 @@ export class Game {
       this.event(b, `💰 ${pa.name} ti poslal ${amt} zlata.`, 'good');
       this.event(a, `Poslal jsi ${amt} zlata hráči ${pb.name}.`, 'info');
     } else {
-      const amt = Math.floor(pa.troops * pct);
-      if (amt < 1) return;
-      pa.troops -= amt; pb.troops += amt;
+      // z oblasti hlavního města dárce do oblasti hlavního města příjemce
+      const from = this.seatRegion(pa), to = this.seatRegion(pb);
+      const amt = Math.floor((from ? from.troops : 0) * pct);
+      if (amt < 1 || !to) return;
+      this.addTroops(from, -amt); this.addTroops(to, amt);
       this.event(b, `🪖 ${pa.name} ti poslal ${amt} vojáků.`, 'good');
       this.event(a, `Poslal jsi ${amt} vojáků hráči ${pb.name}.`, 'info');
     }
@@ -1250,8 +1407,7 @@ export class Game {
       return '🧪 Cheat: +10000 zlata.';
     }
     if (code === 'aezakmi') {
-      p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
-      p.troops = Math.max(p.troops, p.max);
+      this.fillRegions(p);
       return `🧪 Cheat: vojáci doplněni na maximum (${Math.floor(p.troops)}).`;
     }
     if (code === 'joey') {
@@ -1260,10 +1416,15 @@ export class Game {
     }
     if (code === 'allwin') {
       p.allwin = !p.allwin; // economy() pak každý tick doplní vojáky na maximum
-      if (p.allwin) p.troops = Math.max(p.troops, maxTroops(p.land, p.counts.city, p.sites.shrine));
+      if (p.allwin) this.fillRegions(p);
       return p.allwin ? '🧪 Cheat: vojáci se teď stále drží na 100 %.' : '🧪 Cheat: vojáci se zase doplňují normálně.';
     }
     return 'Neznámý cheat.';
+  }
+
+  /** Doplní vojáky na maximum říše; chybějící dostane oblast s hlavním městem (cheaty). */
+  fillRegions(p) {
+    this.addTroops(this.seatRegion(p), Math.max(0, maxTroops(p.land, p.counts.city, p.sites.shrine) - p.troops));
   }
 
   err(pid, text) { this.event(pid, text, 'error'); }
@@ -1284,7 +1445,7 @@ export class Game {
     return {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital, rd: p.ready, aw: p.away,
       cl: this.capLost(p) ? 1 : 0, ms: p.missile,
-      tr: Math.floor(p.troops), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
+      tr: Math.floor(p.troops), rg: p.regs.flatMap((r) => [r.id, Math.floor(r.troops)]), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
       s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * penalty, ba: this.activeBases(p) * penalty, ci: (p.counts.city - p.cutCounts.city) * penalty, po: (p.counts.port - p.cutCounts.port) * penalty,
       al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs], oc,

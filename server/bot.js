@@ -114,11 +114,19 @@ export function botThink(g, p) {
     return false;
   });
 
-  const { N, owner, terrain, nb } = g;
-  const info = new Map(); // vlastník souseda -> { count, sample }
+  const { N, owner, terrain, nb, building, region } = g;
+  const info = new Map(); // vlastník souseda -> { count, sample } (celá říše, pro stavby a diplomacii)
+  // oblasti: každá útočí jen svými vojáky; vlastník souseda -> { count, sample }, hranice, pobřeží, přístavy
+  const regs = new Map();
   const interior = [], border = [], coast = [];
   for (let i = 0; i < N; i++) {
     if (owner[i] !== p.id) continue;
+    let ri = regs.get(region[i]);
+    if (!ri) {
+      const r = g.regs.get(region[i]);
+      ri = { r, info: new Map(), border: [], coast: [], ports: [] };
+      if (r) regs.set(region[i], ri); // hex získaný v tomto ticku bez vlastního souseda ještě oblast nemá
+    }
     let isBorder = false;
     for (let d = 0; d < 6; d++) {
       const n = nb[i * 6 + d];
@@ -126,13 +134,17 @@ export function botThink(g, p) {
       const o = owner[n];
       if (o === p.id) continue;
       isBorder = true;
-      let e = info.get(o);
-      if (!e) { e = { count: 0, sample: n }; info.set(o, e); }
-      e.count++;
-      if (Math.random() < 1 / e.count) e.sample = n;
+      for (const m of [info, ri.info]) {
+        let e = m.get(o);
+        if (!e) { e = { count: 0, sample: n }; m.set(o, e); }
+        e.count++;
+        if (Math.random() < 1 / e.count) e.sample = n;
+      }
     }
     (isBorder ? border : interior).push(i);
-    if (g.coastal[i]) coast.push(i);
+    if (isBorder) ri.border.push(i);
+    if (g.coastal[i]) { coast.push(i); ri.coast.push(i); }
+    if (building[i] === 3 && !g.cut[i]) ri.ports.push(i);
   }
 
   const fill = p.troops / Math.max(1, p.max);
@@ -142,31 +154,54 @@ export function botThink(g, p) {
   for (const at of g.attacks.values()) if (at.a === p.id) active++;
 
   if (active < cfg.maxActive && fill > cfg.attackAt) {
-    const neutral = info.get(-1);
+    // neutrální země z oblasti s nejvíc vojáky, která na ni naráží
+    let neutral = null;
+    for (const ri of regs.values()) if (ri.info.has(-1) && ri.r.troops >= 20 && (!neutral || ri.r.troops > neutral.r.troops)) neutral = ri;
     if (neutral) {
-      const st = siteTarget(g, border, -1, 6);
-      g.launchAttack(p.id, st >= 0 ? st : neutral.sample, cfg.send);
+      const st = siteTarget(g, neutral.border, -1, 6);
+      g.launchAttack(p.id, st >= 0 ? st : neutral.info.get(-1).sample, cfg.send);
     } else {
-      let best = null, bestScore = 0;
-      for (const [o, e] of info) {
-        if (o < 0 || g.peaceReason(p.id, o)) continue;
-        const est = g.costOf(e.sample) * 1.6; // vzorový hex hranice: terén, hustota, obrana i základny
-        const canTake = (p.troops * cfg.send) / est;
-        const score = canTake * cfg.boldness * (e.count / (e.count + 8));
-        if (canTake > 5 && score > bestScore) { best = e; bestScore = score; }
-      }
-      if (best && bestScore > 2) {
-        const st = siteTarget(g, border, g.owner[best.sample], 4);
-        g.launchAttack(p.id, st >= 0 ? st : best.sample, cfg.send);
-      } else if (p.counts.port > 0 && active === 0 && Math.random() < 0.2) {
-        for (let k = 0; k < 60; k++) {
-          const i = Math.floor(Math.random() * N);
-          const o = owner[i];
-          if (!g.coastal[i] || o === p.id || (o >= 0 && g.peaceReason(p.id, o))) continue;
-          g.launchAttack(p.id, i, cfg.send * 0.7);
-          break;
+      let best = null, bestRi = null, bestScore = 0;
+      for (const ri of regs.values()) {
+        for (const [o, e] of ri.info) {
+          if (o < 0 || g.peaceReason(p.id, o)) continue;
+          const est = g.costOf(e.sample) * 1.6; // vzorový hex hranice: terén, hustota, obrana i základny
+          const canTake = (ri.r.troops * cfg.send) / est;
+          const score = canTake * cfg.boldness * (e.count / (e.count + 8));
+          if (canTake > 5 && score > bestScore) { best = e; bestRi = ri; bestScore = score; }
         }
       }
+      if (best && bestScore > 2) {
+        const st = siteTarget(g, bestRi.border, g.owner[best.sample], 4);
+        g.launchAttack(p.id, st >= 0 ? st : best.sample, cfg.send);
+      } else {
+        // výsadek z oblasti s přístavem a nejvíc vojáky (loď uveze jen omezeně, proto častěji než dřív)
+        let src = null;
+        for (const ri of regs.values()) if (ri.ports.length && (!src || ri.r.troops > src.r.troops)) src = ri;
+        if (src && g.boats.filter((b) => b.o === p.id).length < R.MAX_BOATS && Math.random() < 0.35) {
+          for (let k = 0; k < 60; k++) {
+            const i = Math.floor(Math.random() * N);
+            const o = owner[i];
+            if (!g.coastal[i] || o === p.id || (o >= 0 && g.peaceReason(p.id, o))) continue;
+            g.launchAttack(p.id, i, cfg.send * 0.7, src.ports[Math.floor(Math.random() * src.ports.length)]);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Posily: ohrožená oblast s pobřežím a slabou posádkou dostane lodí vojáky z oblasti s přístavem, která jich má víc
+  if (regs.size > 1 && g.boats.filter((b) => b.o === p.id).length < R.MAX_BOATS && Math.random() < 0.3) {
+    let src = null, weak = null;
+    for (const ri of regs.values()) if (ri.ports.length && (!src || ri.r.troops > src.r.troops)) src = ri;
+    for (const ri of regs.values()) {
+      if (ri === src || !ri.coast.length) continue;
+      const enemy = [...ri.info.keys()].some((o) => o >= 0 && !g.peaceReason(p.id, o));
+      if (enemy && (!weak || ri.r.troops < weak.r.troops)) weak = ri;
+    }
+    if (src && weak && weak.r.troops < src.r.troops * 0.25) {
+      g.launchAttack(p.id, weak.coast[Math.floor(Math.random() * weak.coast.length)], 0.3, src.ports[Math.floor(Math.random() * src.ports.length)]);
     }
   }
 

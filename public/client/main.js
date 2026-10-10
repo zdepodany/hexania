@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, attackAnchor, inAxis, axisPriority, axisCostMult, landReachable,
+  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, attackAnchor, attackHome, computeRegions, boatCapacity, inAxis, axisPriority, axisCostMult, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -49,8 +49,11 @@ const G = {
   laterReqs: new Set(), // nabídky odložené tlačítkem „Později“, klíč `ally:id` / `pact:id`
   myBorder: new Set(),
   ownerVer: 0, // roste s každou změnou vlastníků (klíč pro cache v reachable)
+  // oblasti (souvislé kusy území hráče, každá s vlastní posádkou): id hexu → oblast, velikost a vojáci oblastí ze serveru (`rg`)
+  region: null, regSize: new Map(), regTroops: new Map(),
   preview: null, previewOn: false, // odhad dobytého území pro hex pod myší
   port: -1, // vybraný vlastní přístav, ze kterého pluje příští loď (-1 = nejbližší)
+  hoverSend: -1, // kolik vojáků by poslal klik na hex pod myší (-1 = nic, HUD pak ukáže hlavní oblast)
   hoverAct: null, // co udělá klik v režimu útoku: 'attack' | 'boat' | 'bad' (ikona u kurzoru)
   axis: -1, // začátek právě tažené osy útoku (hex), -1 = netáhne se
   hexesAround(i, r) { return hexesWithin(i, r, this.nb); },
@@ -559,6 +562,7 @@ function applyTick(m, initial) {
   }
   const prevReqs = new Set(me() ? myRequests(me()).map(reqKey) : []);
   for (const p of m.pl) Object.assign(G.players[p.id], p);
+  refreshRegions(ch.length > 0 || initial);
   const reqs = me() ? myRequests(me()) : [];
   if (!initial && me()?.alive) {
     for (const r of reqs) if (!prevReqs.has(reqKey(r))) notifyRequest(r);
@@ -590,6 +594,68 @@ function applyTick(m, initial) {
   }
   updateHud();
   if (G.hover >= 0) updateTooltip();
+}
+
+/** Oblasti se přepočítají z vlastnictví stejně jako na serveru (computeRegions); posádky přicházejí každý tick v `rg`. */
+function refreshRegions(owners) {
+  if (owners || !G.region) {
+    G.region = computeRegions(G.owner, G.nb);
+    G.regSize = new Map();
+    for (const id of G.region) if (id >= 0) G.regSize.set(id, (G.regSize.get(id) || 0) + 1);
+  }
+  G.regTroops = new Map();
+  for (const p of G.players) {
+    const rg = p.rg || [];
+    for (let k = 0; k < rg.length; k += 2) G.regTroops.set(rg[k], rg[k + 1]);
+  }
+}
+
+/** Dá se na vlastní hex i převézt vojáky lodí? Potřebuje přístav v jiné oblasti (vybraný, nebo kterýkoli). */
+function canMove(i) {
+  if (G.owner[i] !== G.pid) return false;
+  if (G.port >= 0) return G.region[G.port] !== G.region[i];
+  return boatPort(i) >= 0;
+}
+
+/** Posádka oblasti, do které patří hex i. */
+function regionTroops(i) { return i >= 0 ? G.regTroops.get(G.region[i]) || 0 : 0; }
+
+/** Vojáků na hex v oblasti hexu i (podle toho se počítá cena jeho dobytí). */
+function regionDensity(i) { return regionTroops(i) / Math.max(1, G.regSize.get(G.region[i]) || 1); }
+
+/** Hlavní oblast hráče: ta s hlavním městem, jinak největší. */
+function mainRegion(p) {
+  if (p.cap >= 0 && G.owner[p.cap] === p.id) return G.region[p.cap];
+  let best = -1, bs = 0;
+  const rg = p.rg || [];
+  for (let k = 0; k < rg.length; k += 2) { const n = G.regSize.get(rg[k]) || 0; if (n > bs) { bs = n; best = rg[k]; } }
+  return best;
+}
+
+/**
+ * Přístav, ze kterého by vyplula loď na hex `i`: vybraný, jinak nejbližší vlastní (vzdušnou čarou – server hledá
+ * nejkratší plavbu, takže výjimečně zvolí jiný). Při přesunu na vlastní pobřeží jen z jiné oblasti. -1 = žádný.
+ */
+function boatPort(i) {
+  if (G.port >= 0) return G.port;
+  const move = G.owner[i] === G.pid;
+  let best = -1, bd = Infinity;
+  for (const { i: b, b: id } of G.buildingList) {
+    if (id !== BUILDINGS.port.id || G.owner[b] !== G.pid || (move && G.region[b] === G.region[i])) continue;
+    const d = hexDist(b, i, G.w);
+    if (d < bd) { bd = d; best = b; }
+  }
+  return best;
+}
+
+/** Kolik vojáků odpluje z přístavu `port` při poslání podílu G.pct: podíl posádky jeho oblasti, nejvýš kapacita lodi. */
+function boatSend(port) {
+  if (port < 0) return { send: 0, cap: 0, full: false };
+  const id = G.region[port];
+  let ports = 0;
+  for (const { i: b, b: bid } of G.buildingList) if (bid === BUILDINGS.port.id && G.region[b] === id && !G.cut[b]) ports++;
+  const want = Math.floor(regionTroops(port) * G.pct), cap = boatCapacity(ports);
+  return { send: Math.min(want, cap), cap, full: want > cap };
 }
 
 function rebuildBuildingList() {
@@ -711,7 +777,9 @@ function updateHud() {
         cnt.textContent = p.c[type] ? `×${p.c[type]}` : '';
       }
       $('#v-pct').textContent = `${Math.round(G.pct * 100)} %`;
-      setHTML($('#v-send'), `= ${chip('troops', fmt(p.tr * G.pct))}`);
+      // z oblasti pod kurzorem, jinak z hlavní oblasti
+      const send = G.hoverSend >= 0 ? G.hoverSend : Math.floor((G.regTroops.get(mainRegion(p)) || 0) * G.pct);
+      setHTML($('#v-send'), `= ${chip('troops', fmt(send))}`);
     }
   }
   if (btipMode) showModeTip(btipMode, $(`.mode[data-mode=${btipMode}]`));
@@ -1101,6 +1169,11 @@ function tooltipHtml(i) {
     if (pk && pk.to >= 0) h += `<div class="tt-row warnc">Obklíčeno hráčem ${esc(G.players[pk.to].name)} – vzdá se za ${Math.max(0, Math.ceil(pk.end - G.time))} s</div>`;
   }
 
+  if (o >= 0 && G.phase === 'play') {
+    const n = G.regSize.get(G.region[i]) || 0;
+    const parts = q?.rg?.length > 2 ? ` (oblast ${fmt(n)} hexů z ${fmt(q.l)})` : '';
+    h += `<div class="tt-row">${rIcon('troops')} Posádka: ${chip('troops', fmt(regionTroops(i)))}${parts}</div>`;
+  }
   if (G.phase === 'spawn') {
     if (p?.rd) return h + '<div class="tt-action">Start změníš po zrušení připravenosti</div>';
     return h + (p ? `<div class="tt-action ${G.spawnOk(i) ? 'ok">Klik = začít tady' : 'bad">Tady začít nejde – příliš blízko jiného hráče'}</div>` : '');
@@ -1111,7 +1184,7 @@ function tooltipHtml(i) {
 
   if (G.mode === 'nuke') return h + nukeTip(i);
   if (o === G.pid) {
-    const cost = hexCost(t, false, p.tr / Math.max(1, p.l), p.d / 100, fort, cut);
+    const cost = hexCost(t, false, regionDensity(i), p.d / 100, fort, cut);
     h += `<div class="tt-cost">Nepřítele stojí dobytí ${chip('troops', `~${fmt(cost)}`)}</div>`;
     if (G.axis >= 0) {
       G.hoverAct = 'bad';
@@ -1123,8 +1196,15 @@ function tooltipHtml(i) {
       const b = BUILDINGS[G.mode];
       h += err ? `<div class="tt-action bad">${err}</div>`
         : `<div class="tt-action ok">Klik = postavit ${b.acc || b.name.toLowerCase()} za ${chip('gold', buildCost(G.mode, p.c[G.mode]))}</div>`;
-    } else if (bid === BUILDINGS.port.id) {
+    } else if (bid === BUILDINGS.port.id && (G.port < 0 || G.port === i || G.region[G.port] === G.region[i])) {
       h += `<div class="tt-action ok">${G.port === i ? 'Klik = zrušit výběr přístavu' : 'Klik = vybrat přístav, odkud poplují lodě'}</div>`;
+    } else if (G.coastal[i] && canMove(i)) {
+      // vlastní pobřeží jiné oblasti → přesun vojáků lodí
+      const bs = boatSend(boatPort(i));
+      G.hoverAct = 'boat';
+      G.hoverSend = bs.send;
+      h += `<div class="tt-action ok">Klik = přesunout sem lodí ${chip('troops', fmt(bs.send))}${G.port >= 0 ? ' z vybraného přístavu' : ''}</div>`;
+      if (bs.full) h += `<div class="tt-row small">Loď uveze nejvýš ${fmt(bs.cap)} vojáků (víc přístavů v oblasti = větší lodě)</div>`;
     } else if (G.port >= 0) {
       h += '<div class="tt-action ok">Klik = zrušit výběr přístavu</div>';
     } else {
@@ -1138,7 +1218,7 @@ function tooltipHtml(i) {
     cost = hexCost(t, true);
     mods.push(`neutrální území ×${num1(R.NEUTRAL_MULT)}`);
   } else {
-    const dens = q.tr / Math.max(1, q.l);
+    const dens = regionDensity(i);
     cost = hexCost(t, false, dens, q.d / 100, fort, cut);
     mods.push(`${chip('troops', num1(dens))} na hex`);
     if (cut) mods.push('odříznuto – bez obrany a základen');
@@ -1158,11 +1238,17 @@ function tooltipHtml(i) {
   if (G.mode === 'select') return h + (q ? `<div class="tt-action">Klik = vybrat hráče · útok: <b>E</b></div>` : '');
   if (G.mode !== 'attack') return h + '<div class="tt-action bad">Stavět můžeš jen na svém území.</div>';
   const rel = relation(q);
-  const send = Math.floor(p.tr * G.pct);
   const peace = rel.ally || rel.truce || rel.pact;
   const canBoat = !peace && p.c.port > 0 && G.coastal[i];
   // stejné rozhodnutí jako launchAttack na serveru: s přístavem jde na ostrov loď, i když s vlastníkem sousedíme jinde
   const byLand = G.port < 0 && G.myBorder.has(o) && (p.c.port === 0 || reachable(i));
+  // vojáci jdou z posádky oblasti, odkud útok vychází (osa: její začátek, loď: oblast přístavu)
+  const boat = byLand ? null : boatSend(boatPort(i));
+  const home = byLand ? (G.axis >= 0 ? G.axis : attackHome(G.pid, i, frontSegments(G.pid, o, G.owner, G.terrain, G.nb), G.owner, G.nb, G.region, G.w)) : -1;
+  const send = byLand ? Math.floor(regionTroops(home) * G.pct) : boat.send;
+  G.hoverSend = send;
+  const fromTxt = byLand && (me().rg?.length || 0) > 2 ? ' z této oblasti' : '';
+  const capTxt = boat?.full ? `<div class="tt-row small">Loď uveze nejvýš ${fmt(boat.cap)} vojáků (víc přístavů v oblasti = větší lodě)</div>` : '';
   G.hoverAct = peace ? 'bad' : byLand ? 'attack' : G.port >= 0 ? (canBoat ? 'boat' : 'bad') : canBoat ? 'boat' : 'bad';
   if (q && rel.ally) h += '<div class="tt-action bad">Spojenec – útok není možný.</div>';
   else if (q && rel.pact) h += `<div class="tt-action ${rel.pactEnd ? 'warnc' : 'bad'}">${rel.pactEnd ? `Vypovězený pakt o neútočení platí ještě ${rel.pactEnd} s.` : 'Pakt o neútočení – útok není možný.'}</div>`;
@@ -1170,22 +1256,22 @@ function tooltipHtml(i) {
   else if (G.axis >= 0) {
     if (byLand) {
       G.previewOn = true;
-      h += `<div class="tt-action ok">Pusť = osa útoku s ${chip('troops', fmt(send))} (≈ ${fmt(updatePreview(o, send, G.axis))} hexů v pruhu, u cíle se rozšíří)</div>`;
+      h += `<div class="tt-action ok">Pusť = osa útoku s ${chip('troops', fmt(send))}${fromTxt} (≈ ${fmt(updatePreview(o, send, G.axis))} hexů v pruhu, u cíle se rozšíří)</div>`;
     } else {
       G.hoverAct = 'bad';
       h += '<div class="tt-action bad">Osa útoku vede jen po souši k sousedovi.</div>';
     }
   }
   else if (G.port >= 0) {
-    h += canBoat ? `<div class="tt-action ok">Klik = vyslat loď z vybraného přístavu s ${chip('troops', fmt(send))}</div>`
+    h += canBoat ? `<div class="tt-action ok">Klik = vyslat loď z vybraného přístavu s ${chip('troops', fmt(send))}</div>${capTxt}`
       : '<div class="tt-action bad">Loď může přistát jen na pobřeží.</div>';
   }
   else if (byLand) {
     G.previewOn = true;
-    h += `<div class="tt-action ok">Klik = útok s ${chip('troops', fmt(send))} (≈ ${fmt(updatePreview(o, send))} hexů)</div>`;
+    h += `<div class="tt-action ok">Klik = útok s ${chip('troops', fmt(send))}${fromTxt} (≈ ${fmt(updatePreview(o, send))} hexů)</div>`;
     h += '<div class="tt-row small">Tažením z vlastního území = osa útoku</div>';
   }
-  else if (p.c.port > 0 && G.coastal[i]) h += `<div class="tt-action ok">Klik = vyslat loď s ${chip('troops', fmt(send))}</div>`;
+  else if (p.c.port > 0 && G.coastal[i]) h += `<div class="tt-action ok">Klik = vyslat loď s ${chip('troops', fmt(send))}</div>${capTxt}`;
   else if (G.coastal[i]) h += `<div class="tt-action bad">Nesousedí s tebou. Postav ${iconHTML(BUILDINGS.port.icon)} přístav a pošli sem loď.</div>`;
   else h += '<div class="tt-action bad">Nesousedí s tvým územím.</div>';
   return h;
@@ -1201,7 +1287,8 @@ function tooltipHtml(i) {
 function estimateConquest(o, tg, troops, seeds, from = -1) {
   const { owner, terrain, nb, w } = G;
   const q = o >= 0 ? G.players[o] : null;
-  let defTr = q ? q.tr : 0, defLand = q ? q.l : 0;
+  // obránce: posádka oblasti cílového hexu (útok se drží svého úseku, takže bere hlavně z ní)
+  let defTr = q ? regionTroops(tg) : 0, defLand = q ? G.regSize.get(G.region[tg]) || 0 : 0;
   const queued = new Uint8Array(owner.length);
   const heap = []; // [priorita, hex], min-halda
   const push = (i) => {
@@ -1274,6 +1361,7 @@ function updateTooltip() {
   const tt = $('#tooltip');
   G.previewOn = false; // zapne ho tooltipHtml, pokud je klik útokem po souši
   G.hoverAct = null; // nastaví ho tooltipHtml
+  G.hoverSend = -1; // kolik vojáků by klik poslal (HUD „= X“), nastaví ho tooltipHtml
   if (G.hover < 0 || screen !== 'game') { setCursorAct(); return tt.classList.add('hidden'); }
   tt.innerHTML = tooltipHtml(G.hover);
   setCursorAct();
@@ -1352,8 +1440,9 @@ function clickHex(i, shift, at) {
     return;
   }
   if (G.mode === 'attack' && G.owner[i] === G.pid && G.terrain[i] !== T.WATER) {
-    if (G.building[i] === BUILDINGS.port.id) return selectPort(G.port === i ? -1 : i);
-    if (G.port >= 0) return selectPort(-1);
+    const move = G.coastal[i] && canMove(i); // vlastní pobřeží jiné oblasti → přesun lodí
+    if (G.building[i] === BUILDINGS.port.id && (G.port < 0 || G.port === i || G.region[G.port] === G.region[i])) return selectPort(G.port === i ? -1 : i);
+    if (!move) return G.port >= 0 ? selectPort(-1) : undefined;
   }
   if (G.mode === 'attack') net.send({ t: 'attack', i, pct: G.pct, ...(G.port >= 0 && { port: G.port }) });
   else net.send({ t: 'build', b: G.mode, i });

@@ -95,6 +95,8 @@ export const R = {
 
   BOAT_SPEED: 0.8, // hexů za tick
   MAX_BOATS: 3,
+  BOAT_CAP_BASE: 400, // kolik vojáků uveze jedna loď…
+  BOAT_CAP_PORT: 400, // …plus tolik za každý zásobovaný přístav oblasti, ze které vyplouvá
   TRUCE_S: 20, // příměří po zrušení aliance
   MAX_PACTS: 3, // kolik paktů o neútočení bot nejvýš uzavře
   PACT_NOTICE_S: 30, // vypovězený pakt platí ještě tak dlouho
@@ -225,6 +227,27 @@ export function nearestSegment(fs, anchor, w) {
   return best;
 }
 
+/**
+ * Vlastní hex, ze kterého vychází útok hráče `pid` na hex `idx`: hex oblasti, která na cílový úsek fronty `fs`
+ * naráží nejvíc hexy (vojáci útoku jdou z její posádky). -1 = s cílem nesousedí.
+ */
+export function attackHome(pid, idx, fs, owner, nb, region, w) {
+  const part = fs.parts[nearestSegment(fs, idx, w)] || [];
+  const count = new Map(), first = new Map();
+  for (const i of part) {
+    for (let d = 0; d < 6; d++) {
+      const n = nb[i * 6 + d];
+      if (n < 0 || owner[n] !== pid) continue;
+      const id = region[n];
+      count.set(id, (count.get(id) || 0) + 1);
+      if (!first.has(id)) first.set(id, n);
+    }
+  }
+  let best = -1, bc = 0;
+  for (const [id, c] of count) if (c > bc) { bc = c; best = first.get(id); }
+  return best;
+}
+
 /** Hex, podle kterého se pozná úsek fronty útoku: kde naposledy postoupil, jinak začátek osy nebo cíl. */
 export function attackAnchor(last, from, target, owner, a) {
   if (last >= 0 && owner[last] === a) return last;
@@ -294,6 +317,35 @@ export function goldRate(ecoProd, mines, factories, cities, ports) {
 
 export function maxTroops(land, cities, shrines = 0) {
   return (R.BASE_MAX + land * R.MAX_PER_HEX + cities * R.CITY_MAX) * (1 + shrines * R.SHRINE_MAX);
+}
+
+/** Kolik vojáků uveze jedna loď z oblasti se `ports` zásobovanými přístavy. */
+export function boatCapacity(ports) {
+  return R.BOAT_CAP_BASE + R.BOAT_CAP_PORT * ports;
+}
+
+/**
+ * Oblasti: souvislé kusy území jednotlivých hráčů (po souši, moře je nevlastní). Id oblasti = nejmenší index jejího hexu,
+ * takže server i klient dojdou ze stejného `owner` ke stejnému výsledku. Vrací Int32Array id oblasti pro každý hex (-1 = nikoho).
+ */
+export function computeRegions(owner, nb) {
+  const N = owner.length;
+  const region = new Int32Array(N).fill(-1);
+  const queue = new Int32Array(N);
+  for (let s = 0; s < N; s++) {
+    const o = owner[s];
+    if (o < 0 || region[s] >= 0) continue;
+    let qh = 0, qt = 0;
+    queue[qt++] = s; region[s] = s;
+    while (qh < qt) {
+      const i = queue[qh++];
+      for (let d = 0; d < 6; d++) {
+        const n = nb[i * 6 + d];
+        if (n >= 0 && owner[n] === o && region[n] < 0) { region[n] = s; queue[qt++] = n; }
+      }
+    }
+  }
+  return region;
 }
 
 /**
