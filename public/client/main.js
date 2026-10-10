@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, inAxis, axisPriority, axisCostMult, landReachable,
+  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, attackAnchor, inAxis, axisPriority, axisCostMult, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -1197,8 +1197,9 @@ function tooltipHtml(i) {
  * Napodobuje processAttack na serveru (pořadí podle frontPriority, cena podle hexCost),
  * jen bez náhody a bez růstu vojáků během útoku – je to tedy jen přibližný náhled.
  */
-function estimateConquest(o, tg, troops, from = -1) {
-  const { owner, terrain, nb, w, pid } = G;
+/** `seeds` = hexy fronty, ze kterých útok vychází (jeho úsek, u osy celá fronta). */
+function estimateConquest(o, tg, troops, seeds, from = -1) {
+  const { owner, terrain, nb, w } = G;
   const q = o >= 0 ? G.players[o] : null;
   let defTr = q ? q.tr : 0, defLand = q ? q.l : 0;
   const queued = new Uint8Array(owner.length);
@@ -1230,10 +1231,7 @@ function estimateConquest(o, tg, troops, from = -1) {
     return top;
   };
   const target = (n) => n >= 0 && !queued[n] && owner[n] === o && terrain[n] !== T.WATER && (from < 0 || inAxis(n, from, tg, w));
-  for (let i = 0; i < owner.length; i++) {
-    if (owner[i] !== pid) continue;
-    for (let d = 0; d < 6; d++) { const n = nb[i * 6 + d]; if (target(n)) push(n); }
-  }
+  for (const i of seeds) if (target(i)) push(i);
   const out = [];
   const mult = axisCostMult(from >= 0, !q);
   while (heap.length) {
@@ -1252,10 +1250,17 @@ function estimateConquest(o, tg, troops, from = -1) {
 
 /** Náhled dobytí pro hex pod myší; přepočítává se nejvýš jednou za tick. */
 function updatePreview(o, send, from = -1) {
-  const mine = from < 0 && G.attacks.find((a) => a.a === G.pid && a.t === o && a.ax == null);
-  const troops = send + (mine ? mine.tr : 0); // server nový široký útok sloučí s běžícím
-  const key = `${G.hover}|${troops}|${G.time}|${from}`;
-  if (G.preview?.key !== key) G.preview = { key, hexes: estimateConquest(o, G.hover, troops, from) };
+  const key = `${G.hover}|${send}|${G.time}|${from}`;
+  if (G.preview?.key !== key) {
+    const { owner, terrain, nb, w, pid } = G;
+    const fs = frontSegments(pid, o, owner, terrain, nb);
+    const seg = nearestSegment(fs, G.hover, w);
+    // server nový široký útok sloučí s běžícím na stejném úseku fronty
+    const mine = from < 0 && G.attacks.find((a) => a.a === pid && a.t === o && a.ax == null
+      && nearestSegment(fs, attackAnchor(a.fx, -1, a.tg, owner, pid), w) === seg);
+    const seeds = from < 0 ? fs.parts[seg] || [] : fs.hexes;
+    G.preview = { key, hexes: estimateConquest(o, G.hover, send + (mine ? mine.tr : 0), seeds, from) };
+  }
   return G.preview.hexes.length;
 }
 

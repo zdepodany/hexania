@@ -1,6 +1,6 @@
 import {
   GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, defTarget, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, attackAnchor, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, defTarget, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -90,8 +90,8 @@ export class Game {
     this.startIn = -1; // odpočet do začátku po tom, co jsou všichni připraveni (-1 = neběží)
     this.tickCount = 0;
     this.attacks = new Map();
-    this.fronts = new Map(); // fronta dvojice (útočník, cíl) spočítaná v aktuálním ticku – sdílejí ji všechny osy
-    this.pairAttacks = new Map(); // počet útoků dvojice (útočník, cíl) v aktuálním ticku – dělí si rychlost postupu
+    this.fronts = new Map(); // fronta dvojice (útočník, cíl) po úsecích (frontSegments), spočítaná jednou za tick
+    this.segAttacks = new Map(); // počet útoků na stejném úseku fronty v aktuálním ticku – dělí si rychlost postupu
     this.boats = [];
     this.nextId = 1;
     this.changes = [];
@@ -471,12 +471,14 @@ export class Game {
       this.resolveSieges();
       this.economy(dt * this.speed);
       this.fronts.clear();
-      this.pairAttacks.clear();
+      this.segAttacks.clear();
       for (const at of this.attacks.values()) {
-        const k = pairKey(at.a, at.t);
-        this.pairAttacks.set(k, (this.pairAttacks.get(k) || 0) + 1);
+        at.seg = this.segmentOf(at);
+        const k = this.segKey(at);
+        this.segAttacks.set(k, (this.segAttacks.get(k) || 0) + 1);
       }
       for (const at of [...this.attacks.values()]) if (!at.dead) this.processAttack(at);
+      this.fronts.clear(); // příkazy hráčů a botů mezi ticky musí vidět aktuální frontu
       this.moveBoats();
       this.updateNukes();
       for (const p of this.players) if (p.bot && p.alive) botThink(this, p);
@@ -578,13 +580,15 @@ export class Game {
       else this.endAttack(rev, false);
       if (amount < 1) return this.emit(null, clash);
     }
-    let at = from < 0 && [...this.attacks.values()].find((a) => a.a === pid && a.t === t && a.from < 0);
+    // široký útok se sloučí jen s běžícím na stejném úseku fronty; jinde na mapě vznikne samostatný
+    const seg = nearestSegment(this.frontOf(pid, t, true), idx, this.w);
+    let at = from < 0 && [...this.attacks.values()].find((a) => a.a === pid && a.t === t && a.from < 0 && this.segmentOf(a) === seg);
     if (at) {
       at.troops += amount;
       at.target = idx;
     } else {
       // last = kde útok naposledy postoupil (štítek síly u fronty); po průlomu začíná v místě střetu
-      at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, from, progress: 0.5, dead: false, last: clash ? clash.i : -1, slow: 0, slowEnd: 0 };
+      at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, from, progress: 0.5, dead: false, last: clash ? clash.i : -1, slow: 0, slowEnd: 0, seg };
       this.attacks.set(at.id, at);
       if (t >= 0 && ![...this.attacks.values()].some((a) => a !== at && a.a === pid && a.t === t)) {
         this.event(t, `⚠️ ${p.name} na tebe útočí (${Math.floor(amount)} vojáků)!`, 'danger');
@@ -648,22 +652,24 @@ export class Game {
     const a = this.players[at.a];
     const t = at.t;
     if (!a.alive || (t >= 0 && !this.players[t].alive)) return this.endAttack(at, true);
-    const { owner, terrain, nb, w } = this;
-    const all = this.frontOf(at.a, t);
-    if (!all.length) return this.endAttack(at, true);
-    let front = all;
+    const { owner, terrain, w } = this;
+    // útok postupuje jen na svém souvislém úseku fronty, nikdy na hranici jinde na mapě
+    if (at.seg < 0) return this.endAttack(at, true);
+    const fs = this.frontOf(at.a, t);
+    const local = fs.parts[at.seg];
+    let front = local;
     if (at.from >= 0) {
-      // osa: jen pruh podél šipky; u cíle (nebo když v pruhu není co dobývat) se rozšíří na celou hranici
-      front = owner[at.target] === t ? all.filter((i) => owner[i] === t && inAxis(i, at.from, at.target, w)) : [];
+      // osa: jen pruh podél šipky; u cíle (nebo když v pruhu není co dobývat) se rozšíří na celý úsek
+      front = owner[at.target] === t ? fs.hexes.filter((i) => owner[i] === t && inAxis(i, at.from, at.target, w)) : [];
       if (!front.length) {
-        front = all;
+        front = local;
         if (!this.broadenAttack(at)) return;
       }
     }
 
     const axis = at.from >= 0;
-    // rychlost dává celá společná hranice, osy si ji dělí; dobýt jde ale jen to, co je v pruhu
-    at.progress += attackRate(all.length, this.pairAttacks.get(pairKey(at.a, t)) || 1) * this.speed * (1 - this.attackSlow(at));
+    // rychlost dává délka úseku, útoky na něm si ji dělí; dobýt jde ale jen to, co je v pruhu
+    at.progress += attackRate(local.length, this.segAttacks.get(this.segKey(at)) || 1) * this.speed * (1 - this.attackSlow(at));
     let n = Math.floor(at.progress);
     if (n < 1) return;
     at.progress -= n;
@@ -673,7 +679,7 @@ export class Game {
     const key = new Map();
     for (const i of front) {
       const pr = axis ? axisPriority(i, at.from, at.target, w, terrain[i]) : frontPriority(hexDist(i, at.target, w), terrain[i]);
-      key.set(i, pr + Math.random() * 0.8);
+      key.set(i, pr + frontJitter(i));
     }
     const mult = axisCostMult(axis, t < 0);
     front.sort((x, y) => key.get(x) - key.get(y));
@@ -692,17 +698,22 @@ export class Game {
     }
   }
 
-  /** Hexy vlastníka `t` (bez moře) sousedící s hráčem `a`; v rámci ticku se počítá jednou na dvojici. */
-  frontOf(a, t) {
+  /** Fronta hráče `a` proti `t` po úsecích (frontSegments); v rámci ticku se počítá jednou na dvojici, `fresh` přepočítá. */
+  frontOf(a, t, fresh = false) {
     const key = pairKey(a, t);
-    let front = this.fronts.get(key);
-    if (front) return front;
-    const { owner, terrain, N } = this;
-    front = [];
-    for (let i = 0; i < N; i++) if (owner[i] === t && terrain[i] !== T.WATER && this.touches(i, a)) front.push(i);
-    this.fronts.set(key, front);
-    return front;
+    let fs = !fresh && this.fronts.get(key);
+    if (fs) return fs;
+    fs = frontSegments(a, t, this.owner, this.terrain, this.nb);
+    this.fronts.set(key, fs);
+    return fs;
   }
+
+  /** Úsek fronty, na kterém útok právě postupuje (-1 = s cílem už nesousedí). */
+  segmentOf(at) {
+    return nearestSegment(this.frontOf(at.a, at.t),attackAnchor(at.last, at.from, at.target, this.owner, at.a), this.w);
+  }
+
+  segKey(at) { return pairKey(at.a, at.t) * 4096 + at.seg; }
 
   touches(i, a) {
     const { owner, nb } = this;
@@ -713,9 +724,9 @@ export class Game {
     return false;
   }
 
-  /** Osa došla na konec: z útoku se stane široký. Běžící široký útok na stejného vlastníka ho pohltí (pak vrací false). */
+  /** Osa došla na konec: z útoku se stane široký. Běžící široký útok na stejném úseku fronty ho pohltí (pak vrací false). */
   broadenAttack(at) {
-    const wide = [...this.attacks.values()].find((a) => a !== at && a.a === at.a && a.t === at.t && a.from < 0);
+    const wide = [...this.attacks.values()].find((a) => a !== at && !a.dead && a.a === at.a && a.t === at.t && a.from < 0 && a.seg === at.seg);
     if (!wide) { at.from = -1; return true; }
     wide.troops += at.troops;
     at.troops = 0;

@@ -1,7 +1,7 @@
 // Pravidla a konstanty sdílené serverem i klientem.
 // Klient z nich počítá odhady v tooltipu, takže vždy odpovídají tomu, co spočítá server.
 
-import { segPos } from './hex.js';
+import { segPos, hexDist } from './hex.js';
 
 export const T = { WATER: 0, PLAINS: 1, FOREST: 2, HILLS: 3, MOUNTAIN: 4, DESERT: 5, RIVER: 6, CRATER: 7 };
 
@@ -165,6 +165,70 @@ export function axisCostMult(axis, neutral) {
 /** Pořadí dobývání hexů na frontě: nižší = dřív. Útok míří k cíli a upřednostňuje levný terén. */
 export function frontPriority(dist, terrain) {
   return dist + (TERRAIN[terrain].cost - 1) * 1.5;
+}
+
+/** Pevné „náhodné“ pořadí hexů se stejnou prioritou (0–0,8): okraj fronty je nepravidelný, ale předvídatelný. */
+export function frontJitter(i) {
+  return (Math.imul(i, 2654435761) >>> 0) / 4294967296 * 0.8;
+}
+
+/**
+ * Fronta hráče `a` proti vlastníkovi `t` (hexy `t` mimo moře sousedící s `a`) rozdělená na souvislé úseky.
+ * Hexy fronty do vzdálenosti 2 patří k jednomu úseku, takže zubatá hranice zůstane celá, ale hranice
+ * na jiném kontinentu, za mořem nebo za širším neutrálním pásem je samostatný úsek. Útok postupuje jen na svém úseku.
+ * Vrací { hexes, seg: úsek každého hexu, parts: hexy po úsecích }.
+ */
+export function frontSegments(a, t, owner, terrain, nb) {
+  const N = owner.length;
+  const hexes = [];
+  for (let i = 0; i < N; i++) {
+    if (owner[i] !== t || terrain[i] === T.WATER) continue;
+    for (let d = 0; d < 6; d++) {
+      const n = nb[i * 6 + d];
+      if (n >= 0 && owner[n] === a) { hexes.push(i); break; }
+    }
+  }
+  const idx = new Map();
+  hexes.forEach((i, k) => idx.set(i, k));
+  const seg = new Int32Array(hexes.length).fill(-1);
+  const parts = [];
+  for (let s = 0; s < hexes.length; s++) {
+    if (seg[s] >= 0) continue;
+    const label = parts.length, part = [hexes[s]];
+    seg[s] = label;
+    for (let q = 0; q < part.length; q++) {
+      const c = part[q];
+      for (let d = 0; d < 6; d++) {
+        const n = nb[c * 6 + d];
+        if (n < 0) continue;
+        for (let e = -1; e < 6; e++) {
+          const m = e < 0 ? n : nb[n * 6 + e];
+          const k = m >= 0 ? idx.get(m) : undefined;
+          if (k === undefined || seg[k] >= 0) continue;
+          seg[k] = label;
+          part.push(m);
+        }
+      }
+    }
+    parts.push(part);
+  }
+  return { hexes, seg, parts };
+}
+
+/** Úsek fronty nejbližší k hexu `anchor` (-1 = fronta je prázdná). */
+export function nearestSegment(fs, anchor, w) {
+  let best = -1, bd = Infinity;
+  for (let k = 0; k < fs.hexes.length; k++) {
+    const d = hexDist(fs.hexes[k], anchor, w);
+    if (d < bd) { bd = d; best = fs.seg[k]; if (d === 0) break; }
+  }
+  return best;
+}
+
+/** Hex, podle kterého se pozná úsek fronty útoku: kde naposledy postoupil, jinak začátek osy nebo cíl. */
+export function attackAnchor(last, from, target, owner, a) {
+  if (last >= 0 && owner[last] === a) return last;
+  return from >= 0 ? from : target;
 }
 
 /** Počáteční zpomalení útoku (0–1), který při střetu přišel o `destroyed` ze síly `strength`. */
