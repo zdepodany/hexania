@@ -97,7 +97,7 @@ After each tick the server sends one `tick` message to everyone. It carries chan
   - `ownersVersion` increments on each owner redraw; `minimap.js` uses it to know when to rebuild its base image.
   - `draw()` is split into `drawMap` (the map surface) and `drawObjects` (icons, text, boats, effects, alerts).
   - Military base zones: `syncForts` computes the cover level per hex (like `fortCovered`, capped at `FORT_MAX`, 0 on cut hexes) and rebuilds the cached paths (`buildFortPaths`) only when `G.ownerVer`/`G.buildVer`/`G.pockets` change. The map layer adds a lighter tint per level and a thin line where the level rises (`drawForts` in 2D, channel `b` of `uHex` in the shader). The crenellated wall on the zone's outer edge is fake 3D drawn by `drawWalls` in `drawObjects` for both renderers: oblique prisms (top + south-facing sides in a few shades + drop shadow), flat below `WALL_3D_ZOOM`. Waving banners in the owner's color stand on the walls, at least `BANNER_GAP` hexes apart (`drawBanners`, wave via `renderer.wave()`). The fort building itself is drawn in the same style by `drawFort3D` (helpers `prism3D`, `pyramid3D`, `drawFlag`; parts sorted back to front by footprint y); below `WALL_3D_ZOOM` it falls back to the painted scene sprite. Cities use the same style (`drawCity3D`: `cityLayout`, `drawHouse3D`, church with a steeple, `drawTree3D`; roofs are tinted toward the owner's color).
-  - **3D model style (keep it for every new map model):** oblique projection (world point (x, y, z) is drawn at (x, y − z), so height goes straight up on screen), light from the upper left, stone sides shaded by `sideShade`/`WALL_SIDES` (or `SIDE_LIGHT` × own color via `prism3D(..., side)`), thin `WALL_LINE` outlines, parts sorted back to front by footprint y. Rectangular parts (houses, keeps, steeples, chimneys) are rotated 45° so a corner points at the viewer and two lit faces are visible (see the fort's keep and `drawHouse3D`); hexagonal parts are pointy-top like the map. Owner color goes on roofs, banners and a ground ring. Below `WALL_3D_ZOOM` fall back to the painted sprite.
+  - **Fake 3D model style (2D fallback; new models are made in real 3D first, see "Real 3D model style" below):** oblique projection (world point (x, y, z) is drawn at (x, y − z), so height goes straight up on screen), light from the upper left, stone sides shaded by `sideShade`/`WALL_SIDES` (or `SIDE_LIGHT` × own color via `prism3D(..., side)`), thin `WALL_LINE` outlines, parts sorted back to front by footprint y. Rectangular parts (houses, keeps, steeples, chimneys) are rotated 45° so a corner points at the viewer and two lit faces are visible (see the fort's keep and `drawHouse3D`); hexagonal parts are pointy-top like the map. Owner color goes on roofs, banners and a ground ring. Below `WALL_3D_ZOOM` fall back to the painted sprite.
 - `render-gl.js` (`GLRenderer extends Renderer`) is the default and replaces `drawMap` with one WebGL2 full-screen shader pass:
   - It sits on its own `#map-gl` canvas under `#map`, which stays a transparent 2D overlay for `drawObjects` and receives all input.
   - Per-hex state lives in small data textures (one texel = one hex): owner + flags (`uHex`), packed front-edge classes (`uFront`) and flash times (`uFlash`). The terrain is drawn once by the 2D code and uploaded as a mipmapped texture.
@@ -110,6 +110,34 @@ After each tick the server sends one `tick` message to everyone. It carries chan
   - Geometry is merged into one mesh plus outline lines and rebuilt only when a signature of the fort levels, forts and cities changes. Banners are rebuilt every frame.
   - While it draws (`renderer.s3dOn`, zoom ≥ `WALL_3D_ZOOM`), the 2D overlay skips its walls, forts and cities.
   - Wall footprints come from `buildFortPaths` (`fortPaths.feet`/`teeth`). City layouts come from `cityLayoutFit`, which pushes buildings away from hex edges with a wall and drops ones that then overlap; the 2D city uses it too.
+  - **Real 3D model style (keep it for every new map model):**
+    - Look: low-poly, flat-shaded, no textures, only vertex colors. Light and shadows come from the scene (sun from the upper left, shadows fall to the lower right), so never bake shading into colors the way the 2D `sideShade` does. Thin dark outlines come automatically from `Mesher.prism`/`pyramid`.
+    - Build models with the `Mesher` helpers in `render-3d.js`, all in game coordinates (x, y) plus height:
+      - `prism(footprint, base, h, top, side)` for walls, bodies and merlons.
+      - `pyramid` for tower and steeple roofs.
+      - `blob` for tree crowns.
+      - `flat(pts, z, color)` for ground layers.
+      - `poly(pts3, color, out)` for details such as windows, doors and gates. Place details 0.06 in front of the face and pass the outward hint `out`.
+      - Write each model as an `addX(m, …)` function next to `addFort`/`addCity`/`addHouse`.
+    - Shapes: rectangular parts (houses, keeps, steeples, chimneys) are rotated 45° so a corner points at the viewer and two faces are visible. Hexagonal parts are pointy-top like the map. Footprints must be convex.
+    - Scale: hex radius `S` = 14. Walls are 3.4 high, merlons 2, houses about 3 plus a 2 roof, the keep 10.5, a steeple 9.5 plus a 5 roof. Models stay inside their hex.
+    - Model size and proportions come from the 2D constants in `render.js` (export and reuse them), so the 2D fallback below `WALL_3D_ZOOM` matches.
+    - Palette:
+      - stone: `WALL_TOP` tops, `STONE_SIDE` sides, `MERLON_TOP` merlons and walkways
+      - plaster: `CITY_PLASTER`, `#f4ecd8`
+      - windows: `#3a3440`/`#2c2a33`
+      - wood and poles: `#4a3a28`; doors: `#6b4426`
+      - gold: `#e8c24a`
+      - foliage: `#4f8a3c`/`#6aa84f`
+      - paving and earth: `#d6c9a2`/`#b6a77f`/`#cdbf98`
+    - Owner color:
+      - Full owner color goes on tower and steeple roofs, banners and a ground ring around the building.
+      - Tiled roofs are mixed 50 % with `CITY_ROOF` via `mixHex`.
+    - Ground layers use small z offsets so they never z-fight: owner ring 0.02, ground 0.03, inner paving 0.05, roads 0.05+.
+    - Variation is deterministic per hex (`hash(i)`, seeded layouts like `cityLayout`), never `Math.random`.
+    - Buildings on a hex with a zone wall must keep clear of the wall (wall-aware layout like `cityLayoutFit`).
+    - Static parts go into the merged mesh. Make sure a change to the model's inputs changes `signature()`, otherwise it is not rebuilt.
+    - Animated parts (banners, later smoke) are rebuilt every frame in their own geometry. They must stand still when `renderer.fx` is off.
 - Graphics settings (`gfx` in `main.js`, saved to localStorage as `hx_gfx`, modal `#gfx`):
   - Presets: high, medium, low, or custom. The individual options are:
     - render pixel-ratio cap
