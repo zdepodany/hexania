@@ -1,5 +1,5 @@
 import { SQRT3, EDGE_CORNERS } from '/shared/hex.js';
-import { Renderer, S, rgb, FLASH_MS, FRONT_MIN_MS, FRONT_COLORS, FRONT_ALPHA, FRONT_GLOW } from './render.js';
+import { Renderer, S, rgb, FLASH_MS, FRONT_MIN_MS, FRONT_COLORS, FRONT_ALPHA, FRONT_GLOW, STEP_AT, STONE, FORT_TINT } from './render.js';
 
 // Plocha mapy ve WebGL2: jeden průchod přes celou obrazovku, kde shader pro každý pixel najde hex
 // a z malých datových textur (jeden texel = jeden hex) složí terén, území, hranice, záři síly na hranici,
@@ -29,7 +29,7 @@ precision highp int;
 precision highp usampler2D;
 
 uniform sampler2D uTerrain;
-uniform usampler2D uHex;   // r = vlastník + 1, g = příznaky
+uniform usampler2D uHex;   // r = vlastník + 1, g = příznaky, b = úroveň krytí základnami
 uniform usampler2D uFront; // rgb = 6 × 3 bity: třída hrany ve směru d (0 = žádná, jinak index barvy + 1)
 uniform sampler2D uFlash;  // r = čas záblesku v sekundách
 uniform sampler2D uPal;    // barvy hráčů podle vlastník + 1
@@ -65,6 +65,7 @@ const vec3 FRONT[${FRONT_COLORS.length}] = vec3[${FRONT_COLORS.length}](${vec3s(
 const float FRONT_ALPHA = ${FRONT_ALPHA.toFixed(3)};
 const float GLOW_R = S * ${(FRONT_GLOW * 0.73).toFixed(3)};
 const float FLASH_S = ${(FLASH_MS / 1000).toFixed(3)};
+const vec3 STONE = ${vec3s([STONE])};
 
 ivec2 toHex(vec2 p) {
   float px = p.x - SW * 0.5, py = p.y - S;
@@ -86,6 +87,12 @@ vec2 center(ivec2 h) {
 bool valid(ivec2 h) { return h.x >= 0 && h.y >= 0 && h.x < uSize.x && h.y < uSize.y; }
 ivec2 nbr(ivec2 h, int d) { return h + ((h.y & 1) == 1 ? D_ODD[d] : D_EVEN[d]); }
 int ownerAt(ivec2 h) { return valid(h) ? int(texelFetch(uHex, h, 0).r) : 0; }
+// úroveň krytí základnami u souseda, pokud patří stejnému vlastníkovi
+int fortAt(ivec2 h, int own) {
+  if (!valid(h)) return 0;
+  uvec4 t = texelFetch(uHex, h, 0);
+  return int(t.r) == own ? int(t.b) : 0;
+}
 vec3 pal(int o) { return texelFetch(uPal, ivec2(o, 0), 0).rgb; }
 
 // podíl pixelu (šířka uPx, střed ve vzdálenosti d od osy čáry), který pokryje čára poloviční šířky hw
@@ -162,6 +169,27 @@ void main() {
       ga = a[k] + ga * (1.0 - a[k]);
     }
     col = col * (1.0 - ga * FRONT_ALPHA) + gc * FRONT_ALPHA;
+  }
+
+  // pásmo vojenské základny: světlejší výplň a tenká linka u překryvu víc základen (hradby kreslí 2D vrstva nad mapou)
+  int lv = int(hd.b);
+  if (lv > 0 && own > 0) {
+    col = mix(col, STONE, ${FORT_TINT.toFixed(3)} * float(lv));
+    if (edMin < ${(STEP_AT + 0.5).toFixed(2)} + uPx) {
+      float st = 0.0;
+      for (int d = 0; d < 6; d++) {
+        float e = ed[d];
+        if (e > ${(STEP_AT + 0.5).toFixed(2)} + uPx) continue;
+        int nl = fortAt(nbr(h, d), own);
+        if (nl == 0 || nl >= lv) continue;
+        // rohy se stahují ke středu, takže se linky sousedních hran potkají v úhlu
+        vec2 tg = vec2(-NRM[d].y, NRM[d].x);
+        float hl = S * 0.5 * (1.0 - e / INR);
+        float inside = clamp((hl - abs(dot(loc, tg))) / uPx + 0.5, 0.0, 1.0);
+        st = max(st, inside * cover(e - ${STEP_AT.toFixed(2)}, 0.5));
+      }
+      col = mix(col, STONE, 0.6 * st);
+    }
   }
 
   // odříznuté území: šrafování
@@ -449,6 +477,11 @@ export class GLRenderer extends Renderer {
     this.stats.front += performance.now() - t0;
     const bad = this.syncHover();
     this.syncPalette();
+    if (this.syncForts()) {
+      const d = this.hexData, lv = this.fortLv;
+      for (let i = 0; i < lv.length; i++) d[i * 4 + 2] = lv[i];
+      this.hexDirty = true;
+    }
     if (this.hexDirty) { this.upload('uHex', gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, this.hexData); this.hexDirty = false; }
     if (this.frontDataDirty) { this.upload('uFront', gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, this.frontData); this.frontDataDirty = false; }
     if (this.flashDirty) { this.upload('uFlash', gl.RED, gl.FLOAT, this.flashData); this.flashDirty = false; }

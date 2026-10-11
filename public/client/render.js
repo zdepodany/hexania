@@ -1,4 +1,4 @@
-import { SQRT3, EDGE_CORNERS, pixelToHex, hexDist } from '/shared/hex.js';
+import { SQRT3, EDGE_CORNERS, pixelToHex, hexDist, hexesWithin } from '/shared/hex.js';
 import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, R, buildError, hexCost, fortCovered } from '/shared/rules.js';
 import { MAP_ICONS } from './map-icons.js';
 import { SCENE_BOX, SITE_NEUTRAL, sceneVariants, sceneSprite, sceneFx } from './scenes.js';
@@ -20,6 +20,17 @@ export const FRONT_MIN_MS = 500; // záře na hranici se přebarvuje nejvýš 2�
 const FLASH_STEPS = 8; // záblesky se seskupují podle stáří, ať se nekreslí každý hex zvlášť
 const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const SW = S * SQRT3; // vodorovná vzdálenost středů sousedních hexů
+// pásmo vojenské základny: hradba s cimbuřím po okraji (hloubky od hrany hexu dovnitř, ve světových jednotkách)
+export const STEP_AT = 1.9; // linka překryvu víc základen
+const WALL_IN = 1.3, WALL_OUT = 4.2, MERLON_IN = 2.6; // půdorys hradby a zubů (zuby na vnější polovině koruny)
+const WALL_H = 3.4, MERLON_H = 2; // „výška“ hradby a zubů, vytažená na obrazovce nahoru
+const MERLONS = 7; // dílků po hraně hexu, liché jsou zuby
+const WALL_3D_ZOOM = 0.7; // pod tímhle přiblížením je hradba jen plochý pás
+const BANNER_GAP = 3, POLE_H = 13, FLAG_W = 9, FLAG_H = 5.4; // prapory na hradbách: nejmenší rozestup (v hexech), výška žerdi, rozměr praporu
+const WALL_TOP = '#ebe4d3', MERLON_TOP = '#f5f0e4';
+const WALL_SIDES = ['#7c7262', '#958a76', '#aea38c', '#c6bca5']; // boky od nejtmavšího po nejsvětlejší
+export const STONE = '#f1efe8'; // zesvětlení pásma
+export const FORT_TINT = 0.1; // zesvětlení výplně za každou základnu, která hex kryje
 
 // ------------------------------------------------------------------ barvy
 
@@ -375,6 +386,7 @@ export class Renderer {
     this.frontDirty = true;
     this.frontAt = -Infinity;
     this.pocketsDirty = true;
+    this.fortKey = null;
     this.drawTerrain();
     this.ownersDirty = true;
     this.fit();
@@ -977,6 +989,233 @@ export class Renderer {
     }
   }
 
+  /**
+   * Kolika vojenskými základnami (a obsazenými průsmyky) je každý hex krytý, stejně jako fortCovered, max FORT_MAX.
+   * Odříznutý hex základny nekryjí (hexCost je u něj ignoruje). Přepočítá se (i s cestami hradeb) jen po změně
+   * vlastníků, budov nebo kapes. Vrací true, když se úrovně změnily.
+   */
+  syncForts() {
+    const G = this.G;
+    const key = `${G.ownerVer}|${G.buildVer}`;
+    if (key === this.fortKey && G.pockets === this.fortPockets) return false;
+    this.fortKey = key;
+    this.fortPockets = G.pockets;
+    const { owner, nb, cut } = G;
+    const lv = this.fortLv?.length === owner.length ? this.fortLv.fill(0) : new Uint8Array(owner.length);
+    const cover = (i) => {
+      const o = owner[i];
+      for (const j of hexesWithin(i, 2, nb)) if (owner[j] === o && lv[j] < R.FORT_MAX) lv[j]++;
+    };
+    for (const b of G.buildingList) if (b.b === BUILDINGS.fort.id && owner[b.i] >= 0) cover(b.i);
+    for (const { i, s } of G.siteList) if (s === SITES.pass.id && owner[i] >= 0 && lv[i] < R.FORT_MAX) lv[i]++;
+    for (let i = 0; i < lv.length; i++) if (cut[i] === 1) lv[i] = 0;
+    this.fortLv = lv;
+    this.buildFortPaths();
+    return true;
+  }
+
+  /** Úroveň krytí základnami u sousedního hexu z pohledu vlastníka `o` (cizí, voda i okraj mapy = 0). */
+  fortNb(i, d, o) {
+    const n = this.G.nb[i * 6 + d];
+    return n >= 0 && this.G.owner[n] === o ? this.fortLv[n] : 0;
+  }
+
+  /**
+   * Cesty pásem základen: zesvětlení podle úrovně, tenká linka tam, kde se překrývá víc základen, a hradba
+   * s cimbuřím po vnějším okraji. Hradba je „nalhané 3D“: každý kus je hranol vytažený na obrazovce nahoru,
+   * vidět je vrchní plocha a boky natočené k divákovi (k jihu), světlo jde zleva shora a stín padá doprava dolů.
+   * Boky se třídí do WALL_SIDES odstínů podle natočení, ať jde všechno nakreslit pár voláními fill.
+   */
+  buildFortPaths() {
+    const { owner } = this.G, lv = this.fortLv;
+    const fills = [null, new Path2D(), new Path2D(), new Path2D()];
+    const steps = new Path2D(), flat = new Path2D(), shadow = new Path2D();
+    const wall = { sides: WALL_SIDES.map(() => new Path2D()), top: new Path2D() };
+    const merlon = { sides: WALL_SIDES.map(() => new Path2D()), top: new Path2D() };
+    // Konce kusu hradby u rohů hexu: když hradba pokračuje po vedlejší hraně téhož hexu, roh se stahuje ke středu
+    // hexu; když pokračuje do sousedního hexu (obtáčí cizí hex), vede spoj po společné hraně obou hexů pryč od něj.
+    // V obou případech svírá spoj s hranou 60°, takže `e` dovnitř je e / sin 60° podél spoje.
+    let mit = null;
+    const end = (x, y, i, d, k, l) => {
+      const c = EDGE_CORNERS[d][k];
+      const d2 = EDGE_CORNERS.findIndex(([a, b], j) => j !== d && (a === c || b === c));
+      let dx, dy;
+      if (this.fortNb(i, d2, owner[i]) < l) { dx = -CORNERS[c][0]; dy = -CORNERS[c][1]; }
+      else {
+        const [a, b] = EDGE_CORNERS[d];
+        dx = CORNERS[c][0] - (CORNERS[a][0] + CORNERS[b][0]); // roh minus střed cizího hexu (oba vůči středu i)
+        dy = CORNERS[c][1] - (CORNERS[a][1] + CORNERS[b][1]);
+      }
+      const len = Math.hypot(dx, dy) * SQRT3 / 2;
+      return [x + CORNERS[c][0], y + CORNERS[c][1], dx / len, dy / len];
+    };
+    // bod na hraně ve vzdálenosti t (0–1) od prvního rohu, `e` dovnitř
+    const pt = (t, e) => {
+      const [ax, ay, amx, amy, bx, by, bmx, bmy] = mit;
+      const px = ax + amx * e, py = ay + amy * e;
+      return [px + (bx + bmx * e - px) * t, py + (by + bmy * e - py) * t];
+    };
+    const poly = (path, pts, dx = 0, dy = 0) => {
+      path.moveTo(pts[0][0] + dx, pts[0][1] + dy);
+      for (let k = 1; k < pts.length; k++) path.lineTo(pts[k][0] + dx, pts[k][1] + dy);
+      path.closePath();
+    };
+    // hranol nad půdorysem `pts` (konvexní) s výškou h; `ends` = kreslit i boky na koncích kusu (u zubů ano, u hradby je zakryje soused)
+    const prism = (dst, pts, base, h, ends) => {
+      const cx = pts.reduce((s, q) => s + q[0], 0) / pts.length, cy = pts.reduce((s, q) => s + q[1], 0) / pts.length;
+      for (let k = 0; k < pts.length; k++) {
+        if (!ends && k % 2 === 1) continue; // strany 1 a 3 jsou konce kusu (napříč hradbou)
+        const a = pts[k], b = pts[(k + 1) % pts.length];
+        let nx = b[1] - a[1], ny = a[0] - b[0];
+        const len = Math.hypot(nx, ny) || 1;
+        nx /= len; ny /= len;
+        if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+        if (ny < 0.05) continue; // bok odvrácený od diváka
+        const lit = Math.max(0, Math.min(0.999, 0.5 - 0.5 * nx + 0.25 * (1 - ny)));
+        const side = dst.sides[Math.floor(lit * WALL_SIDES.length)];
+        side.moveTo(a[0], a[1] - base);
+        side.lineTo(b[0], b[1] - base);
+        side.lineTo(b[0], b[1] - base - h);
+        side.lineTo(a[0], a[1] - base - h);
+        side.closePath();
+      }
+      poly(dst.top, pts, 0, -base - h);
+    };
+    const flags = [], flagged = new Set();
+    let any = false;
+    for (let i = 0; i < lv.length; i++) {
+      const l = lv[i];
+      if (!l) continue;
+      any = true;
+      // prapor: na hexu se zdí, pokud žádný jiný prapor nestojí blíž než BANNER_GAP; stojí uprostřed koruny za zuby
+      const walls = [0, 1, 2, 3, 4, 5].filter((d) => this.fortNb(i, d, owner[i]) === 0);
+      if (walls.length && !hexesWithin(i, BANNER_GAP - 1, this.G.nb).some((n) => flagged.has(n))) {
+        const [x, y] = this.center(i), d = walls[Math.floor(hash(i * 5 + 1) * walls.length)];
+        mit = [...end(x, y, i, d, 0, l), ...end(x, y, i, d, 1, l)];
+        const [fx, fy] = pt(0.5, (MERLON_IN + WALL_OUT) / 2);
+        flags.push({ x: fx, y: fy - WALL_H, o: owner[i], ph: hash(i) * Math.PI * 2 });
+        flagged.add(i);
+      }
+      const [x, y] = this.center(i);
+      this.hexPath(fills[Math.min(3, l)], x, y, 1.02);
+      for (let d = 0; d < 6; d++) {
+        const nl = this.fortNb(i, d, owner[i]);
+        if (nl >= l) continue;
+        mit = [...end(x, y, i, d, 0, l), ...end(x, y, i, d, 1, l)];
+        if (nl > 0) {
+          steps.moveTo(...pt(0, STEP_AT));
+          steps.lineTo(...pt(1, STEP_AT));
+          continue;
+        }
+        const foot = [pt(0, WALL_IN), pt(1, WALL_IN), pt(1, WALL_OUT), pt(0, WALL_OUT)];
+        poly(flat, foot);
+        poly(shadow, foot, WALL_H * 0.45, WALL_H * 0.3);
+        prism(wall, foot, 0, WALL_H, false);
+        // zuby stojí na vnější polovině koruny hradby
+        for (let k = 1; k < MERLONS; k += 2) {
+          const t0 = k / MERLONS, t1 = (k + 1) / MERLONS;
+          prism(merlon, [pt(t0, WALL_IN), pt(t1, WALL_IN), pt(t1, MERLON_IN), pt(t0, MERLON_IN)], WALL_H, MERLON_H, true);
+        }
+      }
+    }
+    this.fortPaths = any ? { fills, steps, flat, shadow, wall, merlon, flags } : null;
+  }
+
+  /** Zesvětlení pásem základen a linky překryvu v ploše mapy (WebGL je kreslí v shaderu). */
+  drawForts(ctx) {
+    this.syncForts();
+    const fp = this.fortPaths;
+    if (!fp) return;
+    for (let l = 1; l <= 3; l++) {
+      ctx.fillStyle = rgba(STONE, FORT_TINT * l);
+      ctx.fill(fp.fills[l]);
+    }
+    ctx.strokeStyle = rgba(STONE, 0.6);
+    ctx.lineWidth = 1;
+    ctx.stroke(fp.steps);
+  }
+
+  /** Hradby kolem pásem základen (při velkém oddálení jen plochý světlý pás) a na nich vlající prapory v barvě vlastníka. */
+  drawWalls(ctx, now, vis) {
+    const fp = this.fortPaths;
+    if (!fp) return;
+    ctx.lineJoin = 'round';
+    if (this.cam.z < WALL_3D_ZOOM) {
+      ctx.strokeStyle = 'rgba(40,34,26,0.6)';
+      ctx.lineWidth = 1 / this.cam.z;
+      ctx.stroke(fp.flat);
+      ctx.fillStyle = WALL_TOP;
+      ctx.fill(fp.flat);
+      return;
+    }
+    ctx.fillStyle = 'rgba(10,12,20,0.28)';
+    ctx.fill(fp.shadow);
+    const outline = 'rgba(52,44,32,0.7)', lw = Math.max(0.35, 0.6 / this.cam.z);
+    for (const [part, top] of [[fp.wall, WALL_TOP], [fp.merlon, MERLON_TOP]]) {
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = lw;
+      part.sides.forEach((p, k) => {
+        ctx.fillStyle = WALL_SIDES[k];
+        ctx.fill(p);
+        ctx.stroke(p);
+      });
+      ctx.fillStyle = top;
+      ctx.fill(part.top);
+      ctx.stroke(part.top);
+    }
+    this.drawBanners(ctx, fp.flags, now, vis, lw);
+  }
+
+  /** Prapor na žerdi vlaje doprava; vlnu nese wave(), takže se snížené efekty zastaví. */
+  drawBanners(ctx, flags, now, vis, lw) {
+    const players = this.G.players, N = 5;
+    const top = [], bot = [];
+    ctx.lineCap = 'round';
+    for (const f of flags) {
+      if (!vis(f.x, f.y)) continue;
+      const color = players[f.o]?.color;
+      if (!color) continue;
+      const px = f.x, py = f.y - POLE_H;
+      ctx.strokeStyle = '#4a3a28';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(px, f.y);
+      ctx.lineTo(px, py - 0.6);
+      ctx.stroke();
+      // látka: horní a dolní okraj se vlní, vlna roste od žerdi ke konci; konec je vystřižený do vlaštovčího ocasu
+      for (let k = 0; k <= N; k++) {
+        const u = k / N;
+        const dy = (this.fx ? Math.sin(now / 240 + f.ph - u * 2.4) : Math.sin(f.ph)) * 0.9 * u;
+        top[k] = [px + u * FLAG_W, py + dy];
+        bot[k] = [px + u * FLAG_W * 0.97, py + FLAG_H + dy * 1.15];
+      }
+      const tail = (top[N - 1][1] + bot[N - 1][1]) / 2;
+      ctx.beginPath();
+      top.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.lineTo(px + FLAG_W * 0.72, tail);
+      for (let k = N; k >= 0; k--) ctx.lineTo(bot[k][0], bot[k][1]);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = shade(color, 0.5);
+      ctx.lineWidth = lw;
+      ctx.stroke();
+      // světlý pruh přes prapor
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      for (let k = 0; k <= N - 1; k++) {
+        const x = (top[k][0] + bot[k][0]) / 2, y = (top[k][1] + bot[k][1]) / 2;
+        if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#e8c24a';
+      ctx.beginPath();
+      ctx.arc(px, py - 0.7, 0.75, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   /** Odříznuté území je šrafované, obklíčené kapsy blikají (odpočet do kapitulace kreslí drawSiegeTimers). */
   drawPockets(ctx, now) {
     if (!this.G.pockets.length) return;
@@ -1333,6 +1572,7 @@ export class Renderer {
     ctx.drawImage(this.terrainLayer, 0, 0, this.worldW, this.worldH);
     ctx.drawImage(this.ownerLayer, 0, 0, this.worldW, this.worldH);
     this.drawFront(ctx, now);
+    this.drawForts(ctx);
     this.drawPockets(ctx, now);
 
     // záblesky čerstvě dobytých hexů
@@ -1405,6 +1645,7 @@ export class Renderer {
     const G = this.G;
     const hv = G.hover;
     if (this.alerts.length) this.alerts = this.alerts.filter((a) => now - a.tLast < ALERT_MS);
+    this.drawWalls(ctx, now, vis);
     this.drawSiegeTimers(ctx);
 
     // cíle mých útoků
