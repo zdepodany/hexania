@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, inAxis, axisPriority, axisCostMult, landReachable,
+  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, landingMult, inAxis, axisPriority, axisCostMult, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -1233,6 +1233,13 @@ function tooltipHtml(i) {
     cost *= axisCostMult(true, false);
     mods.push(`osa – soustředěný úder ×${num1(R.AXIS_COST)}`);
   }
+  // stejné rozhodnutí jako launchAttack na serveru: s přístavem jde na ostrov loď, i když s vlastníkem sousedíme jinde
+  const byLand = G.port < 0 && G.myBorder.has(o) && (p.c.port === 0 || reachable(i));
+  if (q && !byLand && G.mode === 'attack' && G.axis < 0 && p.c.port > 0 && G.coastal[i]) {
+    const lm = landingMult(i, i, false, cut ? 0 : fort, G.w);
+    cost *= lm;
+    mods.push(`${fort && !cut ? 'pobřežní obrana – vylodění' : 'vylodění'} ×${num1(lm)}`);
+  }
   h += `<div class="tt-cost">Cena dobytí: ${chip('troops', `~${fmt(cost)}`)} za hex${mods.length ? `<div class="tt-row small">${mods.join(' · ')}</div>` : ''}</div>`;
 
   if (G.mode === 'select') return h + (q ? `<div class="tt-action">Klik = vybrat hráče · útok: <b>E</b></div>` : '');
@@ -1240,8 +1247,6 @@ function tooltipHtml(i) {
   const rel = relation(q);
   const peace = rel.ally || rel.truce || rel.pact;
   const canBoat = !peace && p.c.port > 0 && G.coastal[i];
-  // stejné rozhodnutí jako launchAttack na serveru: s přístavem jde na ostrov loď, i když s vlastníkem sousedíme jinde
-  const byLand = G.port < 0 && G.myBorder.has(o) && (p.c.port === 0 || reachable(i));
   // vojáci jdou z posádky oblasti, odkud útok vychází (osa: její začátek, loď: oblast přístavu)
   const boat = byLand ? null : boatSend(boatPort(i));
   const home = byLand ? (G.axis >= 0 ? G.axis : attackHome(G.pid, i, frontSegments(G.pid, o, G.owner, G.terrain, G.nb), G.owner, G.nb, G.region, G.w)) : -1;

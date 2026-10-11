@@ -109,4 +109,10 @@ Každý krok jde commitnout samostatně. Po kroku 1 se hra pro hráče s jedním
 - Limit `MAX_BOATS` (3 lodě na moři) zůstává. Říše se 4 přístavy tak má na moři najednou nejvýš 3 × 2000 = 6000 vojáků.
 - Když hráč pošle víc, než loď uveze, odpluje plná loď a zbytek zůstane doma. Tooltip ukáže „uveze nejvýš X“.
 - Přesun vlastních vojáků mezi oblastmi má stejný limit.
-- Volitelně později (C): postih za vylodění a pobřežní obrana.
+## Krok C: postih za vylodění a pobřežní obrana (implementováno)
+
+- Hexy hráčů do vzdálenosti `LANDING_R` = 2 od místa přistání stojí výsadek ×`LANDING_MULT` = 1,5. Platí pro samotné přistání i pro útok, který z výsadku vznikne. Útoky po souši se nemění.
+- **Pobřežní obrana:** když hex kryje vojenská základna, postih je ×`LANDING_FORT_MULT` = 2 navíc k ceně základny (×2). Přistání na bráněném pobřeží je tak zhruba 4× dražší než na nebráněném, oproti 1,5× bez obrany.
+- Neutrální země se nebrání a odříznuté hexy nemají pobřežní obranu, takže tam postih ani obrana neplatí.
+- Tooltip u cíle lodi ukazuje „vylodění ×1,5“ nebo „pobřežní obrana – vylodění ×2“ a cenu už s postihem. Zpráva o nezdařeném vylodění na bráněném pobřeží zmíní základnu.
+- Boti při hledání místa pro výsadek pobřeží krytému základnou přednostně vynechávají.

@@ -19,7 +19,7 @@ export const TERRAIN = [
 
 export const BUILDINGS = {
   city: { id: 1, name: 'Město', icon: '🏘️', baseCost: 150, grow: 0.6, desc: '+6 produkce/s, +1 zlato/s a +300 k maximu vojáků.' },
-  fort: { id: 2, name: 'Vojenská základna', acc: 'vojenskou základnu', icon: '🏰', baseCost: 90, grow: 0.3, desc: '+3 vojáci/s. Tvé hexy do vzdálenosti 2 se brání 2× lépe; překrývající se základny se sčítají (každá další +50 %, max 3×).' },
+  fort: { id: 2, name: 'Vojenská základna', acc: 'vojenskou základnu', icon: '🏰', baseCost: 90, grow: 0.3, desc: '+3 vojáci/s. Tvé hexy do vzdálenosti 2 se brání 2× lépe; překrývající se základny se sčítají (každá další +50 %, max 3×). Na pobřeží navíc 2× zdraží vylodění.' },
   port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 100, grow: 0.5, desc: '+4 produkce/s a +1 zlato/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
   factory: { id: 4, name: 'Továrna', acc: 'továrnu', icon: '🏭', baseCost: 170, grow: 0.7, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
   // Nestaví se, vzniká vylepšením vojenské základny (jen když host zapnul atomovky)
@@ -97,6 +97,9 @@ export const R = {
   MAX_BOATS: 3,
   BOAT_CAP_BASE: 400, // kolik vojáků uveze jedna loď…
   BOAT_CAP_PORT: 400, // …plus tolik za každý zásobovaný přístav oblasti, ze které vyplouvá
+  LANDING_R: 2, // postih za vylodění platí na hexy hráčů do této vzdálenosti od místa přistání…
+  LANDING_MULT: 1.5, // …a zdraží jejich dobytí výsadkem
+  LANDING_FORT_MULT: 2, // pobřežní obrana: hex krytý vojenskou základnou (místo LANDING_MULT, navíc k ceně základny)
   TRUCE_S: 20, // příměří po zrušení aliance
   MAX_PACTS: 3, // kolik paktů o neútočení bot nejvýš uzavře
   PACT_NOTICE_S: 30, // vypovězený pakt platí ještě tak dlouho
@@ -332,6 +335,15 @@ export function goldRate(ecoProd, mines, factories, cities, ports) {
 
 export function maxTroops(land, cities, shrines = 0) {
   return (R.BASE_MAX + land * R.MAX_PER_HEX + cities * R.CITY_MAX) * (1 + shrines * R.SHRINE_MAX);
+}
+
+/**
+ * Násobitel ceny hexu `i` pro výsadek, který přistál na hexu `beach` (-1 = útok po souši). Neutrál se nebrání,
+ * u hráče platí do LANDING_R od pláže; hex krytý základnou (`fort` z fortCovered) je pobřežní obrana.
+ */
+export function landingMult(i, beach, neutral, fort, w) {
+  if (beach < 0 || neutral || hexDist(i, beach, w) > R.LANDING_R) return 1;
+  return fort ? R.LANDING_FORT_MULT : R.LANDING_MULT;
 }
 
 /** Kolik vojáků uveze jedna loď z oblasti se `ports` zásobovanými přístavy. */

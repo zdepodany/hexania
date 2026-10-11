@@ -183,6 +183,7 @@ export function botThink(g, p) {
             const i = Math.floor(Math.random() * N);
             const o = owner[i];
             if (!g.coastal[i] || o === p.id || (o >= 0 && g.peaceReason(p.id, o))) continue;
+            if (o >= 0 && k < 40 && g.isFort(i)) continue; // pobřežní obranu raději obeplout
             g.launchAttack(p.id, i, cfg.send * 0.7, src.ports[Math.floor(Math.random() * src.ports.length)]);
             break;
           }

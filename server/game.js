@@ -1,6 +1,6 @@
 import {
   GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -473,6 +473,11 @@ export class Game {
     return hexCost(this.terrain[i], false, this.densityAt(i), d.def, this.isFort(i), this.cut[i] === 1);
   }
 
+  /** Postih za vylodění na hex `i` pro výsadek z pláže `beach` (odříznutý hex nemá pobřežní obranu). */
+  landingAt(i, beach) {
+    return landingMult(i, beach, this.owner[i] < 0, this.cut[i] === 1 ? 0 : this.isFort(i), this.w);
+  }
+
   borders(a, t) {
     const { owner, nb, terrain } = this;
     for (let i = 0; i < this.N; i++) {
@@ -690,7 +695,7 @@ export class Game {
   }
 
   /** `from` ≥ 0 = nová osa útoku; jinak se útok sloučí s běžícím širokým útokem na stejného vlastníka. */
-  createAttack(pid, t, amount, idx, from = -1, home = -1) {
+  createAttack(pid, t, amount, idx, from = -1, home = -1, beach = -1) {
     const p = this.players[pid];
     // střet s protiútokem – armády se navzájem vyruší, přeživší útok se na chvíli zpomalí
     // clash: i = hex střetu, n = zničeno na každé straně, p = nový útočník, q = protivník,
@@ -722,9 +727,10 @@ export class Game {
     if (at) {
       at.troops += amount;
       at.target = idx;
+      if (beach >= 0) at.beach = beach;
     } else {
       // last = kde útok naposledy postoupil (štítek síly u fronty); po průlomu začíná v místě střetu
-      at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, from, progress: 0.5, dead: false, last: clash ? clash.i : -1, slow: 0, slowEnd: 0, seg, home };
+      at = { id: this.nextId++, a: pid, t, troops: amount, target: idx, from, progress: 0.5, dead: false, last: clash ? clash.i : -1, slow: 0, slowEnd: 0, seg, home, beach };
       this.attacks.set(at.id, at);
       if (t >= 0 && ![...this.attacks.values()].some((a) => a !== at && a.a === pid && a.t === t)) {
         this.event(t, `⚠️ ${p.name} na tebe útočí (${Math.floor(amount)} vojáků)!`, 'danger');
@@ -821,7 +827,7 @@ export class Game {
     for (let k = 0; k < n; k++) {
       const i = front[k];
       if (owner[i] !== t || !this.touches(i, at.a)) continue; // fronta mohla v tomto ticku zastarat
-      const c = this.costOf(i) * mult;
+      const c = this.costOf(i) * mult * this.landingAt(i, at.beach);
       if (at.troops < c) return this.endAttack(at, true);
       at.troops -= c;
       this.loseDefender(i, R.DEF_LOSS);
@@ -968,18 +974,19 @@ export class Game {
       this.event(b.o, '⛵ Loď se vrátila, cíl už nebyl nepřátelský.', 'info');
       return;
     }
-    const c = this.costOf(i);
+    const c = this.costOf(i) * this.landingAt(i, i);
     if (b.troops < c) {
       const r = t >= 0 && this.regs.get(this.region[i]);
       if (r) this.addTroops(r, -Math.min(r.troops, b.troops * 0.5));
-      this.event(b.o, '⛵ Vylodění se nezdařilo – obránci byli příliš silní.', 'error');
+      const coast = t >= 0 && this.cut[i] !== 1 && this.isFort(i);
+      this.event(b.o, `⛵ Vylodění se nezdařilo – ${coast ? 'pobřeží brání vojenská základna' : 'obránci byli příliš silní'}.`, 'error');
       return;
     }
     b.troops -= c;
     this.loseDefender(i, R.DEF_LOSS);
     this.setOwner(i, b.o);
     this.event(b.o, '⛵ Vylodění se podařilo!', 'good');
-    if (b.troops >= 1) this.createAttack(b.o, t, b.troops, i, -1, i);
+    if (b.troops >= 1) this.createAttack(b.o, t, b.troops, i, -1, i, i); // výsadek platí postih za vylodění u pláže
   }
 
   // ---------------------------------------------------------------- stavby, ekonomika
@@ -1476,7 +1483,7 @@ export class Game {
       // kapsy jen při změně (a vždy v init): [{ o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }]
       pk: !withChanges || this.pocketsDirty ? this.pockets.map((pk) => ({ o: pk.o, h: pk.hexes, to: pk.to, end: pk.end })) : undefined,
       pl: this.players.map((p) => this.playerState(p)),
-      at: [...this.attacks.values()].map((a) => ({ id: a.id, a: a.a, t: a.t, tr: Math.floor(a.troops), tg: a.target, fx: a.last, sl: Math.round(this.attackSlow(a) * 100), ...(a.from >= 0 && { ax: a.from }) })),
+      at: [...this.attacks.values()].map((a) => ({ id: a.id, a: a.a, t: a.t, tr: Math.floor(a.troops), tg: a.target, fx: a.last, ...(a.beach >= 0 && { bh: a.beach }), sl: Math.round(this.attackSlow(a) * 100), ...(a.from >= 0 && { ax: a.from }) })),
       bo: this.boats.map((b) => {
         const k = Math.min(b.path.length - 2, Math.floor(b.pos));
         return { id: b.id, o: b.o, t: b.t, tr: Math.floor(b.troops), a: b.path[k], b: b.path[k + 1], f: b.pos - k, tg: b.target };
