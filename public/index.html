@@ -27,6 +27,10 @@
     <symbol id="i-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6.5" y="5" width="3.8" height="14" rx="1" fill="currentColor" fill-opacity=".25"/><rect x="13.7" y="5" width="3.8" height="14" rx="1" fill="currentColor" fill-opacity=".25"/></symbol>
     <symbol id="i-leave" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4.5H6.5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1H13"/><path d="M10 12h10M16.5 8.5 20 12l-3.5 3.5"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></symbol>
+    <symbol id="i-3d" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+      <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/>
+      <path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>
+    </symbol>
     <symbol id="i-gfx" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
       <path d="M4 7h16M4 12h16M4 17h16"/>
       <circle cx="15" cy="7" r="2.3" fill="var(--icon-bg, #16263a)"/>
@@ -312,6 +316,9 @@
       <div class="row menu-links">
         <button class="sub-btn" data-help><svg><use href="#i-help"/></svg>Jak se hraje?</button>
         <button class="sub-btn" data-gfx><svg><use href="#i-gfx"/></svg>Grafika</button>
+      </div>
+      <div class="row menu-links">
+        <button id="three-toggle" class="sub-btn" title="Pevnosti, města a hradby ve skutečném 3D (three.js)"><svg><use href="#i-3d"/></svg><span>Vyzkoušet 3D verzi</span></button>
       </div>
     </div>
 
@@ -787,6 +794,7 @@
 
   <div id="toasts"></div>
 
+  <script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
   <script type="module" src="/client/main.js"></script>
 </body>
 </html>

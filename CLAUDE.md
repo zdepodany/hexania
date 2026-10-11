@@ -103,6 +103,13 @@ After each tick the server sends one `tick` message to everyone. It carries chan
   - Per-hex state lives in small data textures (one texel = one hex): owner + flags (`uHex`), packed front-edge classes (`uFront`) and flash times (`uFlash`). The terrain is drawn once by the 2D code and uploaded as a mipmapped texture.
   - Change map visuals in both renderers, or in the shader only if the 2D path is being retired.
   - `?gl=0` in the URL, or a missing WebGL2, falls back to the 2D `Renderer`. The renderer handles WebGL context loss and restore.
+- `render-3d.js` (`Scene3D`, experimental, the chosen direction for map models) draws forts, cities, zone walls and banners as real 3D meshes with three.js:
+  - It is opt-in. The main-menu button `#three-toggle` or `?three=1`/`?three=0` sets `hx_three` in localStorage. It works only on top of `GLRenderer` and is loaded by dynamic import, so three.js is not downloaded otherwise.
+  - three.js is the npm dependency `three`, served from `node_modules/three/build` at `/vendor/three` and mapped by an importmap in `index.html`.
+  - It draws on its own `#map-3d` canvas between `#map-gl` and `#map`. The camera reuses the 2D oblique projection (screen = (x, y − z) × zoom, depth grows toward the viewer), so models sit exactly where the fake 3D drew them. Three.js coordinates are X = x, Y = −y, Z = height. Lighting and shadows are real; the shadow camera covers only the viewport.
+  - Geometry is merged into one mesh plus outline lines and rebuilt only when a signature of the fort levels, forts and cities changes. Banners are rebuilt every frame.
+  - While it draws (`renderer.s3dOn`, zoom ≥ `WALL_3D_ZOOM`), the 2D overlay skips its walls, forts and cities.
+  - Wall footprints come from `buildFortPaths` (`fortPaths.feet`/`teeth`). City layouts come from `cityLayoutFit`, which pushes buildings away from hex edges with a wall and drops ones that then overlap; the 2D city uses it too.
 - Graphics settings (`gfx` in `main.js`, saved to localStorage as `hx_gfx`, modal `#gfx`):
   - Presets: high, medium, low, or custom. The individual options are:
     - render pixel-ratio cap

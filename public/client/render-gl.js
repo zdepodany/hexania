@@ -465,6 +465,7 @@ export class GLRenderer extends Renderer {
     if (this.pocketsDirty) this.buildPockets();
     const now = performance.now();
     if (gl) this.drawGL(now);
+    this.s3dOn = !!this.s3d?.render(now); // pevnosti a hradby ve skutečném 3D (?three=1)
     const z = this.cam.z * this.dpr;
     ctx.setTransform(z, 0, 0, z, -this.cam.x * z, -this.cam.y * z);
     this.drawObjects(ctx, now, this.viewTest());

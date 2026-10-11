@@ -94,6 +94,17 @@ function makeRenderer(canvas) {
   return new Renderer(canvas);
 }
 const renderer = makeRenderer($('#map'));
+// pokus: pevnosti, města a hradby ve skutečném 3D přes three.js (jen nad WebGL vykreslováním);
+// ?three=1 / ?three=0 v adrese volbu přepne a uloží, jinak platí uložená (adresa se při vstupu do místnosti mění)
+const threeParam = new URLSearchParams(location.search).get('three');
+if (threeParam === '1' || threeParam === '0') store.set('hx_three', threeParam);
+const threeOn = store.get('hx_three', '0') === '1';
+$('#three-toggle span').textContent = threeOn ? 'Zpět na klasickou verzi' : 'Vyzkoušet 3D verzi';
+$('#three-toggle').onclick = () => { location.href = `/?three=${threeOn ? 0 : 1}`; };
+if (renderer instanceof GLRenderer && threeOn) {
+  import('./render-3d.js').then((m) => { renderer.s3d = new m.Scene3D(renderer); })
+    .catch((e) => console.warn('3D vrstvu nejde použít:', e));
+}
 const minimap = new Minimap($('#minimap'), renderer);
 const net = new Net(onMessage, onStatus);
 

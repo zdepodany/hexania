@@ -22,23 +22,23 @@ const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans
 const SW = S * SQRT3; // vodorovná vzdálenost středů sousedních hexů
 // pásmo vojenské základny: hradba s cimbuřím po okraji (hloubky od hrany hexu dovnitř, ve světových jednotkách)
 export const STEP_AT = 1.9; // linka překryvu víc základen
-const WALL_IN = 1.3, WALL_OUT = 4.2, MERLON_IN = 2.6; // půdorys hradby a zubů (zuby na vnější polovině koruny)
-const WALL_H = 3.4, MERLON_H = 2; // „výška“ hradby a zubů, vytažená na obrazovce nahoru
+export const WALL_IN = 1.3, WALL_OUT = 4.2, MERLON_IN = 2.6; // půdorys hradby a zubů (zuby na vnější polovině koruny)
+export const WALL_H = 3.4, MERLON_H = 2; // „výška“ hradby a zubů, vytažená na obrazovce nahoru
 const MERLONS = 7; // dílků po hraně hexu, liché jsou zuby
-const WALL_3D_ZOOM = 0.7; // pod tímhle přiblížením je hradba jen plochý pás
-const BANNER_GAP = 3, POLE_H = 13, FLAG_W = 9, FLAG_H = 5.4; // prapory na hradbách: nejmenší rozestup (v hexech), výška žerdi, rozměr praporu
-const WALL_TOP = '#ebe4d3', MERLON_TOP = '#f5f0e4';
+export const WALL_3D_ZOOM = 0.7; // pod tímhle přiblížením je hradba jen plochý pás
+export const BANNER_GAP = 3, POLE_H = 13, FLAG_W = 9, FLAG_H = 5.4; // prapory na hradbách: nejmenší rozestup (v hexech), výška žerdi, rozměr praporu
+export const WALL_TOP = '#ebe4d3', MERLON_TOP = '#f5f0e4';
 const WALL_SIDES = ['#7c7262', '#958a76', '#aea38c', '#c6bca5']; // boky od nejtmavšího po nejsvětlejší
 const WALL_LINE = 'rgba(52,44,32,0.7)';
 const SIDE_LIGHT = [0.72, 0.84, 0.96, 1.06]; // jas boků podle sideShade, když se stínuje vlastní barva
 // pevnost ve stejném „nalhaném 3D“ jako hradby (světové jednotky, S = poloměr hexu)
-const KEEP_RO = S * 0.82, KEEP_RI = S * 0.64, KEEP_WALL_H = 4.2; // obvodová hradba pevnosti
-const TOWER_R = 1.7, TOWER_H = 6.2, ROOF_H = 5.2; // nárožní šestiboké věže s jehlanovou střechou v barvě vlastníka
+export const KEEP_RO = S * 0.82, KEEP_RI = S * 0.64, KEEP_WALL_H = 4.2; // obvodová hradba pevnosti
+export const TOWER_R = 1.7, TOWER_H = 6.2, ROOF_H = 5.2; // nárožní šestiboké věže s jehlanovou střechou v barvě vlastníka
 // město ve stejném 3D: domky se sedlovou střechou, kostel s věží, stromy (rozměry ve světových jednotkách)
 const CITY_PLASTER = ['#f3e6c9', '#efdcb6', '#f7efe0', '#e8d2a8'];
-const CITY_ROOF = '#b9492f', CITY_ROOF_MIX = 0.5; // tašky, napůl do barvy vlastníka
-const HOUSE_H = 3, HOUSE_ROOF = 2, CHURCH_H = 4.4, STEEPLE_W = 2.8, STEEPLE_H = 9.5, STEEPLE_ROOF = 5;
-const DONJON_W = 5.4, DONJON_H = 10.5; // velitelská věž uprostřed (čtverec otočený o 45°)
+export const CITY_ROOF = '#b9492f', CITY_ROOF_MIX = 0.5; // tašky, napůl do barvy vlastníka
+export const HOUSE_H = 3, HOUSE_ROOF = 2, CHURCH_H = 4.4, STEEPLE_W = 2.8, STEEPLE_H = 9.5, STEEPLE_ROOF = 5;
+export const DONJON_W = 5.4, DONJON_H = 10.5; // velitelská věž uprostřed (čtverec otočený o 45°)
 
 /** Odstín boku hranolu podle jeho vnější normály (světlo zleva shora); index do WALL_SIDES. */
 function sideShade(nx, ny) {
@@ -75,7 +75,7 @@ function mix(h1, h2, t) {
   return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',')})`;
 }
 /** Jako mix, ale vrací #rrggbb, takže se výsledek dá dál předat do shade/rgba. */
-function mixHex(h1, h2, t) {
+export function mixHex(h1, h2, t) {
   const a = rgb(h1), b = rgb(h2);
   return '#' + a.map((v, k) => Math.round(v + (b[k] - v) * t).toString(16).padStart(2, '0')).join('');
 }
@@ -85,7 +85,7 @@ const FRONT_STEPS = [-1, -0.35, 0.35, 1];
 export const FRONT_GLOW = 2.2; // šířka záře v poloměrech hexu (polovina míří dovnitř mého území)
 export const FRONT_ALPHA = 0.8;
 
-const hash = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
+export const hash = (i) => ((Math.imul(i + 1, 2654435761) >>> 0) % 10007) / 10007;
 
 /** Chaikinovo vyhlazení lomené čáry bodů [x, y, šířka]; krajní body zůstanou na místě. */
 function chaikin(pts) {
@@ -1106,6 +1106,7 @@ export class Renderer {
       poly(dst.top, pts, 0, -base - h);
     };
     const flags = [], flagged = new Set();
+    const feet = [], teeth = []; // půdorysy kusů hradby a zubů pro skutečné 3D (render-3d.js)
     let any = false;
     for (let i = 0; i < lv.length; i++) {
       const l = lv[i];
@@ -1136,14 +1137,17 @@ export class Renderer {
         poly(flat, foot);
         poly(shadow, foot, WALL_H * 0.45, WALL_H * 0.3);
         prism(wall, foot, 0, WALL_H, false);
+        feet.push(foot);
         // zuby stojí na vnější polovině koruny hradby
         for (let k = 1; k < MERLONS; k += 2) {
           const t0 = k / MERLONS, t1 = (k + 1) / MERLONS;
-          prism(merlon, [pt(t0, WALL_IN), pt(t1, WALL_IN), pt(t1, MERLON_IN), pt(t0, MERLON_IN)], WALL_H, MERLON_H, true);
+          const tooth = [pt(t0, WALL_IN), pt(t1, WALL_IN), pt(t1, MERLON_IN), pt(t0, MERLON_IN)];
+          prism(merlon, tooth, WALL_H, MERLON_H, true);
+          teeth.push(tooth);
         }
       }
     }
-    this.fortPaths = any ? { fills, steps, flat, shadow, wall, merlon, flags } : null;
+    this.fortPaths = any ? { fills, steps, flat, shadow, wall, merlon, flags, feet, teeth } : null;
   }
 
   /** Zesvětlení pásem základen a linky překryvu v ploše mapy (WebGL je kreslí v shaderu). */
@@ -1163,7 +1167,7 @@ export class Renderer {
   /** Hradby kolem pásem základen (při velkém oddálení jen plochý světlý pás) a na nich vlající prapory v barvě vlastníka. */
   drawWalls(ctx, now, vis) {
     const fp = this.fortPaths;
-    if (!fp) return;
+    if (!fp || this.s3dOn) return;
     ctx.lineJoin = 'round';
     if (this.cam.z < WALL_3D_ZOOM) {
       ctx.strokeStyle = 'rgba(40,34,26,0.6)';
@@ -1417,6 +1421,48 @@ export class Renderer {
   }
 
   /**
+   * Rozvržení města, které se vyhne hradbě pásma základen: domky, stromy i kostel se od hran hexu s hradbou
+   * odsunou dovnitř, ať jimi zeď neprochází. Co se po posunu překrývá s už umístěnou stavbou, se vynechá
+   * (nejdřív stromy, kostel zůstává vždy).
+   */
+  cityLayoutFit(i) {
+    const items = this.cityLayout(i);
+    const l = this.fortLv?.[i];
+    if (!l) return items;
+    const o = this.G.owner[i];
+    const walls = [];
+    for (let d = 0; d < 6; d++) {
+      if (this.fortNb(i, d, o) !== 0) continue;
+      const [a, b] = EDGE_CORNERS[d];
+      const nx = (CORNERS[a][0] + CORNERS[b][0]) / 2, ny = (CORNERS[a][1] + CORNERS[b][1]) / 2, len = Math.hypot(nx, ny);
+      walls.push([nx / len, ny / len]);
+    }
+    if (!walls.length) return items;
+    const limit = (S * SQRT3) / 2 - WALL_OUT - 0.5; // vnitřní líc hradby od středu hexu
+    // půdorys stavby jako kruh (v jednotkách světa, vůči středu hexu)
+    const circle = (it) => it.k === 'church' ? { x: it.x * S, y: it.y * S - 1.6, r: 5 }
+      : it.k === 'tree' ? { x: it.x * S, y: it.y * S, r: it.r * 1.05 }
+      : { x: it.x * S, y: it.y * S, r: Math.hypot(it.w / 2 + 0.35, it.d / 2 + 0.35) * 0.85 };
+    const placed = [];
+    const out = [];
+    for (const it of [...items].sort((a, b) => (a.k === 'church' ? -1 : b.k === 'church' ? 1 : a.k === 'tree' ? 1 : b.k === 'tree' ? -1 : 0))) {
+      const c = circle(it);
+      let moved = false;
+      for (let pass = 0; pass < 2; pass++) {
+        for (const [nx, ny] of walls) {
+          const over = c.x * nx + c.y * ny + c.r - limit;
+          if (over > 0) { c.x -= nx * over; c.y -= ny * over; moved = true; }
+        }
+      }
+      if (moved && it.k !== 'church' && placed.some((q) => Math.hypot(q.x - c.x, q.y - c.y) < (q.r + c.r) * 0.8)) continue;
+      placed.push(c);
+      const dy = it.k === 'church' ? 1.6 : 0;
+      out.push(moved ? { ...it, x: c.x / S, y: (c.y + dy) / S } : it);
+    }
+    return out;
+  }
+
+  /**
    * Domek ve stylu pevnosti: kvádr otočený o 45° (k divákovi míří nárožím, vidět jsou dvě stěny s různým
    * světlem) se sedlovou střechou. Místní osa u vede podél hřebene, v napříč; `turn` zrcadlí dům na druhou
    * úhlopříčku. Střešní pole a štíty se kreslí odzadu dopředu. Případně komín s kouřem.
@@ -1534,7 +1580,7 @@ export class Renderer {
     ctx.lineTo(x + S * 0.02, y + S * 0.1);
     ctx.stroke();
 
-    const items = this.cityLayout(i).map((it) => {
+    const items = this.cityLayoutFit(i).map((it) => {
       const cx = x + it.x * S, cy = y + it.y * S;
       if (it.k === 'tree') return { y: cy, draw: () => this.drawTree3D(ctx, cx, cy, it.r, lw) };
       if (it.k === 'house') return { y: cy + (it.w + it.d) * 0.35, draw: () => this.drawHouse3D(ctx, it, cx, cy, roof, now, lw) };
@@ -2056,6 +2102,7 @@ export class Renderer {
       if (!vis(x, y)) continue;
       const o = G.owner[i];
       const color = o >= 0 ? G.players[o].color : '#888888';
+      if ((b === BUILDINGS.fort.id || b === BUILDINGS.city.id) && this.s3dOn) continue;
       if (b === BUILDINGS.fort.id && this.cam.z >= WALL_3D_ZOOM) { this.drawFort3D(ctx, i, x, y, color, now); continue; }
       if (b === BUILDINGS.city.id && this.cam.z >= WALL_3D_ZOOM) { this.drawCity3D(ctx, i, x, y, color, now); continue; }
       if (this.drawScene(ctx, BUILDING_BY_ID[b], i, x, y, color, now)) continue;

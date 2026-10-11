@@ -14,6 +14,7 @@ const PING_MS = 2000; // jak často měříme odezvu hráčů
 const app = express();
 app.use(express.static(path.join(root, '../public')));
 app.use('/shared', express.static(path.join(root, '../shared')));
+app.use('/vendor/three', express.static(path.join(root, '../node_modules/three/build')));
 app.get('/health', (_req, res) => res.send('ok'));
 
 const server = createServer(app);
