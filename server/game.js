@@ -1,6 +1,6 @@
 import {
   GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -841,9 +841,17 @@ export class Game {
     return fs;
   }
 
-  /** Úsek fronty, na kterém útok právě postupuje (-1 = s cílem už nesousedí). */
+  /**
+   * Úsek fronty, na kterém útok právě postupuje (-1 = útok skončil). Jen úseky sousedící s oblastí, kde útok stojí
+   * (oblast posledního dobytého hexu, jinak výchozí oblast): když dobude svůj kontinent, skončí a vojáci tam zůstanou,
+   * místo aby se přenesli na frontu jinde na mapě.
+   */
   segmentOf(at) {
-    return nearestSegment(this.frontOf(at.a, at.t),attackAnchor(at.last, at.from, at.target, this.owner, at.a), this.w);
+    const { owner, region } = this;
+    const h = at.last >= 0 && owner[at.last] === at.a ? at.last : at.home >= 0 && owner[at.home] === at.a ? at.home : -1;
+    if (h < 0) return -1;
+    const fs = this.frontOf(at.a, at.t);
+    return nearestSegment(fs, attackAnchor(at.last, at.from, at.target, owner, at.a), this.w, regionSegments(fs, region[h], region, this.nb));
   }
 
   segKey(at) { return pairKey(at.a, at.t) * 4096 + at.seg; }

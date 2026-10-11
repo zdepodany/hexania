@@ -984,8 +984,21 @@ export class Renderer {
   drawSiegeTimers(ctx) {
     for (const s of this.sieges) {
       const left = Math.max(0, Math.ceil(s.pk.end - this.G.time));
-      this.iconText(ctx, '🔒', `${left} s`, s.x, s.y, Math.max(S * 0.8, 11 / this.cam.z), '#ffd6d6', 700);
+      this.iconText(ctx, '🔒', `${left} s`, s.x, s.y, this.siegeSize(), '#ffd6d6', 700);
     }
+  }
+
+  siegeSize() {
+    return Math.max(S * 0.8, 11 / this.cam.z);
+  }
+
+  /** Spodní okraj odpočtu kapsy, který by zakryl štítek velikosti fs na (x, y), jinak null. */
+  siegeBelow(x, y, fs) {
+    const ts = this.siegeSize();
+    for (const s of this.sieges) {
+      if (Math.abs(s.x - x) < Math.max(fs, ts) * 2.5 && Math.abs(s.y - y) < (fs + ts) * 1.2) return s.y + ts * 0.6;
+    }
+    return null;
   }
 
   flash(i) {
@@ -1507,6 +1520,9 @@ export class Renderer {
         const [cx, cy] = this.center(p.cap);
         if (Math.hypot(cx - l.x, cy - l.y) < fs * 1.2) { ly = cy + S * 0.8 + fs * 0.75; }
       }
+      // obklíčená kapsa: štítek pod odpočet kapitulace
+      const sb = this.siegeBelow(l.x, ly, fs);
+      if (sb !== null) ly = sb + fs * 0.85;
       this.text(ctx, p.name, l.x, ly - fs * 0.35, fs, '#fff', 700);
       // posádka oblasti, ve které štítek stojí (hráč s jedinou oblastí: všichni jeho vojáci)
       this.text(ctx, fmt(G.regTroops.get(l.rid) ?? p.tr ?? 0), l.x, ly + fs * 0.62, fs * 0.72, '#fff', 500);
@@ -1515,7 +1531,10 @@ export class Renderer {
     for (const l of this.regLabels) {
       const fs = Math.max(S * 0.5, Math.min(S * 2, Math.sqrt(l.n) * S * 0.2));
       if (fs * this.cam.z < 8) continue;
-      this.text(ctx, fmt(G.regTroops.get(l.rid) ?? 0), l.x, l.y, fs * 0.8, '#fff', 500);
+      // obklíčená kapsa: posádka pod odpočtem kapitulace
+      const sb = this.siegeBelow(l.x, l.y, fs * 0.8);
+      const ly = sb !== null ? sb + fs * 0.55 : l.y;
+      this.text(ctx, fmt(G.regTroops.get(l.rid) ?? 0), l.x, ly, fs * 0.8, '#fff', 500);
     }
 
     if (this.alerts.length) this.drawAlerts(ctx, now);

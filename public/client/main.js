@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, attackAnchor, attackHome, computeRegions, boatCapacity, inAxis, axisPriority, axisCostMult, landReachable,
+  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, inAxis, axisPriority, axisCostMult, landReachable,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -1344,7 +1344,8 @@ function updatePreview(o, send, from = -1) {
     const seg = nearestSegment(fs, G.hover, w);
     // server nový široký útok sloučí s běžícím na stejném úseku fronty
     const mine = from < 0 && G.attacks.find((a) => a.a === pid && a.t === o && a.ax == null
-      && nearestSegment(fs, attackAnchor(a.fx, -1, a.tg, owner, pid), w) === seg);
+      && nearestSegment(fs, attackAnchor(a.fx, -1, a.tg, owner, pid), w,
+        a.fx >= 0 && owner[a.fx] === pid ? regionSegments(fs, G.region[a.fx], G.region, nb) : null) === seg);
     const seeds = from < 0 ? fs.parts[seg] || [] : fs.hexes;
     G.preview = { key, hexes: estimateConquest(o, G.hover, send + (mine ? mine.tr : 0), seeds, from) };
   }

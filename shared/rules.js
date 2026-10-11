@@ -217,14 +217,29 @@ export function frontSegments(a, t, owner, terrain, nb) {
   return { hexes, seg, parts };
 }
 
-/** Úsek fronty nejbližší k hexu `anchor` (-1 = fronta je prázdná). */
-export function nearestSegment(fs, anchor, w) {
+/** Úsek fronty nejbližší k hexu `anchor` (-1 = fronta je prázdná). `allowed` = jen tyto úseky (Set), null = všechny. */
+export function nearestSegment(fs, anchor, w, allowed = null) {
   let best = -1, bd = Infinity;
   for (let k = 0; k < fs.hexes.length; k++) {
+    if (allowed && !allowed.has(fs.seg[k])) continue;
     const d = hexDist(fs.hexes[k], anchor, w);
     if (d < bd) { bd = d; best = fs.seg[k]; if (d === 0) break; }
   }
   return best;
+}
+
+/** Úseky fronty `fs`, které sousedí s oblastí `rid` (útok z oblasti nemůže postupovat na frontě jinde na mapě). */
+export function regionSegments(fs, rid, region, nb) {
+  const set = new Set();
+  for (let k = 0; k < fs.hexes.length; k++) {
+    if (set.has(fs.seg[k])) continue;
+    const i = fs.hexes[k];
+    for (let d = 0; d < 6; d++) {
+      const n = nb[i * 6 + d];
+      if (n >= 0 && region[n] === rid) { set.add(fs.seg[k]); break; }
+    }
+  }
+  return set;
 }
 
 /**
