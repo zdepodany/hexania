@@ -357,6 +357,29 @@ select:disabled { opacity: 0.7; }
 }
 input[type='range'] { accent-color: var(--accent); background: none; border: none; }
 
+/* seznam hráčů na Tab */
+#scoreboard {
+  left: 50%; top: 92px; transform: translateX(-50%); z-index: 16; width: min(820px, calc(100vw - 32px));
+  max-height: calc(100vh - 260px); overflow-y: auto; padding: 16px 18px 14px; border-radius: var(--radius);
+  background: rgba(10, 18, 28, 0.94); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+}
+.sb-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+.sb-head h3 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.sb-head .h-icon { width: 22px; height: 22px; margin: 0; }
+.sb-cols, .leaderboard li { display: grid; grid-template-columns: 22px 14px minmax(0, 1fr) 150px 92px 70px 96px; column-gap: 12px; align-items: center; }
+/* odezva: čárky signálu jako v Minecraftu, q5 = nejlepší */
+.ping { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.ping.off { color: var(--danger); }
+.ping .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 13px; }
+.ping .bars i { width: 3px; border-radius: 1px; background: rgba(255, 255, 255, 0.14); }
+.ping .bars i:nth-child(1) { height: 20%; } .ping .bars i:nth-child(2) { height: 40%; } .ping .bars i:nth-child(3) { height: 60%; }
+.ping .bars i:nth-child(4) { height: 80%; } .ping .bars i:nth-child(5) { height: 100%; }
+.ping.q5, .ping.q4 { --sig: var(--good); } .ping.q3 { --sig: var(--accent-2); } .ping.q2, .ping.q1 { --sig: var(--danger); }
+.ping.q5 .bars i, .ping.q4 .bars i:nth-child(-n + 4), .ping.q3 .bars i:nth-child(-n + 3),
+.ping.q2 .bars i:nth-child(-n + 2), .ping.q1 .bars i:nth-child(1) { background: var(--sig); }
+.sb-cols { padding: 0 12px 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.sb-cols span:nth-child(n + 4) { text-align: right; }
+
 #side {
   right: 0; top: 0; width: 270px; padding: 14px; border-top: none; border-right: none; border-radius: 0 0 0 var(--radius); max-height: calc(100vh - 32vh - 150px); overflow-y: auto;
 }
@@ -434,22 +457,21 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
 @keyframes blink { 50% { opacity: 0.35; } }
 .leaderboard, .attacks { list-style: none; padding: 0; margin: 0; }
 .leaderboard { display: flex; flex-direction: column; gap: 3px; }
-.leaderboard li {
-  display: grid; grid-template-columns: 18px 14px 1fr auto; align-items: center; gap: 2px 8px;
-  padding: 8px 10px; border-radius: 8px; cursor: pointer; font-size: 14px;
-}
-.leaderboard .bd { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.leaderboard li { padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 15px; }
+.leaderboard .who { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.leaderboard .bd { display: flex; flex-wrap: wrap; gap: 4px; }
 .leaderboard .bd .badge { margin: 0; }
-.leaderboard .lbar { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.07); margin-top: 4px; overflow: hidden; }
+.leaderboard .land { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.leaderboard .lbar { align-self: stretch; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .leaderboard .lbar i { display: block; height: 100%; border-radius: 2px; opacity: 0.85; }
 .leaderboard li:hover { background: rgba(255, 255, 255, 0.06); }
 .leaderboard li.me { background: rgba(229, 161, 58, 0.14); }
 .leaderboard li.sel { outline: 1px solid var(--accent); }
 .leaderboard li.dead { opacity: 0.35; }
-.leaderboard .rank { color: var(--muted); font-size: 12px; text-align: right; }
-.leaderboard .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.leaderboard .num b { color: var(--text); font-weight: 600; }
-.leaderboard .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; text-align: right; white-space: nowrap; }
+.leaderboard .rank { color: var(--muted); font-size: 13px; text-align: right; }
+.leaderboard .dot { width: 14px; height: 14px; }
+.leaderboard .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.leaderboard .num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; text-align: right; white-space: nowrap; }
 .lb-wrap { position: relative; }
 .lb-links { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
 .lb-links path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.55; }
@@ -590,6 +612,9 @@ input[type='range'] { accent-color: var(--accent); background: none; border: non
   border-radius: 10px; padding: 9px 12px; font-size: 13px; line-height: 1.45; min-width: 190px; max-width: 280px;
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
 }
+/* kompaktní popisek u kurzoru: jen pilulka s vojáky, bez okna */
+.tooltip.compact { background: none; border: none; box-shadow: none; padding: 0; min-width: 0; font-size: 14px; }
+.tooltip.compact .chip { padding: 1px 8px 1px 5px; background: rgba(22, 44, 18, 0.92); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
 .tooltip .tt-key { display: inline-block; margin-left: 4px; padding: 0 5px; font-size: 11px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); font-weight: 500; vertical-align: 1px; }
 .tooltip .tt-title { font-weight: 700; font-size: 14px; }
 .tooltip .tt-row { color: var(--muted); }
@@ -829,6 +854,10 @@ table.keys kbd { margin-right: 3px; }
   #actionbar { left: 0; right: 0; transform: none; grid-template-columns: 1fr; bottom: 0; border-radius: 0; border-left: none; border-right: none; }
   .mode { min-width: 0; flex: 1; }
   #side { width: 190px; font-size: 12px; }
+  #scoreboard { top: 60px; padding: 12px; }
+  .sb-cols, .leaderboard li { grid-template-columns: 18px 12px minmax(0, 1fr) 84px 76px 64px; column-gap: 8px; }
+  .sb-cols span:nth-child(6), .leaderboard li > :nth-child(6) { display: none; }
+  .ping .bars { display: none; }
   .settings { grid-template-columns: 1fr; }
   .room-code { font-size: 32px; }
 }
@@ -869,7 +898,8 @@ table.keys kbd { margin-right: 3px; }
 .mode .chip { font-size: 11px; padding: 0 5px 0 3px; }
 .mode.can .chip-gold { background: rgba(27, 19, 5, 0.14); border-color: rgba(27, 19, 5, 0.3); color: #3a2808; }
 .mode.can .chip-gold .ri { color: #3a2808; --ic-acc: #6b4710; }
-.leaderboard .num .chip { font-size: 11px; font-weight: 500; padding: 0 5px 0 3px; margin-left: 2px; }
+.leaderboard .num .chip { font-size: 13px; font-weight: 600; padding: 1px 7px 1px 4px; }
+#btn-players.on { color: var(--accent-2); border-color: rgba(229, 161, 58, 0.5); }
 .split-sub .chip { font-size: 11.5px; }
 .split[data-key=army] input[type='range'] { accent-color: var(--troops); }
 .split[data-key=eco] input[type='range'] { accent-color: var(--accent-2); }

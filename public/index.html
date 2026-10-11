@@ -474,11 +474,16 @@
       <div id="warn-cut" class="warn hidden"></div>
     </aside>
 
-    <!-- Pravý panel: hráči, diplomacie, útoky -->
+    <!-- Seznam hráčů: ukáže se, dokud hráč drží Tab (nebo po kliknutí na tlačítko Hráči) -->
+    <div id="scoreboard" class="panel hidden">
+      <div class="sb-head"><h3><svg class="h-icon" aria-hidden="true"><use href="#e-players"/></svg>Hráči</h3><span class="muted small" id="sb-info"></span></div>
+      <div class="sb-cols"><span>#</span><span></span><span>Hráč</span><span>Území</span><span>Vojáci</span><span>Obrana</span><span>Odezva</span></div>
+      <div class="lb-wrap"><svg id="lb-links" class="lb-links"></svg><ul id="leaderboard" class="leaderboard"></ul></div>
+    </div>
+
+    <!-- Pravý panel: diplomacie, útoky -->
     <aside id="side" class="panel">
       <div id="requests"></div>
-      <h4>Hráči</h4>
-      <div class="lb-wrap"><svg id="lb-links" class="lb-links"></svg><ul id="leaderboard" class="leaderboard"></ul></div>
       <div id="diplo"></div>
       <h4 class="mt">Probíhající útoky</h4>
       <ul id="attacks" class="attacks"></ul>
@@ -523,6 +528,7 @@
     <div class="bl-stack">
       <div class="corner-btns">
         <button class="icon-btn" id="btn-menu" title="Menu / pauza (Esc)"><svg aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <button class="icon-btn" id="btn-players" title="Seznam hráčů (drž Tab)"><svg aria-hidden="true"><use href="#e-players"/></svg></button>
       </div>
       <div id="minimap-wrap" class="panel">
         <div class="mm-head"><span></span><button id="mm-toggle" class="mm-btn" title="Skrýt/zobrazit minimapu (M)">–</button></div>
@@ -588,8 +594,8 @@
           <div class="seg" data-gfx-key="fx"><button data-v="full">Plné</button><button data-v="reduced">Omezené</button></div>
         </div>
         <div class="gfx-row">
-          <div class="gfx-desc"><span class="gfx-label">Popis hexu pod myší</span><span class="gfx-hint">Okno s detaily a cenou při najetí na políčko.</span></div>
-          <div class="seg" data-gfx-key="tips"><button data-v="on">Zapnuto</button><button data-v="off">Vypnuto</button></div>
+          <div class="gfx-desc"><span class="gfx-label">Popis hexu pod myší</span><span class="gfx-hint">Kompaktní = u kurzoru jen počet vyslaných vojáků. Plný = okno s detaily a cenou políčka.</span></div>
+          <div class="seg" data-gfx-key="tips"><button data-v="off">Vypnuto</button><button data-v="compact">Kompaktní</button><button data-v="on">Plný</button></div>
         </div>
         <div class="gfx-row">
           <div class="gfx-desc"><span class="gfx-label">Vykreslování</span><span class="gfx-hint" id="gfx-renderer-hint"></span></div>
@@ -745,6 +751,7 @@
             <tr><td><kbd>E</kbd> <kbd>+</kbd> <kbd>ě</kbd> <kbd>š</kbd> <kbd>č</kbd></td><td>útok (zap/vyp), město, vojenská základna, přístav, továrna</td></tr>
             <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>0</kbd></td><td>síla útoku (5–0 i bez Shiftu)</td></tr>
             <tr><td><kbd>F</kbd></td><td>zaměřit na sebe</td></tr>
+            <tr><td><kbd>Tab</kbd> (držet)</td><td>seznam hráčů – klik na hráče ho vybere</td></tr>
             <tr><td><kbd>M</kbd></td><td>minimapa – klik nebo tažení v ní posune pohled</td></tr>
             <tr><td><kbd>B</kbd></td><td>barvy síly na hranici zap/vyp</td></tr>
             <tr><td><kbd>Enter</kbd></td><td>chat</td></tr>

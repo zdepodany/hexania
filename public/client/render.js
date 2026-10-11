@@ -1409,6 +1409,8 @@ export class Renderer {
     if (G.axis >= 0 && hv >= 0 && hv !== G.axis) {
       this.drawAxis(ctx, G.axis, hv, G.hoverAct === 'attack' ? myColor : '#888', 0.6);
     }
+    // trasa lodi, kterou by vyslal klik
+    if (G.hoverRoute) this.drawRoute(ctx, G.hoverRoute.path, myColor, now);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1541,6 +1543,51 @@ export class Renderer {
   }
 
   /** Šipka osy útoku ze středu hexu `from` na střed hexu `to`. */
+  /** Náhled plavby: přerušovaná čára z přístavu přes moře (vyhlazená přes středy hran) a šipka do cíle. */
+  drawRoute(ctx, path, color, now) {
+    if (path.length < 2) return;
+    const pts = path.map((i) => this.center(i));
+    const line = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let k = 1; k < pts.length - 1; k++) {
+        const [x, y] = pts[k], [nx, ny] = pts[k + 1];
+        ctx.quadraticCurveTo(x, y, (x + nx) / 2, (y + ny) / 2);
+      }
+      const [lx, ly] = pts[pts.length - 1];
+      ctx.lineTo(lx, ly);
+    };
+    const lw = S * 0.28;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    line();
+    ctx.strokeStyle = 'rgba(0,15,30,0.55)';
+    ctx.lineWidth = lw * 2;
+    ctx.stroke();
+    ctx.setLineDash([S * 0.7, S * 0.6]);
+    ctx.lineDashOffset = this.fx ? -((now / 40) % (S * 1.3)) : 0; // pochodující čárky ve směru plavby
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // šipka u cílového pobřeží
+    const [bx, by] = pts[pts.length - 1], [ax, ay] = pts[pts.length - 2];
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    const ux = (bx - ax) / len, uy = (by - ay) / len, hw = S * 0.6, hl = S * 0.9;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx - ux * hl - uy * hw, by - uy * hl + ux * hw);
+    ctx.lineTo(bx - ux * hl + uy * hw, by - uy * hl - ux * hw);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = 'rgba(0,15,30,0.7)';
+    ctx.lineWidth = S * 0.12;
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+  }
+
   drawAxis(ctx, from, to, color, alpha) {
     const [ax, ay] = this.center(from), [bx, by] = this.center(to);
     const len = Math.hypot(bx - ax, by - ay);

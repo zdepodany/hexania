@@ -419,6 +419,52 @@ export function landReachable(i, pid, owner, terrain, nb) {
   return false;
 }
 
+// pomocná pole pro boatRoute, sdílená mezi voláními (generace v `mark` šetří jejich mazání)
+const routeBuf = { mark: new Int32Array(0), prev: new Int32Array(0), port: new Int32Array(0), gen: 0 };
+
+/**
+ * Nejkratší plavba lodi hráče `pid` na pobřežní hex `idx`: BFS po vodě z přístavu `from` (≥ 0), jinak ze všech
+ * jeho přístavů. Cíl na vlastním pobřeží = přesun vojáků, takže se nevyplouvá z přístavů oblasti cíle.
+ * Vrací { path: [přístav, …voda…, idx], home: přístav }, nebo null, když se tam po moři nedá doplout.
+ */
+export function boatRoute(pid, idx, from, owner, terrain, building, nb, region) {
+  const N = owner.length;
+  const b = routeBuf;
+  if (b.mark.length < N) { b.mark = new Int32Array(N); b.prev = new Int32Array(N); b.port = new Int32Array(N); b.gen = 0; }
+  const gen = ++b.gen;
+  const { mark, prev, port } = b;
+  const goal = new Set();
+  for (let d = 0; d < 6; d++) {
+    const n = nb[idx * 6 + d];
+    if (n >= 0 && terrain[n] === T.WATER) goal.add(n);
+  }
+  if (!goal.size) return null;
+  const move = owner[idx] === pid;
+  const queue = [];
+  for (let i = from >= 0 ? from : 0; i < (from >= 0 ? from + 1 : N); i++) {
+    if (building[i] !== BUILDINGS.port.id || owner[i] !== pid) continue;
+    if (move && region[i] === region[idx]) continue;
+    for (let d = 0; d < 6; d++) {
+      const n = nb[i * 6 + d];
+      if (n >= 0 && terrain[n] === T.WATER && mark[n] !== gen) { mark[n] = gen; prev[n] = -1; port[n] = i; queue.push(n); }
+    }
+  }
+  for (let k = 0; k < queue.length; k++) {
+    const cur = queue[k];
+    if (goal.has(cur)) {
+      const path = [idx];
+      for (let c = cur; c >= 0; c = prev[c]) path.push(c);
+      path.push(port[cur]);
+      return { path: path.reverse(), home: port[cur] };
+    }
+    for (let d = 0; d < 6; d++) {
+      const n = nb[cur * 6 + d];
+      if (n >= 0 && terrain[n] === T.WATER && mark[n] !== gen) { mark[n] = gen; prev[n] = cur; port[n] = port[cur]; queue.push(n); }
+    }
+  }
+  return null;
+}
+
 /** Vrátí text chyby, nebo null, pokud se dá stavět. */
 export function buildError(type, i, pid, owner, building, terrain, nb, gold, count, site) {
   if (!BUILDINGS[type]) return 'Neznámá budova.';

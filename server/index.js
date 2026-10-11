@@ -9,6 +9,7 @@ import { R, PLAYER_COLORS, SPEEDS } from '../shared/rules.js';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_MEMBERS = 12;
+const PING_MS = 2000; // jak často měříme odezvu hráčů
 
 const app = express();
 app.use(express.static(path.join(root, '../public')));
@@ -184,10 +185,11 @@ wss.on('connection', (ws) => {
         if (member.ws && member.ws !== ws) member.ws.close();
         member.ws = ws;
         member.connected = true;
+        member.rtt = -1; // nové spojení → odezvu měříme znovu
       } else {
         if (room.solo && room.members.length) return reply({ t: 'error', text: 'Tohle je hra pro jednoho hráče.', fatal: true });
         if (room.members.length >= MAX_MEMBERS) return reply({ t: 'error', text: 'Místnost je plná.', fatal: true });
-        member = { token, pubId: nextPubId++, name: cleanName(m.name), color: null, ws, connected: true, pid: -1 };
+        member = { token, pubId: nextPubId++, name: cleanName(m.name), color: null, ws, connected: true, pid: -1, rtt: -1 };
         member.color = room.freeColor(m.color, member);
         room.members.push(member);
       }
@@ -261,6 +263,14 @@ wss.on('connection', (ws) => {
     }
   });
 
+  // odpověď prohlížeče na ping (posílá ji sám, klient nic dělat nemusí) → odezva, vyhlazená
+  ws.on('pong', () => {
+    if (!member || member.ws !== ws || !member.pingAt) return;
+    const ms = performance.now() - member.pingAt;
+    member.pingAt = 0;
+    member.rtt = Math.round(member.rtt < 0 ? ms : member.rtt * 0.6 + ms * 0.4);
+  });
+
   ws.on('close', () => {
     if (member && member.ws === ws) {
       member.connected = false;
@@ -269,6 +279,21 @@ wss.on('connection', (ws) => {
     }
   });
 });
+
+// Odezva hráčů ve hře (seznam hráčů na Tab): ping na úrovni WebSocketu, výsledky dostanou všichni jako [pid, ms, …]
+setInterval(() => {
+  for (const room of rooms.values()) {
+    if (!room.game) continue;
+    const list = [];
+    for (const m of room.members) if (m.pid >= 0 && m.connected && m.rtt >= 0) list.push(m.pid, m.rtt);
+    room.broadcast({ t: 'ping', list });
+    for (const m of room.members) {
+      if (m.ws?.readyState !== 1) continue;
+      m.pingAt = performance.now();
+      m.ws.ping();
+    }
+  }
+}, PING_MS);
 
 server.listen(PORT, () => {
   console.log(`\n  Hexania běží na http://localhost:${PORT}\n`);

@@ -1,6 +1,6 @@
 import {
   GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable,
+  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable, boatRoute,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -898,49 +898,17 @@ export class Game {
     if (this.boats.filter((b) => b.o === pid).length >= R.MAX_BOATS) {
       return this.err(pid, `Najednou můžeš mít na moři nejvýš ${R.MAX_BOATS} lodě.`);
     }
-    const { N, nb, terrain, owner, building } = this;
-    const goal = new Set();
-    for (let d = 0; d < 6; d++) {
-      const n = nb[idx * 6 + d];
-      if (n >= 0 && terrain[n] === T.WATER) goal.add(n);
-    }
-    // BFS po vodě z vybraného přístavu, nebo ze všech vlastních
-    const prev = new Int32Array(N).fill(-1);
-    const port = new Int32Array(N).fill(-1);
-    const seen = new Uint8Array(N);
-    const queue = [];
-    const { region } = this;
-    for (let i = from >= 0 ? from : 0; i < (from >= 0 ? from + 1 : N); i++) {
-      if (building[i] !== 3 || owner[i] !== pid) continue;
-      if (move && region[i] === region[idx]) continue;
-      for (let d = 0; d < 6; d++) {
-        const n = nb[i * 6 + d];
-        if (n >= 0 && terrain[n] === T.WATER && !seen[n]) { seen[n] = 1; port[n] = i; queue.push(n); }
-      }
-    }
-    let found = -1;
-    for (let k = 0; k < queue.length; k++) {
-      const cur = queue[k];
-      if (goal.has(cur)) { found = cur; break; }
-      for (let d = 0; d < 6; d++) {
-        const n = nb[cur * 6 + d];
-        if (n >= 0 && terrain[n] === T.WATER && !seen[n]) { seen[n] = 1; prev[n] = cur; port[n] = port[cur]; queue.push(n); }
-      }
-    }
-    if (found < 0) {
+    const route = boatRoute(pid, idx, from, this.owner, this.terrain, this.building, this.nb, this.region);
+    if (!route) {
       if (move) return this.err(pid, from >= 0 ? 'Z tohoto přístavu sem vojáky nepřevezeš.' : 'Sem můžeš převážet vojáky jen lodí z přístavu v jiné své oblasti.');
       return this.err(pid, from >= 0 ? 'Z tohoto přístavu se tam po moři nedostaneš.' : 'Z tvých přístavů se tam po moři nedostaneš.');
     }
-    const home = port[found];
+    const { path, home } = route;
     const r = this.regionFor(pid, [home]);
     const want = Math.floor((r ? r.troops : 0) * pct);
     const cap = boatCapacity(r ? r.port : 0);
     const amount = Math.min(want, cap);
     if (amount < 1) return this.err(pid, 'V oblasti přístavu nemáš dost vojáků.');
-    const path = [idx];
-    for (let cur = found; cur >= 0; cur = prev[cur]) path.push(cur);
-    path.push(home);
-    path.reverse();
     this.addTroops(r, -amount);
     this.boats.push({ id: this.nextId++, o: pid, path, pos: 0, troops: amount, target: idx, t, home });
     const full = want > cap ? ` – víc loď neuveze (kapacita ${cap})` : '';
