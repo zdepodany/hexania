@@ -145,6 +145,7 @@ export const R = {
   NUKE_RADIUS: 2, // poloměr výbuchu v hexech (19 hexů)
   NUKE_FLIGHT_S: 15, // doba letu – cíl i dopad vidí všichni; padne-li silo, raketa se zřítí
   NUKE_TROOP_LOSS: 1.5, // vojáci (× hustota) ztracení za každý zničený hex
+  SELL_SHARE: 0.75, // prodej stavby vrátí tento podíl z ceny, za kterou by šla v tu chvíli znovu postavit
   CLEAN_COST: 60, // zlato za vyčištění jednoho hexu kráteru na pláň
 };
 
@@ -290,6 +291,16 @@ export function attackRate(frontier, shared = 1) {
 export function buildCost(type, count) {
   const b = BUILDINGS[type];
   return Math.round(b.baseCost * (1 + b.grow * count));
+}
+
+/**
+ * Kolik zlata vrátí prodej stavby `type` hráči s počty staveb `counts`: SELL_SHARE z ceny, za kterou by ji
+ * po prodeji hned postavil znovu (tj. cena při počtu o jednu menším), takže prodej a nová stavba nikdy nevydělá.
+ * Silo se počítá jako základna plus vylepšení.
+ */
+export function sellValue(type, counts) {
+  if (type === 'silo') return Math.round(R.SELL_SHARE * (buildCost('fort', counts.fort || 0) + R.NUKE_UPGRADE_COST));
+  return Math.round(R.SELL_SHARE * buildCost(type, Math.max(0, (counts[type] || 0) - 1)));
 }
 
 /** Násobitel ceny dobytí od `forts` vojenských základen (počet z fortCovered; true = 1). */

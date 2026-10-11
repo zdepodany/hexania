@@ -1,6 +1,6 @@
 import {
   GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable, boatRoute,
+  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, sellValue, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable, boatRoute,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -978,6 +978,24 @@ export class Game {
     if (!p.bot) this.event(pid, `${BUILDINGS[type].icon} Postaveno: ${BUILDINGS[type].name}.`, 'good');
   }
 
+  /** Prodá vlastní stavbu za sellValue (SELL_SHARE z ceny, za kterou by se teď postavila znovu). */
+  sell(pid, i) {
+    if (this.phase !== 'play') return this.err(pid, 'Prodávat můžeš až po začátku hry.');
+    const p = this.players[pid];
+    if (!p.alive) return;
+    const type = i >= 0 && i < this.N ? BUILDING_BY_ID[this.building[i]] : null;
+    if (!type || this.owner[i] !== pid) return this.err(pid, 'Prodat můžeš jen svou stavbu.');
+    const gold = sellValue(type, p.counts);
+    p.gold += gold;
+    p.counts[type]--;
+    if (this.cut[i] && type in p.cutCounts) p.cutCounts[type] = Math.max(0, p.cutCounts[type] - 1);
+    this.building[i] = 0;
+    this.bchanges.push(i, 0);
+    this.regionsDirty = true;
+    this.supplyDirty = true;
+    this.event(pid, `💰 Prodáno: ${BUILDINGS[type].name} za ${gold} zlata.`, 'good');
+  }
+
   setSplit(pid, m) {
     const v = (x) => Math.max(0, Math.min(100, Math.round(Number(x) || 0)));
     const s = { army: v(m.army), eco: v(m.eco), def: v(m.def) };
@@ -1365,6 +1383,7 @@ export class Game {
       case 'attack': return this.launchAttack(pid, m.i | 0, m.pct, m.port == null ? -1 : m.port | 0, m.from == null ? -1 : m.from | 0);
       case 'cancel': return this.cancelAttack(pid, m.id | 0);
       case 'build': return this.build(pid, String(m.b), m.i | 0);
+      case 'sell': return this.sell(pid, m.i | 0);
       case 'split': return this.setSplit(pid, m);
       case 'ally': return this.proposeAlly(pid, m.p | 0);
       case 'decline': return this.declineAlly(pid, m.p | 0);

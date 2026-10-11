@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, landingMult, inAxis, axisPriority, axisCostMult, landReachable, boatRoute,
+  GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, sellValue, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, landingMult, inAxis, axisPriority, axisCostMult, landReachable, boatRoute,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -513,6 +513,7 @@ function onInit(m) {
   G.result = m.result;
   G.selected = -1;
   G.selHex = -1;
+  G.sellArm = -1;
   G.nukes = [];
   G.ping = new Map();
   G.phase = '';
@@ -882,11 +883,11 @@ function renderQuickDiplo(q, m) {
       <button class="btn qd-focus" data-act="focus" data-p="${q.id}" title="Ukázat na mapě">${ic('h-target')}</button></div>`);
 }
 
-// Akce nad vlastním hexem (jen když host zapnul atomovky): základna → silo, silo → atomovka, kráter → vyčistit
+// Akce nad vlastním hexem: každou stavbu jde prodat; s atomovkami navíc základna → silo, silo → atomovka, kráter → vyčistit
 const nukesOn = () => G.settings.nukes === 'on';
 function selectableHex(i) {
-  if (!nukesOn() || i < 0 || G.owner[i] !== G.pid) return false;
-  return [BUILDINGS.fort.id, BUILDINGS.silo.id].includes(G.building[i]) || G.terrain[i] === T.CRATER;
+  if (i < 0 || G.owner[i] !== G.pid) return false;
+  return G.building[i] > 0 || (nukesOn() && G.terrain[i] === T.CRATER);
 }
 /** Vykreslí panel akcí vybraného hexu do #qdiplo; vrací false, když žádný hex vybraný není. */
 function renderHexAct() {
@@ -895,14 +896,12 @@ function renderHexAct() {
   if (G.selHex < 0) return false;
   const gold = (cost) => `<span class="${p.g >= cost ? '' : 'short'}">${chip('gold', cost)}</span>`;
   const btn = (act, label, cost, hint = '', extra = '') => `<button class="btn sm${p.g >= cost ? '' : ' cant'}" data-act="${act}" data-i="${i}" ${extra} title="${hint}">${label} ${gold(cost)}</button>`;
-  let title, body;
+  let title, body = '';
+  const type = BUILDING_BY_ID[G.building[i]];
   if (G.terrain[i] === T.CRATER) {
     title = `${ic('i-nuke')} Kráter`;
     body = `${btn('clean', 'Vyčistit hex', R.CLEAN_COST, 'Z kráteru bude zase pláň')}${btn('cleanAll', 'Vyčistit souvislé', R.CLEAN_COST, 'Vyčistí všechny sousedící krátery na tvém území, dokud stačí zlato. Cena je za každý hex.')}`;
-  } else if (G.building[i] === BUILDINGS.fort.id) {
-    title = `${iconHTML(BUILDINGS.fort.icon)} ${BUILDINGS.fort.name}`;
-    body = `${btn('silo', `${iconHTML(BUILDINGS.silo.icon)} Vylepšit na raketové silo`, R.NUKE_UPGRADE_COST, 'Základna přestane vyrábět vojáky a bránit okolí, ale umožní atomovku')}`;
-  } else {
+  } else if (type === 'silo') {
     title = `${iconHTML(BUILDINGS.silo.icon)} ${BUILDINGS.silo.name}`;
     const cut = G.cut[i] === 1;
     const incoming = G.nukes.filter((n) => n.o !== G.pid && hexDist(i, n.i, G.w) <= R.NUKE_RANGE);
@@ -913,6 +912,15 @@ function renderHexAct() {
           ? incoming.map((n) => `<button class="btn sm danger" data-act="intercept" data-id="${n.id}">${ic('i-anti')} Sestřelit raketu hráče ${esc(G.players[n.o].name)} (${n.e} s, ${Math.round(R.ANTI_CHANCE * 100)} %)</button>`).join('')
           : `<span class="muted small">${ic('i-anti')} Protiraketa čeká. Žádná cizí raketa v dosahu ${R.NUKE_RANGE} hexů.</span>`)
       : `${btn('arm', `${ic('i-nuke')} Koupit atomovku`, R.NUKE_COST, 'V zásobě je jen jedna věc: atomovka, nebo protiraketa')}${btn('arm', `${ic('i-anti')} Koupit protiraketu`, R.ANTI_COST, `Sestřelí cizí atomovku mířící do dosahu ${R.NUKE_RANGE} hexů, šance ${Math.round(R.ANTI_CHANCE * 100)} %`, 'data-k="anti"')}`;
+  } else {
+    title = `${iconHTML(BUILDINGS[type].icon)} ${BUILDINGS[type].name}`;
+    if (type === 'fort' && nukesOn()) body = btn('silo', `${iconHTML(BUILDINGS.silo.icon)} Vylepšit na raketové silo`, R.NUKE_UPGRADE_COST, 'Základna přestane vyrábět vojáky a bránit okolí, ale umožní atomovku');
+  }
+  if (type) {
+    // prodej: první klik tlačítko „nabije“, prodá se až druhým
+    const value = sellValue(type, p.c);
+    const armed = G.sellArm === i;
+    body += `<button class="btn sm${armed ? ' danger' : ''}" data-act="sell" data-i="${i}" title="Vrátí ${Math.round(R.SELL_SHARE * 100)} % ceny, za kterou bys ji teď postavil znovu">${armed ? 'Opravdu prodat za' : 'Prodat za'} ${chip('gold', value)}</button>`;
   }
   setHTML($('#qdiplo'), `<div class="qd-tab"><b>${title}</b>
       <button class="qd-x" data-act="hexclose" title="Zavřít (Esc)">✕</button></div>
@@ -1488,9 +1496,9 @@ function clickHex(i, shift, at) {
   if (G.phase !== 'play') return;
   if (G.mode === 'select') {
     // výchozí režim: klik jen vybere hráče, útočí se až v režimu útoku
-    if (selectableHex(i)) { G.selHex = G.selHex === i ? -1 : i; G.selected = -1; return updateHud(); }
-    // vlastní přístav → rovnou režim útoku s vybraným přístavem, další klik pošle loď
-    if (me().alive && G.owner[i] === G.pid && G.building[i] === BUILDINGS.port.id) { setMode('attack'); return selectPort(i); }
+    // vlastní přístav → rovnou režim útoku s vybraným přístavem, další klik pošle loď; panel přístavu nabídne prodej
+    if (me().alive && G.owner[i] === G.pid && G.building[i] === BUILDINGS.port.id) { G.selHex = i; G.sellArm = -1; G.selected = -1; setMode('attack'); return selectPort(i); }
+    if (selectableHex(i)) { G.selHex = G.selHex === i ? -1 : i; G.sellArm = -1; G.selected = -1; return updateHud(); }
     G.selHex = -1;
     const o = G.terrain[i] === T.WATER ? -1 : G.owner[i];
     G.selected = o >= 0 && o !== G.pid && G.selected !== o ? o : -1;
@@ -1618,6 +1626,15 @@ document.addEventListener('pointerdown', (e) => {
     case 'donate': net.send({ t: 'donate', p, k: el.dataset.k, pct: 0.25 }); break;
     case 'cancel': net.send({ t: 'cancel', id: Number(el.dataset.id) }); break;
     case 'silo': net.send({ t: 'silo', i: Number(el.dataset.i) }); break;
+    case 'sell': {
+      const i = Number(el.dataset.i);
+      if (G.sellArm !== i) { G.sellArm = i; updateHud(); break; }
+      G.sellArm = -1;
+      G.selHex = -1;
+      net.send({ t: 'sell', i });
+      updateHud();
+      break;
+    }
     case 'arm': net.send({ t: 'arm', k: el.dataset.k }); break;
     case 'intercept': net.send({ t: 'intercept', id: Number(el.dataset.id) }); break;
     case 'aim': setMode('nuke'); toast('Vyber cíl na mapě (Esc nebo pravé tlačítko = zrušit).', 'info'); break;

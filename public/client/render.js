@@ -29,6 +29,29 @@ const WALL_3D_ZOOM = 0.7; // pod tímhle přiblížením je hradba jen plochý p
 const BANNER_GAP = 3, POLE_H = 13, FLAG_W = 9, FLAG_H = 5.4; // prapory na hradbách: nejmenší rozestup (v hexech), výška žerdi, rozměr praporu
 const WALL_TOP = '#ebe4d3', MERLON_TOP = '#f5f0e4';
 const WALL_SIDES = ['#7c7262', '#958a76', '#aea38c', '#c6bca5']; // boky od nejtmavšího po nejsvětlejší
+const WALL_LINE = 'rgba(52,44,32,0.7)';
+const SIDE_LIGHT = [0.72, 0.84, 0.96, 1.06]; // jas boků podle sideShade, když se stínuje vlastní barva
+// pevnost ve stejném „nalhaném 3D“ jako hradby (světové jednotky, S = poloměr hexu)
+const KEEP_RO = S * 0.82, KEEP_RI = S * 0.64, KEEP_WALL_H = 4.2; // obvodová hradba pevnosti
+const TOWER_R = 1.7, TOWER_H = 6.2, ROOF_H = 5.2; // nárožní šestiboké věže s jehlanovou střechou v barvě vlastníka
+// město ve stejném 3D: domky se sedlovou střechou, kostel s věží, stromy (rozměry ve světových jednotkách)
+const CITY_PLASTER = ['#f3e6c9', '#efdcb6', '#f7efe0', '#e8d2a8'];
+const CITY_ROOF = '#b9492f', CITY_ROOF_MIX = 0.5; // tašky, napůl do barvy vlastníka
+const HOUSE_H = 3, HOUSE_ROOF = 2, CHURCH_H = 4.4, STEEPLE_W = 2.8, STEEPLE_H = 9.5, STEEPLE_ROOF = 5;
+const DONJON_W = 5.4, DONJON_H = 10.5; // velitelská věž uprostřed (čtverec otočený o 45°)
+
+/** Odstín boku hranolu podle jeho vnější normály (světlo zleva shora); index do WALL_SIDES. */
+function sideShade(nx, ny) {
+  return Math.floor(Math.max(0, Math.min(0.999, 0.5 - 0.5 * nx + 0.25 * (1 - ny))) * WALL_SIDES.length);
+}
+
+/** Vnější jednotková normála hrany a→b konvexního mnohoúhelníku s těžištěm (cx, cy). */
+function outNormal(a, b, cx, cy) {
+  let nx = b[1] - a[1], ny = a[0] - b[0];
+  const len = Math.hypot(nx, ny) || 1;
+  nx /= len; ny /= len;
+  return nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0 ? [-nx, -ny] : [nx, ny];
+}
 export const STONE = '#f1efe8'; // zesvětlení pásma
 export const FORT_TINT = 0.1; // zesvětlení výplně za každou základnu, která hex kryje
 
@@ -50,6 +73,11 @@ function rgba(hex, a) {
 function mix(h1, h2, t) {
   const a = rgb(h1), b = rgb(h2);
   return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',')})`;
+}
+/** Jako mix, ale vrací #rrggbb, takže se výsledek dá dál předat do shade/rgba. */
+function mixHex(h1, h2, t) {
+  const a = rgb(h1), b = rgb(h2);
+  return '#' + a.map((v, k) => Math.round(v + (b[k] - v) * t).toString(16).padStart(2, '0')).join('');
 }
 // síla na hranici: log2(poměr sil) → barva; pořadí od „soused je mnohem silnější“ po „já jsem mnohem silnější“
 export const FRONT_COLORS = ['#ff3b30', '#ff9500', '#ffd60a', '#a3e635', '#22c55e'];
@@ -1066,13 +1094,9 @@ export class Renderer {
       for (let k = 0; k < pts.length; k++) {
         if (!ends && k % 2 === 1) continue; // strany 1 a 3 jsou konce kusu (napříč hradbou)
         const a = pts[k], b = pts[(k + 1) % pts.length];
-        let nx = b[1] - a[1], ny = a[0] - b[0];
-        const len = Math.hypot(nx, ny) || 1;
-        nx /= len; ny /= len;
-        if (nx * ((a[0] + b[0]) / 2 - cx) + ny * ((a[1] + b[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+        const [nx, ny] = outNormal(a, b, cx, cy);
         if (ny < 0.05) continue; // bok odvrácený od diváka
-        const lit = Math.max(0, Math.min(0.999, 0.5 - 0.5 * nx + 0.25 * (1 - ny)));
-        const side = dst.sides[Math.floor(lit * WALL_SIDES.length)];
+        const side = dst.sides[sideShade(nx, ny)];
         side.moveTo(a[0], a[1] - base);
         side.lineTo(b[0], b[1] - base);
         side.lineTo(b[0], b[1] - base - h);
@@ -1089,7 +1113,8 @@ export class Renderer {
       any = true;
       // prapor: na hexu se zdí, pokud žádný jiný prapor nestojí blíž než BANNER_GAP; stojí uprostřed koruny za zuby
       const walls = [0, 1, 2, 3, 4, 5].filter((d) => this.fortNb(i, d, owner[i]) === 0);
-      if (walls.length && !hexesWithin(i, BANNER_GAP - 1, this.G.nb).some((n) => flagged.has(n))) {
+      if (walls.length && this.G.building[i] === BUILDINGS.fort.id) flagged.add(i); // pevnost má vlastní prapor
+      else if (walls.length && !hexesWithin(i, BANNER_GAP - 1, this.G.nb).some((n) => flagged.has(n))) {
         const [x, y] = this.center(i), d = walls[Math.floor(hash(i * 5 + 1) * walls.length)];
         mit = [...end(x, y, i, d, 0, l), ...end(x, y, i, d, 1, l)];
         const [fx, fy] = pt(0.5, (MERLON_IN + WALL_OUT) / 2);
@@ -1150,7 +1175,7 @@ export class Renderer {
     }
     ctx.fillStyle = 'rgba(10,12,20,0.28)';
     ctx.fill(fp.shadow);
-    const outline = 'rgba(52,44,32,0.7)', lw = Math.max(0.35, 0.6 / this.cam.z);
+    const outline = WALL_LINE, lw = Math.max(0.35, 0.6 / this.cam.z);
     for (const [part, top] of [[fp.wall, WALL_TOP], [fp.merlon, MERLON_TOP]]) {
       ctx.strokeStyle = outline;
       ctx.lineWidth = lw;
@@ -1166,54 +1191,381 @@ export class Renderer {
     this.drawBanners(ctx, fp.flags, now, vis, lw);
   }
 
-  /** Prapor na žerdi vlaje doprava; vlnu nese wave(), takže se snížené efekty zastaví. */
+  /** Prapory na hradbách. */
   drawBanners(ctx, flags, now, vis, lw) {
-    const players = this.G.players, N = 5;
-    const top = [], bot = [];
-    ctx.lineCap = 'round';
+    const players = this.G.players;
     for (const f of flags) {
-      if (!vis(f.x, f.y)) continue;
       const color = players[f.o]?.color;
-      if (!color) continue;
-      const px = f.x, py = f.y - POLE_H;
-      ctx.strokeStyle = '#4a3a28';
-      ctx.lineWidth = 0.8;
-      ctx.beginPath();
-      ctx.moveTo(px, f.y);
-      ctx.lineTo(px, py - 0.6);
-      ctx.stroke();
-      // látka: horní a dolní okraj se vlní, vlna roste od žerdi ke konci; konec je vystřižený do vlaštovčího ocasu
-      for (let k = 0; k <= N; k++) {
-        const u = k / N;
-        const dy = (this.fx ? Math.sin(now / 240 + f.ph - u * 2.4) : Math.sin(f.ph)) * 0.9 * u;
-        top[k] = [px + u * FLAG_W, py + dy];
-        bot[k] = [px + u * FLAG_W * 0.97, py + FLAG_H + dy * 1.15];
-      }
-      const tail = (top[N - 1][1] + bot[N - 1][1]) / 2;
-      ctx.beginPath();
-      top.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      ctx.lineTo(px + FLAG_W * 0.72, tail);
-      for (let k = N; k >= 0; k--) ctx.lineTo(bot[k][0], bot[k][1]);
-      ctx.closePath();
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = shade(color, 0.5);
-      ctx.lineWidth = lw;
-      ctx.stroke();
-      // světlý pruh přes prapor
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-      ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      for (let k = 0; k <= N - 1; k++) {
-        const x = (top[k][0] + bot[k][0]) / 2, y = (top[k][1] + bot[k][1]) / 2;
-        if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      }
-      ctx.stroke();
-      ctx.fillStyle = '#e8c24a';
-      ctx.beginPath();
-      ctx.arc(px, py - 0.7, 0.75, 0, Math.PI * 2);
-      ctx.fill();
+      if (color && vis(f.x, f.y)) this.drawFlag(ctx, f.x, f.y, color, f.ph, now, lw);
     }
+  }
+
+  /**
+   * Prapor na žerdi stojící v bodě (x, y), vlaje doprava; `k` zvětší žerď i látku. Vlnu nese wave(),
+   * takže se při snížených efektech zastaví.
+   */
+  drawFlag(ctx, x, y, color, ph, now, lw, k = 1) {
+    const N = 5, top = [], bot = [];
+    const px = x, py = y - POLE_H * k, fw = FLAG_W * k, fh = FLAG_H * k;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#4a3a28';
+    ctx.lineWidth = 0.8 * k;
+    ctx.beginPath();
+    ctx.moveTo(px, y);
+    ctx.lineTo(px, py - 0.6 * k);
+    ctx.stroke();
+    // látka: horní a dolní okraj se vlní, vlna roste od žerdi ke konci; konec je vystřižený do vlaštovčího ocasu
+    for (let m = 0; m <= N; m++) {
+      const u = m / N;
+      const dy = (this.fx ? Math.sin(now / 240 + ph - u * 2.4) : Math.sin(ph)) * 0.9 * k * u;
+      top[m] = [px + u * fw, py + dy];
+      bot[m] = [px + u * fw * 0.97, py + fh + dy * 1.15];
+    }
+    const tail = (top[N - 1][1] + bot[N - 1][1]) / 2;
+    ctx.beginPath();
+    top.forEach(([tx, ty], m) => (m ? ctx.lineTo(tx, ty) : ctx.moveTo(tx, ty)));
+    ctx.lineTo(px + fw * 0.72, tail);
+    for (let m = N; m >= 0; m--) ctx.lineTo(bot[m][0], bot[m][1]);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = shade(color, 0.5);
+    ctx.lineWidth = lw;
+    ctx.stroke();
+    // světlý pruh přes prapor
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 0.7 * k;
+    ctx.beginPath();
+    for (let m = 0; m <= N - 1; m++) {
+      const mx = (top[m][0] + bot[m][0]) / 2, my = (top[m][1] + bot[m][1]) / 2;
+      if (m) ctx.lineTo(mx, my); else ctx.moveTo(mx, my);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#e8c24a';
+    ctx.beginPath();
+    ctx.arc(px, py - 0.7 * k, 0.75 * k, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /**
+   * Hranol nad konvexním půdorysem `pts` od výšky `base` do `base + h`: boky natočené k divákovi a vrch.
+   * Boky jsou kamenné (WALL_SIDES), s `side` se místo toho stínuje zadaná barva (omítka).
+   */
+  prism3D(ctx, pts, base, h, top, lw, side = null) {
+    const cx = pts.reduce((s, q) => s + q[0], 0) / pts.length, cy = pts.reduce((s, q) => s + q[1], 0) / pts.length;
+    ctx.strokeStyle = WALL_LINE;
+    ctx.lineWidth = lw;
+    ctx.lineJoin = 'round';
+    for (let k = 0; k < pts.length; k++) {
+      const a = pts[k], b = pts[(k + 1) % pts.length];
+      const [nx, ny] = outNormal(a, b, cx, cy);
+      if (ny < 0.05) continue;
+      ctx.fillStyle = side ? shade(side, SIDE_LIGHT[sideShade(nx, ny)]) : WALL_SIDES[sideShade(nx, ny)];
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1] - base);
+      ctx.lineTo(b[0], b[1] - base);
+      ctx.lineTo(b[0], b[1] - base - h);
+      ctx.lineTo(a[0], a[1] - base - h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = top;
+    ctx.beginPath();
+    pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y - base - h) : ctx.moveTo(x, y - base - h)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  /** Šestiboký jehlan (střecha věže) nad šestiúhelníkem `pts` ve výšce `base`; stěny odzadu dopředu, stínované podle natočení. */
+  pyramid3D(ctx, pts, base, h, color, lw) {
+    const cx = pts.reduce((s, q) => s + q[0], 0) / pts.length, cy = pts.reduce((s, q) => s + q[1], 0) / pts.length;
+    const faces = pts.map((a, k) => [a, pts[(k + 1) % pts.length]]).sort((f, g) => f[0][1] + f[1][1] - g[0][1] - g[1][1]);
+    ctx.strokeStyle = shade(color, 0.42);
+    ctx.lineWidth = lw;
+    ctx.lineJoin = 'round';
+    for (const [a, b] of faces) {
+      const [nx, ny] = outNormal(a, b, cx, cy);
+      ctx.fillStyle = shade(color, 0.6 + 0.5 * (0.5 - 0.5 * nx) + 0.12 * ny);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - base - h);
+      ctx.lineTo(a[0], a[1] - base);
+      ctx.lineTo(b[0], b[1] - base);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  /**
+   * Vojenská základna jako pevnost ve stejném 3D jako hradby pásma: šestiúhelníková hradba s cimbuřím a bránou,
+   * šestiboké nárožní věže se střechami v barvě vlastníka a uprostřed velitelská věž s praporem. Díly se kreslí odzadu
+   * dopředu podle polohy půdorysu, hradby jsou u věží zkrácené, ať je věže správně překrývají.
+   */
+  drawFort3D(ctx, i, x, y, color, now) {
+    const lw = Math.max(0.35, 0.6 / this.cam.z);
+    const co = (k, r) => [x + (CORNERS[k % 6][0] * r) / S, y + (CORNERS[k % 6][1] * r) / S];
+    const lerp = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const hexAt = (r, dx = 0, dy = 0) => {
+      const p = new Path2D();
+      for (let k = 0; k < 6; k++) { const [px, py] = co(k, r); k ? p.lineTo(px + dx, py + dy) : p.moveTo(px + dx, py + dy); }
+      p.closePath();
+      return p;
+    };
+    // stín, udusaná zem, dlážděné nádvoří a lem v barvě vlastníka
+    ctx.fillStyle = 'rgba(10,12,20,0.26)';
+    ctx.fill(hexAt(KEEP_RO + 0.5, KEEP_WALL_H * 0.55, KEEP_WALL_H * 0.4));
+    ctx.fillStyle = '#b6a77f';
+    ctx.fill(hexAt(KEEP_RO + 0.6));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.stroke(hexAt(KEEP_RO + 1.2));
+    ctx.fillStyle = '#cdbf98';
+    ctx.fill(hexAt(KEEP_RI));
+
+    const items = [];
+    const trim = TOWER_R / KEEP_RO;
+    for (let k = 0; k < 6; k++) {
+      const A = co(k, KEEP_RO), B = co(k + 1, KEEP_RO), Ai = co(k, KEEP_RI), Bi = co(k + 1, KEEP_RI);
+      const foot = [lerp(A, B, trim), lerp(A, B, 1 - trim), lerp(Ai, Bi, 1 - trim), lerp(Ai, Bi, trim)];
+      items.push({ y: (A[1] + B[1]) / 2, draw: () => {
+        this.prism3D(ctx, foot, 0, KEEP_WALL_H, WALL_TOP, lw);
+        // zuby cimbuří na vnější polovině koruny
+        for (let m = 1; m < 7; m += 2) {
+          const t0 = trim + ((1 - 2 * trim) * m) / 7, t1 = trim + ((1 - 2 * trim) * (m + 1)) / 7;
+          const o0 = lerp(A, B, t0), o1 = lerp(A, B, t1), i0 = lerp(Ai, Bi, t0), i1 = lerp(Ai, Bi, t1);
+          this.prism3D(ctx, [o0, o1, lerp(o1, i1, 0.45), lerp(o0, i0, 0.45)], KEEP_WALL_H, MERLON_H, MERLON_TOP, lw);
+        }
+        if (k === 2) {
+          // brána v levé přední hradbě
+          const g0 = lerp(A, B, 0.4), g1 = lerp(A, B, 0.6), gh = KEEP_WALL_H * 0.72;
+          ctx.fillStyle = '#3a2a1c';
+          ctx.strokeStyle = WALL_LINE;
+          ctx.lineWidth = lw;
+          ctx.beginPath();
+          ctx.moveTo(g0[0], g0[1]);
+          ctx.lineTo(g0[0], g0[1] - gh * 0.7);
+          ctx.quadraticCurveTo((g0[0] + g1[0]) / 2, (g0[1] + g1[1]) / 2 - gh * 1.3, g1[0], g1[1] - gh * 0.7);
+          ctx.lineTo(g1[0], g1[1]);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      } });
+      const [tx, ty] = co(k, KEEP_RO);
+      const tower = (r) => Array.from({ length: 6 }, (_, m) => [tx + (CORNERS[m][0] * r) / S, ty + (CORNERS[m][1] * r) / S]);
+      items.push({ y: ty, draw: () => {
+        this.prism3D(ctx, tower(TOWER_R), 0, TOWER_H, WALL_TOP, lw);
+        this.prism3D(ctx, tower(TOWER_R + 0.45), TOWER_H, 1, MERLON_TOP, lw); // ochoz
+        this.pyramid3D(ctx, tower(TOWER_R + 0.6), TOWER_H + 1, ROOF_H, color, lw);
+      } });
+    }
+    // velitelská věž: čtverec otočený o 45° (k divákovi míří nárožím), s cimbuřím, okny a praporem
+    const dx = x, dy = y - 1.2, hw = DONJON_W / 2, c45 = Math.SQRT1_2;
+    const rot = (px, py) => [dx + (px - py) * c45, dy + (px + py) * c45];
+    const square = (px, py, b) => [rot(px, py), rot(px + b, py), rot(px + b, py + b), rot(px, py + b)];
+    items.push({ y: dy, draw: () => {
+      const foot = square(-hw, -hw, DONJON_W);
+      this.prism3D(ctx, foot, 0, DONJON_H, WALL_TOP, lw);
+      // okna na obou předních stěnách (nároží foot[2] je nejblíž divákovi)
+      ctx.fillStyle = '#2c2a33';
+      for (const [p0, p1] of [[foot[3], foot[2]], [foot[2], foot[1]]]) {
+        for (const z of [3, 6.8]) {
+          const at = (t, h) => [p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t - h];
+          ctx.beginPath();
+          ctx.moveTo(...at(0.42, z)); ctx.lineTo(...at(0.58, z)); ctx.lineTo(...at(0.58, z + 1.5)); ctx.lineTo(...at(0.42, z + 1.5));
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+      const b = 1.3;
+      const blocks = [[-hw, -hw], [-b / 2, -hw], [hw - b, -hw], [hw - b, -b / 2], [hw - b, hw - b], [-b / 2, hw - b], [-hw, hw - b], [-hw, -b / 2]]
+        .map(([mx, my]) => square(mx, my, b))
+        .sort((p, q) => p[0][1] + p[2][1] - q[0][1] - q[2][1]);
+      for (const sq of blocks) this.prism3D(ctx, sq, DONJON_H, MERLON_H, MERLON_TOP, lw);
+      this.drawFlag(ctx, dx, dy - DONJON_H, color, hash(i) * 6, now, lw, 0.7);
+    } });
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) it.draw();
+  }
+
+  /** Rozvržení města na hexu i (v jednotkách S od středu hexu): kostel vzadu, domky kolem náměstí, pár stromů. */
+  cityLayout(i) {
+    let st = (i + 1) * 2654435761 >>> 0;
+    const rnd = () => (st = (Math.imul(st, 1103515245) + 12345) >>> 0) / 4294967296;
+    const j = (a) => (rnd() - 0.5) * 2 * a;
+    const items = [];
+    const tx = [0, -0.14, 0.12][i % 3] + j(0.02);
+    items.push({ k: 'church', x: tx, y: -0.3 });
+    const slots = [[-0.5, -0.32], [0.48, -0.34], [-0.62, 0.08], [0.6, 0.06], [-0.34, 0.46], [0.3, 0.48], [-0.02, 0.2]];
+    for (const [sx, sy] of slots) {
+      if (sy < -0.2 && Math.abs(sx - tx) < 0.36) continue;
+      if (rnd() < 0.16) { items.push({ k: 'tree', x: sx + j(0.04), y: sy + j(0.03), r: 2.2 + j(0.3) }); continue; }
+      items.push({
+        k: 'house', x: sx + j(0.03), y: sy + j(0.03), turn: rnd() < 0.35,
+        w: 4.6 + j(0.6), d: 3.6 + j(0.4), h: HOUSE_H + j(0.4),
+        wall: CITY_PLASTER[Math.floor(rnd() * CITY_PLASTER.length)], door: rnd() < 0.6,
+      });
+    }
+    for (const [sx, sy] of [[-0.78, -0.1], [0.78, -0.12], [0.02, 0.74], [-0.5, 0.68], [0.52, 0.66]]) {
+      if (rnd() < 0.5) items.push({ k: 'tree', x: sx + j(0.02), y: sy + j(0.02), r: 1.8 + j(0.25) });
+    }
+    const houses = items.filter((it) => it.k === 'house');
+    if (houses.length) houses.reduce((m, h) => (h.w * h.d > m.w * m.d ? h : m)).chimney = true;
+    return items;
+  }
+
+  /**
+   * Domek ve stylu pevnosti: kvádr otočený o 45° (k divákovi míří nárožím, vidět jsou dvě stěny s různým
+   * světlem) se sedlovou střechou. Místní osa u vede podél hřebene, v napříč; `turn` zrcadlí dům na druhou
+   * úhlopříčku. Střešní pole a štíty se kreslí odzadu dopředu. Případně komín s kouřem.
+   */
+  drawHouse3D(ctx, h, cx, cy, roof, now, lw) {
+    const c = Math.SQRT1_2, sg = h.turn ? -1 : 1;
+    const P = (u, v, z = 0) => [cx + sg * (u - v) * c, cy + (u + v) * c - z];
+    const L = h.w / 2, D = h.d / 2, H = h.h, hr = h.roof ?? HOUSE_ROOF;
+    const foot = [P(-L, -D), P(L, -D), P(L, D), P(-L, D)];
+    this.prism3D(ctx, foot, 0, H, h.wall, lw, h.wall);
+    // okna (a dveře) na obou viditelných stěnách: v = +D je dlouhá, u = +L krátká
+    const face = (a, b, t0, t1, z0, z1, fill) => {
+      const at = (t, z) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - z];
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(...at(t0, z0)); ctx.lineTo(...at(t1, z0)); ctx.lineTo(...at(t1, z1)); ctx.lineTo(...at(t0, z1));
+      ctx.closePath();
+      ctx.fill();
+    };
+    const wz = H * 0.42, ww = 0.9 / h.w, wd = 0.9 / h.d;
+    for (const t of [0.25, 0.75]) face(P(-L, D), P(L, D), t - ww / 2, t + ww / 2, wz, wz + 0.9, '#3a3440');
+    face(P(L, -D), P(L, D), 0.5 - wd / 2, 0.5 + wd / 2, wz, wz + 0.9, '#3a3440');
+    if (h.door) face(P(-L, D), P(L, D), 0.5 - 0.55 / h.w, 0.5 + 0.55 / h.w, 0, 1.6, '#6b4426');
+    // střecha s přesahem: dvě pole a dva štíty, seřazené podle hloubky (průměrné y půdorysu)
+    const eu = L + 0.35, ev = D + 0.35;
+    const lit = (nu, nv) => {
+      const nx = sg * (nu - nv) * c, ny = (nu + nv) * c;
+      return SIDE_LIGHT[sideShade(nx, ny)];
+    };
+    const parts = [
+      { pts: [[-eu, -ev, H], [eu, -ev, H], [eu, 0, H + hr], [-eu, 0, H + hr]], col: shade(roof, lit(0, -1) + 0.08), line: shade(roof, 0.45) },
+      { pts: [[-eu, ev, H], [eu, ev, H], [eu, 0, H + hr], [-eu, 0, H + hr]], col: shade(roof, lit(0, 1) + 0.08), line: shade(roof, 0.45) },
+      { pts: [[-L, -D, H], [-L, D, H], [-L, 0, H + hr]], col: shade(h.wall, lit(-1, 0)), line: WALL_LINE },
+      { pts: [[L, -D, H], [L, D, H], [L, 0, H + hr]], col: shade(h.wall, lit(1, 0)), line: WALL_LINE },
+    ];
+    const depth = (pt) => pt.reduce((sum, [u, v]) => sum + (u + v), 0) / pt.length;
+    parts.sort((p, q) => depth(p.pts) - depth(q.pts));
+    ctx.lineWidth = lw;
+    for (const part of parts) {
+      ctx.fillStyle = part.col;
+      ctx.strokeStyle = part.line;
+      ctx.beginPath();
+      part.pts.forEach(([u, v, z], k) => (k ? ctx.lineTo(...P(u, v, z)) : ctx.moveTo(...P(u, v, z))));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (!h.chimney) return;
+    const cu = L * 0.45, cv = -D * 0.45, base = H + hr * 0.45, top = H + hr + 0.9, q = 0.45;
+    const chim = [P(cu - q, cv - q), P(cu + q, cv - q), P(cu + q, cv + q), P(cu - q, cv + q)];
+    this.prism3D(ctx, chim, base, top - base, '#5c4a40', lw, '#7a6456');
+    if (this.fx) {
+      const [sx, sy] = P(cu, cv, top);
+      for (let m = 0; m < 3; m++) {
+        const t = (now / 2400 + m / 3 + hash(Math.round(cx * 7 + cy))) % 1;
+        ctx.fillStyle = `rgba(232,232,236,${0.55 * (1 - t)})`;
+        ctx.beginPath();
+        ctx.arc(sx + 1.6 * t + 0.3 * Math.sin(now / 400 + m), sy - 0.6 - 4 * t, 0.5 + 0.9 * t, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  /** Strom: stín, kmen a koruna ze dvou kruhů (světlá strana vlevo nahoře). */
+  drawTree3D(ctx, tx, ty, r, lw) {
+    ctx.fillStyle = 'rgba(10,12,20,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(tx + r * 0.6, ty + r * 0.15, r * 1.05, r * 0.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#4a3a28';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(tx, ty - r * 1.2);
+    ctx.stroke();
+    ctx.strokeStyle = '#2c4a22';
+    ctx.lineWidth = lw;
+    ctx.fillStyle = '#4f8a3c';
+    ctx.beginPath();
+    ctx.arc(tx, ty - r * 1.6, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#6aa84f';
+    ctx.beginPath();
+    ctx.arc(tx - r * 0.3, ty - r * 1.85, r * 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /**
+   * Město ve stejném 3D jako hradby a pevnost: dlážděné náměstí s cestami, domky se sedlovými střechami
+   * (tašky dobarvené do barvy vlastníka), kostel s věží a stromy. Díly se kreslí odzadu dopředu.
+   */
+  drawCity3D(ctx, i, x, y, color, now) {
+    const lw = Math.max(0.35, 0.6 / this.cam.z);
+    const roof = mixHex(CITY_ROOF, color, CITY_ROOF_MIX);
+    const hexAt = (r) => {
+      const p = new Path2D();
+      for (let k = 0; k < 6; k++) { const px = x + (CORNERS[k][0] * r) / S, py = y + (CORNERS[k][1] * r) / S; k ? p.lineTo(px, py) : p.moveTo(px, py); }
+      p.closePath();
+      return p;
+    };
+    ctx.fillStyle = '#d6c9a2';
+    ctx.fill(hexAt(S * 0.86));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.stroke(hexAt(S * 0.92));
+    // cesty přes náměstí
+    ctx.strokeStyle = '#c2ae82';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (i % 2) { ctx.moveTo(x - S * 0.8, y + S * 0.3); ctx.quadraticCurveTo(x, y - S * 0.05, x + S * 0.8, y + S * 0.2); }
+    else { ctx.moveTo(x - S * 0.75, y + S * 0.05); ctx.quadraticCurveTo(x + S * 0.1, y + S * 0.35, x + S * 0.78, y - S * 0.05); }
+    ctx.moveTo(x, y + S * 0.85);
+    ctx.lineTo(x + S * 0.02, y + S * 0.1);
+    ctx.stroke();
+
+    const items = this.cityLayout(i).map((it) => {
+      const cx = x + it.x * S, cy = y + it.y * S;
+      if (it.k === 'tree') return { y: cy, draw: () => this.drawTree3D(ctx, cx, cy, it.r, lw) };
+      if (it.k === 'house') return { y: cy + (it.w + it.d) * 0.35, draw: () => this.drawHouse3D(ctx, it, cx, cy, roof, now, lw) };
+      return { y: cy + 3, draw: () => {
+        // kostel: vzadu věž s jehlanovou střechou v barvě vlastníka, před ní loď se sedlovou střechou podél osy y
+        // věž: čtverec otočený o 45° jako velitelská věž pevnosti
+        const sx = cx, sy = cy - 4, hw = STEEPLE_W / 2, c45 = Math.SQRT1_2;
+        const R = (u, v) => [sx + (u - v) * c45, sy + (u + v) * c45];
+        const foot = [R(-hw, -hw), R(hw, -hw), R(hw, hw), R(-hw, hw)];
+        this.prism3D(ctx, foot, 0, STEEPLE_H, '#f4ecd8', lw, '#f4ecd8');
+        // zvukové okno na obou předních stěnách
+        ctx.fillStyle = '#3a3440';
+        for (const [a, b2] of [[foot[3], foot[2]], [foot[2], foot[1]]]) {
+          const at = (t, z) => [a[0] + (b2[0] - a[0]) * t, a[1] + (b2[1] - a[1]) * t - z];
+          ctx.beginPath();
+          ctx.moveTo(...at(0.35, STEEPLE_H - 3)); ctx.lineTo(...at(0.65, STEEPLE_H - 3)); ctx.lineTo(...at(0.65, STEEPLE_H - 1.4)); ctx.lineTo(...at(0.35, STEEPLE_H - 1.4));
+          ctx.closePath();
+          ctx.fill();
+        }
+        const roofFoot = [R(-hw - 0.4, -hw - 0.4), R(hw + 0.4, -hw - 0.4), R(hw + 0.4, hw + 0.4), R(-hw - 0.4, hw + 0.4)];
+        this.pyramid3D(ctx, roofFoot, STEEPLE_H, STEEPLE_ROOF, color, lw);
+        ctx.fillStyle = '#e8c24a';
+        ctx.beginPath();
+        ctx.arc(sx, sy - STEEPLE_H - STEEPLE_ROOF - 0.4, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        // loď je před věží, kreslí se až po ní
+        this.drawHouse3D(ctx, { w: 6.4, d: 4.2, h: CHURCH_H, turn: i % 2 === 1, wall: '#f4ecd8', door: true, roof: 3 }, cx, cy + 0.8, roof, now, lw);
+      } };
+    });
+    items.sort((a, b) => a.y - b.y);
+    for (const it of items) it.draw();
   }
 
   /** Odříznuté území je šrafované, obklíčené kapsy blikají (odpočet do kapitulace kreslí drawSiegeTimers). */
@@ -1703,7 +2055,10 @@ export class Renderer {
       const [x, y] = this.center(i);
       if (!vis(x, y)) continue;
       const o = G.owner[i];
-      if (this.drawScene(ctx, BUILDING_BY_ID[b], i, x, y, o >= 0 ? G.players[o].color : '#888888', now)) continue;
+      const color = o >= 0 ? G.players[o].color : '#888888';
+      if (b === BUILDINGS.fort.id && this.cam.z >= WALL_3D_ZOOM) { this.drawFort3D(ctx, i, x, y, color, now); continue; }
+      if (b === BUILDINGS.city.id && this.cam.z >= WALL_3D_ZOOM) { this.drawCity3D(ctx, i, x, y, color, now); continue; }
+      if (this.drawScene(ctx, BUILDING_BY_ID[b], i, x, y, color, now)) continue;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.strokeStyle = o >= 0 ? G.players[o].color : '#888';
       ctx.lineWidth = 2.2;
