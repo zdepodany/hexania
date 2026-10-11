@@ -439,7 +439,6 @@ function onMessage(m) {
       if (m.kind === 'error') toast(m.text, 'error');
       else {
         addLog(emo(esc(m.text)), m.kind);
-        if (m.kind === 'danger' || (m.kind === 'ally' && !m.text.includes('nabízí'))) toast(m.text, m.kind);
       }
       break;
     case 'ping':
@@ -483,7 +482,6 @@ function onClash(m) {
     kind = 'good';
   }
   addLog(emo(esc(text)), kind);
-  toast(text, kind);
 }
 
 function onInit(m) {
@@ -729,6 +727,8 @@ function updateHud() {
   const spawning = G.phase === 'spawn';
   for (const id of ['#economy', '#actionbar']) $(id).classList.toggle('hidden', !alive || spawning);
   $('#topbar').classList.toggle('hidden', !p || spawning);
+  $('#topbar').classList.toggle('time-only', !!p && !alive);
+  for (const id of ['#attacks-h', '#attacks']) $(id).classList.toggle('hidden', !alive);
   $('#side').classList.toggle('hidden', spawning);
   renderReady(p, spawning);
 
@@ -754,7 +754,7 @@ function updateHud() {
     $('#st-time').title = limit ? 'Zbývající čas do konce hry' : 'Uplynulý čas (hra nemá časový limit)';
 
     if (alive) {
-      $('#v-prod').textContent = `· ${num1(p.pr * (SPEEDS[G.settings.speed] || 1))} bodů/s`;
+      $('#v-prod').textContent = `· ${num1(p.pr * (SPEEDS[G.settings.speed] || 1))}/s`;
       setHTML($('.split[data-key=army] [data-sub]'), r.full ? 'armáda je plná' : `${chip('troops', `+${num1(r.army)}/s`)} nových vojáků`);
       setHTML($('.split[data-key=eco] [data-sub]'), `${chip('gold', `+${num1(r.gold)}/s`)} na stavby`);
       setHTML($('.split[data-key=def] [data-sub]'), `útoky na tebe ${chip('def', `+${p.d} %`)}`
@@ -1085,6 +1085,7 @@ function renderSide() {
     else if (b.t === G.pid) rows.push(`<li class="in"><span>${ic('h-boat')}</span><span class="grow">← ${playerName(b.o)}</span>${chip('troops', fmt(b.tr))}</li>`);
   }
   setHTML($('#attacks'), rows.join('') || '<li class="empty">Žádné útoky</li>');
+  $('#side').classList.toggle('idle', !rows.length);
 }
 
 // ------------------------------------------------------------------ nabídka aliance
@@ -1646,6 +1647,10 @@ function applyGfx() {
   renderer.setPixelRatio(gfx.scale === 'native' ? Infinity : Number(gfx.scale));
   renderer.setFront(gfx.front);
   renderer.fx = gfx.fx === 'full';
+  if (renderer.smoothWater !== renderer.fx) {
+    renderer.smoothWater = renderer.fx;
+    if (renderer.terrainLayer && G.terrain) renderer.refreshTerrain();
+  }
   frameMinMs = 1000 / gfx.fps - 1;
 }
 

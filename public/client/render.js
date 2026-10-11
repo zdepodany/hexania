@@ -270,6 +270,7 @@ export class Renderer {
     this.atLabels = new Map(); // id útoku -> { x, y, v (zobrazený počet), hit (čas střetu) }
     this.frontOn = true;
     this.frontMode = 'glow'; // 'glow' = rozmazaná záře, 'lines' = jen obarvené hrany (levnější)
+    this.smoothWater = true; // plynulý přechod barvy vody od pobřeží (vyšší grafika)
     this.fx = true; // false = bez záblesků dobytí, pulzování a rázových vln
     this.maxDpr = Infinity; // strop poměru pixelů plátna (nastavení „Rozlišení“)
     this.frontEdges = null; // moje hranice s hráči: { i, n, d }; null = přepočítat
@@ -564,7 +565,8 @@ export class Renderer {
     const depth = new Uint8Array(N).fill(255);
     let frontier = [];
     for (let i = 0; i < N; i++) if (terrain[i] !== T.WATER) { depth[i] = 0; frontier.push(i); }
-    for (let dval = 1; dval <= 6 && frontier.length; dval++) {
+    const maxD = this.smoothWater ? 10 : 6;
+    for (let dval = 1; dval <= maxD && frontier.length; dval++) {
       const next = [];
       for (const i of frontier) {
         for (let d = 0; d < 6; d++) {
@@ -575,6 +577,25 @@ export class Renderer {
       frontier = next;
     }
 
+    // plynulá hloubka: vzdálenost od břehu několikrát zprůměrovaná se sousedy, aby pásy nebyly vidět
+    let wd = null;
+    if (this.smoothWater) {
+      wd = Float32Array.from(depth, (v) => (v === 255 ? maxD + 1 : v));
+      let tmp = new Float32Array(N);
+      for (let pass = 0; pass < 4; pass++) {
+        for (let i = 0; i < N; i++) {
+          if (terrain[i] !== T.WATER) { tmp[i] = wd[i]; continue; }
+          let sum = wd[i], cnt = 1;
+          for (let d = 0; d < 6; d++) {
+            const n = nb[i * 6 + d];
+            if (n >= 0 && terrain[n] === T.WATER) { sum += wd[n]; cnt++; }
+          }
+          tmp[i] = sum / cnt;
+        }
+        [wd, tmp] = [tmp, wd];
+      }
+    }
+
     ctx.fillStyle = '#1b4468';
     ctx.fillRect(0, 0, this.worldW, this.worldH);
 
@@ -583,7 +604,10 @@ export class Renderer {
       const t = terrain[i];
       const j = hash(i);
       let color;
-      if (t === T.WATER) color = mix('#4a90bf', '#1b4468', Math.min(1, (Math.min(depth[i], 6) - 1) / 5));
+      if (t === T.WATER) {
+        const k = wd ? Math.max(0, Math.min(1, (wd[i] - 1) / 8)) : Math.min(1, (Math.min(depth[i], 6) - 1) / 5);
+        color = mix('#4a90bf', '#1b4468', k);
+      }
       else if (t === T.RIVER) color = shade('#95c862', 0.97 + j * 0.06); // úrodná niva
       else color = shade(TERRAIN[t].color, 0.93 + j * 0.12);
       ctx.fillStyle = color;

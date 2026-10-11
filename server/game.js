@@ -1198,7 +1198,7 @@ export class Game {
     const until = this.time + R.TRUCE_S;
     pa.truce.set(b, until); pb.truce.set(a, until);
     pa.brokeWith.set(b, until + R.BETRAY_WINDOW_S);
-    this.event(null, `💔 ${pa.name} zrušil alianci s hráčem ${pb.name}. Příměří ${R.TRUCE_S} s.`, 'danger');
+    this.event(null, `💔 ${pa.name} zrušil alianci s hráčem ${pb.name}. Příměří ${R.TRUCE_S} s.`, 'break');
   }
 
   /** Proč `a` nesmí zaútočit na hráče `t` (aliance, příměří, pakt), nebo null. */
@@ -1265,7 +1265,7 @@ export class Game {
     if (!pb || pa.pacts.get(b) !== Infinity) return;
     const end = this.time + R.PACT_NOTICE_S;
     pa.pacts.set(b, end); pb.pacts.set(a, end);
-    this.event(null, `📜 ${pa.name} vypověděl pakt o neútočení s hráčem ${pb.name}. Platí ještě ${R.PACT_NOTICE_S} s.`, 'danger');
+    this.event(null, `📜 ${pa.name} vypověděl pakt o neútočení s hráčem ${pb.name}. Platí ještě ${R.PACT_NOTICE_S} s.`, 'break');
   }
 
   expirePacts() {
