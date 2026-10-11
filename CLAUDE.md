@@ -15,13 +15,21 @@ npm run dev                               # same with node --watch auto-restart
 npm test                                  # headless bot-only match: prints land share per minute, game length, max tick time
 node scripts/simulate.js 8 large hard     # args: [bots] [small|medium|large|huge] [easy|normal|hard|extreme] [continents|pangea|islands|world]
 node scripts/axis-duel.js 7 3000 40       # attack axes balance: broad vs axis vs pincer, args: [seed] [troops] [seconds]
+node scripts/mapstats.js islands medium 20 # island statistics of generated maps, args: [type] [size] [seeds]
+node scripts/build-world-mask.js land-50m.json  # regenerates server/world-mask.js (land mask of the "world" map) from Natural Earth TopoJSON
 ```
 
 There is no build step, bundler, linter or unit-test framework. Use `node --check <file>` to syntax-check both server and client modules. Balance changes should be validated by running `scripts/simulate.js` several times, because the length of a match varies a lot between runs.
 
 ## Architecture
 
-**Server-authoritative simulation.** `server/game.js` (`Game` class) owns all state and runs at 4 ticks/s (`R.TICK_MS`). Clients only send intents (`attack`, `build`, `spawn`, `split`, `ally`, `decline`, `unally`, `donate`, `cancel`) and render what the server broadcasts. After each tick the server sends one `tick` message to everyone. It carries changes since the last tick (`ch` = flat `[hexIndex, owner, …]`, `bch` = building changes) plus the full compact state of every player, attack and boat. `init` carries the full map and state; it is sent on game start and on reconnect.
+**Server-authoritative simulation.** `server/game.js` (`Game` class) owns all state and runs at 4 ticks/s (`R.TICK_MS`). Clients only send intents and render what the server broadcasts. Game intents go through `Game.command`: `spawn`, `ready`, `attack`, `cancel`, `build`, `split`, `ally`, `decline`, `unally`, `pact`, `pactDecline`, `unpact`, `donate`, `silo`, `arm`, `intercept`, `nuke`, `clean`. Room-level messages are handled in `index.js`: `hello`, `profile`, `settings`, `start`, `lobby`, `pause`, `leave`, `cheats`, `chat`.
+
+After each tick the server sends one `tick` message to everyone. It carries changes since the last tick (`ch` = flat `[hexIndex, owner, …]`, `bch` = building changes) plus the full compact state of every player, attack and boat. `init` carries the full map and state; it is sent on game start and on reconnect. Other server messages:
+- From the game: `event` (log line or toast), `clash`, `boom`, `over`.
+- From `index.js`: `room`, `chat`, `chatlog`, `error`, `ping`.
+
+**Phases.** `spawn` (each human clicks a start, at least `R.SPAWN_MIN_DIST` from others, then sends `ready`), then `play`, then `over`. Pause (`pause`) is allowed only when a single human plays against bots (`canPause`). A disconnected player is marked `away` (`aw` on the client).
 
 **Shared rules are the single source of truth.** `shared/rules.js` contains every balance constant (`R`) and formula (`hexCost`, `production`, `maxTroops`, `defTarget`, `buildError`, `fortCovered`, `attackRate`). The server imports it via relative path; the client imports the same file as `/shared/rules.js`, served by Express. The client uses these functions to show exact cost and hex-count estimates in tooltips, so a formula change automatically updates the UI. Never duplicate game math in client code.
 
@@ -45,19 +53,42 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
 - Supply: `updateSupply` (≤ 1×/s) BFSes from each player's capital; unreached own hexes form pockets (`this.pockets`, `this.cut`). Cut hexes give no income, no defense bonus and no military-base cover (`hexCost(..., cut)`); encircled pockets surrender after `siegeTime` in `resolveSieges`. Pockets go to clients as `pk` only when they change.
 - Capital: `p.capital` never moves. If an enemy owns it (`capLost`), the owner has ×`CAPITAL_LOSS_PROD` production and zero defense until retaking it; supply is meanwhile computed from a temporary seat (`pickCapital`).
 - Nukes (optional room setting `nukes: 'on'|'off'`, host only): a fort is upgraded to a silo (building id 5, `upgrade: true`, intent `silo`), a missile is bought into stock (`arm`, one per player) and launched (`nuke`) at a hex within `NUKE_RANGE` of a supplied silo. It lands after `NUKE_FLIGHT_S` (`updateNukes` → `detonate`): hexes within `NUKE_RADIUS` lose owner and building and become `T.CRATER` (cost ×20, zero income; capitals are immune). `setTerrain` is the only way to change terrain; changes go to clients as `tch`, flying missiles as `nk`, the explosion as a `boom` message. A missile fizzles if its guiding silo is lost; `intercept` (a stocked anti-missile, `p.missile === 2`) shoots down a foreign missile with `ANTI_CHANCE`; launching sets `nukerUntil`, which bots treat like a traitor mark. The owner cleans craters to plains with `clean` (`CLEAN_COST` per hex). Bots don't use nukes.
-- Boats: `launchBoat` runs a BFS over water from the player's ports. On landing, the boat captures the landing hex and becomes a normal attack.
+- Boats: `launchBoat` takes its route from `boatRoute` in rules.js, a BFS over water from the chosen port or from all of the player's ports (for a transfer, ports in the target's own region are skipped). It returns `{ path, home }`, or null when the target can't be reached. The client calls the same function to pick the port, show the number of troops and draw the route preview. On landing, the boat captures the landing hex and becomes a normal attack. At most `R.MAX_BOATS` boats per player can be at sea.
+- Diplomacy:
+  - Alliance (`ally`/`decline`/`unally`).
+  - Non-aggression pact (`pact`/`pactDecline`/`unpact`). A cancelled pact still holds for `R.PACT_NOTICE_S`, and bots keep at most `R.MAX_PACTS` pacts.
+  - Truce: `R.TRUCE_S` after an alliance ends.
+  - `peaceReason` blocks attacks during any of these. Attacking someone soon after breaking an alliance with them is a betrayal (`checkBetrayal`): `traitorUntil`, `betrayals`, `tu`/`bt` on the client.
+- Sites (`SITES` in rules.js, placed by the map generator): gold mine, shrine (troop cap), pass (defends like a military base).
+- Bot personalities: `PERSONALITIES` (aggressor, builder, diplomat, …).
 
 **Rooms and networking (`server/index.js`).**
 - Rooms have 4-letter codes and hold members identified by a client-generated token stored in localStorage.
 - Reconnecting with the same token reattaches the member to the running game, and the server re-sends `init`.
 - `member.pid` maps a room member to a game player id; -1 means spectator.
 - The game talks back through the `emit(pid | null, msg)` callback (`null` broadcasts to everyone). Events for bots are dropped.
+- Ping: every `PING_MS` (2 s) the server sends a WebSocket-level ping to every member. Browsers answer it automatically, and the smoothed RTT is stored in `member.rtt`. For running games the server broadcasts a `ping` message (`list` = flat `[pid, ms, …]`), which the client shows in the player list.
 - Test cheats (`CHEATS.md`) are typed into chat. `index.js` intercepts them when the host enabled `room.cheats` and replies only to the sender. `room.cheats` is kept out of `settings`; it is sent to all members in `room` messages, but only the host can toggle it.
 
 **Bots (`server/bot.js`)** run in-process inside `Game.tick` and call the same public methods as humans, e.g. `launchAttack`, `build`, `proposeAlly`. Human alliance offers to a bot are answered with a delay through `pendingAlly`.
 
+**Maps (`server/map.js`).** `generateMap` builds the map types continents, pangea, islands and world from a seeded `mulberry32`, and places sites. The world map comes from real geography:
+- `server/world.js`: mountain ranges, deserts and forests.
+- `server/world-mask.js`: generated land mask; do not edit by hand.
+- `server/world-proj.js`: Miller projection.
+
 **Client (`public/client/`, vanilla ES modules, no framework):**
 - `main.js` holds the client state object `G`, the menu/lobby/HUD, input handling and tooltips.
+- Mouse modes (`G.mode`):
+  - `select` is the default: a click selects a player, or a hex with actions (fort/silo/crater when nukes are on). A click on an own port switches to `attack` with that port selected (`G.port`).
+  - `attack` (E): click or drag an axis. With a port selected, the click sends a boat from that port.
+  - Build modes `city`/`fort`/`port`/`factory`, and `nuke`.
+  - After an action the mode returns to `select`; holding Shift keeps it.
+- Hover:
+  - `tooltipHtml(i)` always runs, even when the tooltip is hidden. It sets `G.hoverAct` (cursor: `attack`/`boat`/`bad`), `G.hoverSend` (troops a click would send), `G.previewOn` (conquest preview). `updateTooltip` adds `G.hoverRoute` (boat route preview drawn by `drawRoute` in render.js).
+  - The tooltip setting `gfx.tips` has three levels: `off`; `compact` (the default: only a troops chip next to the cursor in attack mode); `on` (full tooltip). Further compact variants should branch in `updateTooltip`.
+- Player list (`#scoreboard`): a centered overlay shown while Tab is held (`sb.held`), or pinned with the players button (`sb.pinned`, closed by Esc). It is rendered by `renderScoreboard` only while visible. Columns: rank, name and badges, land, troops, defense, ping (`pingCell`). Alliance arcs are drawn by `renderAllyLinks`. The right panel `#side` holds only alliance requests, the selected player's detail and running attacks.
+- Icons: the game UI uses custom SVG icons (`<symbol>`s in `index.html`, map icons in `map-icons.js`, building scenes in `scenes.js`), not emoji. Emoji in `rules.js` serve only as keys for these icons. Emoji are fine in server event messages and chat.
 - `render.js`:
   - Terrain is drawn once to an offscreen canvas.
   - The owner overlay (fills, borders, name-label positions) is redrawn to a second offscreen canvas only when `ownersDirty` is set.
@@ -70,7 +101,13 @@ There is no build step, bundler, linter or unit-test framework. Use `node --chec
   - Change map visuals in both renderers, or in the shader only if the 2D path is being retired.
   - `?gl=0` in the URL, or a missing WebGL2, falls back to the 2D `Renderer`. The renderer handles WebGL context loss and restore.
 - Graphics settings (`gfx` in `main.js`, saved to localStorage as `hx_gfx`, modal `#gfx`):
-  - Presets: high, medium, low, or custom. The individual options are render pixel-ratio cap, FPS cap, front display (`glow` / `lines` / `off`, also toggled by the B key), effects (`renderer.fx`), and WebGL vs 2D (takes effect after a reload).
+  - Presets: high, medium, low, or custom. The individual options are:
+    - render pixel-ratio cap
+    - FPS cap
+    - front display (`glow` / `lines` / `off`, also toggled by the B key)
+    - effects (`renderer.fx`)
+    - hex tooltip (`tips`: `off` / `compact` / `on`; not part of the presets)
+    - WebGL vs 2D (takes effect after a reload)
   - `autoQuality` steps the preset down after 10 s below ⅔ of the FPS cap.
   - New animations should use `renderer.wave()` and respect `renderer.fx`, so that reduced effects stop them.
 - HUD panels are re-rendered every tick. Use `setHTML` (string-diffed) to avoid needless DOM churn.
