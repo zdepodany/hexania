@@ -1031,8 +1031,9 @@ export class Renderer {
   }
 
   /**
-   * Kolika vojenskými základnami (a obsazenými průsmyky) je každý hex krytý, stejně jako fortCovered, max FORT_MAX.
-   * Odříznutý hex základny nekryjí (hexCost je u něj ignoruje). Přepočítá se (i s cestami hradeb) jen po změně
+   * Kolika vojenskými základnami a hradbami je každý hex krytý, stejně jako fortCovered, max FORT_MAX.
+   * Obsazený průsmyk sice brání jako základna, ale nemá hradby, takže se do zón nepočítá (jinak by kolem
+   * osamoceného hexu průsmyku vyrostla hradba). Odříznutý hex základny nekryjí (hexCost je u něj ignoruje). Přepočítá se (i s cestami hradeb) jen po změně
    * vlastníků, budov nebo kapes. Vrací true, když se úrovně změnily.
    */
   syncForts() {
@@ -1048,7 +1049,6 @@ export class Renderer {
       for (const j of hexesWithin(i, 2, nb)) if (owner[j] === o && lv[j] < R.FORT_MAX) lv[j]++;
     };
     for (const b of G.buildingList) if (b.b === BUILDINGS.fort.id && owner[b.i] >= 0) cover(b.i);
-    for (const { i, s } of G.siteList) if (s === SITES.pass.id && owner[i] >= 0 && lv[i] < R.FORT_MAX) lv[i]++;
     // hradby města kryjí jeho 3 hexy; sousedí-li se zónou základny, hradba mezi nimi zmizí a zóna se rozšíří
     for (const b of G.buildingList) {
       if ((b.b !== CITY_WALLED_ID && b.b !== CAPITAL_WALLED_ID) || owner[b.i] < 0) continue;
@@ -2244,7 +2244,7 @@ export class Renderer {
       if (!vis(x, y)) continue;
       const o = G.owner[i];
       const color = o >= 0 ? G.players[o].color : '#888888';
-      if ((b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || isCityId(b) || isCapitalId(b)) && this.s3dOn) continue;
+      if ((b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b)) && this.s3dOn) continue;
       // hlavní město (7 hexů s palácem) se kreslí ve 3D při každém přiblížení, jen při úplném oddálení ne
       if (isCapitalId(b)) { if (S * this.cam.z * this.dpr >= 6) this.drawCity3D(ctx, i, x, y, color, now); continue; }
       if (b === BUILDINGS.fort.id && this.cam.z >= WALL_3D_ZOOM) { this.drawFort3D(ctx, i, x, y, color, now); continue; }

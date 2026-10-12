@@ -1,9 +1,10 @@
-// Pokus: pevnosti, města, továrny, hradby pásem základen a prapory ve skutečném 3D přes three.js.
+// Pokus: pevnosti, města, továrny, přístavy, hradby pásem základen a prapory ve skutečném 3D přes three.js.
 // Kamera zůstává stejná jako ve 2D: šikmá (oblique) projekce, kde světový bod (x, y, výška z) leží na obrazovce
 // v (x, y − z), takže modely sedí přesně tam, kde je kreslilo „nalhané 3D“. Navíc je tu opravdové světlo a stíny.
 // Souřadnice three.js: X = x, Y = −y (sever nahoru, pravotočivá soustava), Z = výška.
 import * as THREE from 'three';
-import { BUILDINGS, isCityId, isCapitalId } from '/shared/rules.js';
+import { BUILDINGS, T, isCityId, isCapitalId } from '/shared/rules.js';
+import { EDGE_CORNERS } from '/shared/hex.js';
 import {
   S, WALL_H, MERLON_H, WALL_3D_ZOOM, POLE_H, FLAG_W, FLAG_H, WALL_TOP, MERLON_TOP,
   KEEP_RO, KEEP_RI, KEEP_WALL_H, TOWER_R, TOWER_H, ROOF_H, DONJON_W, DONJON_H, hash, mixHex,
@@ -20,7 +21,7 @@ const SHADOW_MAP = [4096, 2048];
 const FLAG_N = 5; // dílků látky praporu
 
 /** Budovy, které kreslí 3D vrstva (2D je při s3dOn vynechá). */
-const IN_3D = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || isCityId(b) || isCapitalId(b);
+const IN_3D = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b);
 const col = (hex) => new THREE.Color(hex);
 // nízkopolygonová koruna stromu (jednotkový dvacetistěn, trojúhelníky za sebou)
 const ICO = new THREE.IcosahedronGeometry(1, 0).getAttribute('position').array;
@@ -344,6 +345,129 @@ function addFactory(m, host, i, x, y, color) {
   return { i, x: sx, y: sy - sh, s: 1.5 * k };
 }
 
+// přístav: místní souřadnice u (podél pobřeží) a v (k moři) vůči středu hexu; APO = vzdálenost hrany od středu
+const APO = (S * Math.sqrt(3)) / 2;
+const PORT_HOUSE = { u: -3.6, v: -2.6, w: 7, d: 4.4, h: 3.4, roof: 2 }; // sklad
+const PORT_CRANE = { u: 3.4, v: APO - 4.6, b: 1.4, h: 8, cab: 2.2, cabH: 1.6, jib: APO + 3, back: 3 }; // jeřáb, rameno nad loď
+const PORT_PIER = { w: 1.3, end: APO + 6, z: 0.9, h: 0.35 }; // molo do moře
+const PORT_QUAY = { w: 6, d: 2.6, h: 1.2 }; // kamenné nábřeží podél vody
+const PORT_BOAT = { u: 3.8, v: APO + 3.4, w: 1.3, l: 2.2, tip: 3.4, h: 0.9, mast: 6.5 };
+const PORT_CARGO = [{ u: -3.2, v: APO - 2.4, b: 1.2 }, { u: -4.6, v: APO - 2.2, b: 1 }, { u: 0, v: APO - 5.2, b: 1.1 }]; // bedny
+const PORT_BARRELS = [{ u: -1.9, v: APO - 2 }, { u: 5.2, v: APO - 2 }];
+const CRANE = '#e5a13a';
+
+/** Směr k moři pro přístav na hexu i: jednotkový vektor ke středu té vodní hrany, která nejlépe míří do moře. */
+function seaDir(G, i) {
+  const ns = [];
+  for (let d = 0; d < 6; d++) {
+    const n = G.nb[i * 6 + d];
+    if (n < 0 || G.terrain[n] !== T.WATER) continue;
+    const [a, b] = EDGE_CORNERS[d];
+    const nx = CORNERS[a][0] + CORNERS[b][0], ny = CORNERS[a][1] + CORNERS[b][1], len = Math.hypot(nx, ny);
+    ns.push([nx / len, ny / len]);
+  }
+  if (!ns.length) return [0, 1];
+  const ax = ns.reduce((s, n) => s + n[0], 0), ay = ns.reduce((s, n) => s + n[1], 0);
+  // nejblíž průměru vodních hran; při shodě raději k divákovi (na jih)
+  return ns.reduce((best, n) => (n[0] * ax + n[1] * ay + n[1] * 0.01 > best[0] * ax + best[1] * ay + best[1] * 0.01 ? n : best));
+}
+
+/**
+ * Přístav: kamenné nábřeží podél vody, dřevěné molo do moře s praporkem, sklad se střechou do barvy vlastníka,
+ * jeřáb s ramenem nad zakotvenou lodí, bedny a sudy (podle scény port ve 2D). Celý se natáčí k moři; když hex kryje
+ * hradba pásma základen, souše se zmenší (jako továrna) a nábřeží u hradby na straně moře odpadne.
+ */
+function addPort(m, host, i, x, y, color, flags) {
+  const owner = col(color), [nx, ny] = seaDir(host.G, i), tx = -ny, ty = nx;
+  const P = (u, v) => [x + u * tx + v * nx, y + u * ty + v * ny]; // místní → herní souřadnice
+  const W = (u, v, z) => { const [gx, gy] = P(u, v); return [gx, -gy, z]; }; // místní → three.js
+  const hex = (r) => Array.from({ length: 6 }, (_, n) => [x + (CORNERS[n][0] * r) / S, y + (CORNERS[n][1] * r) / S]);
+  const rect = (u0, v0, u1, v1) => [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)];
+  const ngon = (cu, cv, r, n) => Array.from({ length: n }, (_, j) => {
+    const a = (2 * Math.PI * (j + 0.5)) / n;
+    return P(cu + r * Math.cos(a), cv + r * Math.sin(a));
+  });
+  // čtverec otočený o 45° ve světě (roh míří k divákovi) se středem v místním bodě
+  const diamond = (cu, cv, b) => { const [cx, cy] = P(cu, cv), q = b * Math.SQRT1_2; return [[cx, cy - q], [cx + q, cy], [cx, cy + q], [cx - q, cy]]; };
+
+  // zmenšení souše kvůli hradbě (obdoba factoryScale); hradba na straně moře ruší nábřeží
+  const walls = host.wallNormals(i);
+  const seaWall = walls.some(([wx, wy]) => wx * nx + wy * ny > 0.99);
+  let k = 1;
+  if (walls.length) {
+    const H = PORT_HOUSE, C = PORT_CRANE, land = [[H.u, H.v, Math.hypot(H.w, H.d) / 2 + 0.4], [C.u, C.v, C.cab], ...PORT_CARGO.map((c) => [c.u, c.v, c.b])];
+    for (const [wx, wy] of walls) {
+      if (wx * nx + wy * ny > 0.99) continue; // přes hradbu u moře sahá jen molo a rameno jeřábu
+      for (const [u, v, r] of land) { const [px, py] = P(u, v); k = Math.min(k, WALL_LIMIT / ((px - x) * wx + (py - y) * wy + r)); }
+    }
+    k = Math.max(0.55, k);
+  }
+  const L = (u, v) => [u * k, v * k]; // místní bod souše po zmenšení
+
+  // lem v barvě vlastníka, udusaná zem a dlážděný dvůr
+  const ringIn = hex(KEEP_RO + 0.5), ringOut = hex(KEEP_RO + 1.9);
+  for (let n = 0; n < 6; n++) {
+    const q = (n + 1) % 6;
+    m.flat([ringIn[n], ringOut[n], ringOut[q], ringIn[q]], 0.02, owner);
+  }
+  m.flat(hex(KEEP_RO + 0.5), 0.03, col('#b6a77f'));
+  m.flat(hex(KEEP_RO - 1.4), 0.04, col('#cdbf98'));
+
+  const stone = col(WALL_TOP), side = col(STONE_SIDE), wood = col('#4a3a28'), deck = col('#b8895a'), crate = col('#6b4426');
+  // nábřeží a molo
+  const Q = PORT_QUAY, D = PORT_PIER;
+  let quayTop = 0;
+  if (!seaWall) {
+    m.prism(rect(-Q.w, APO - Q.d - 0.4, Q.w, APO - 0.4), 0, Q.h, stone, side);
+    quayTop = Q.h;
+    for (const u of [-Q.w + 0.8, Q.w - 0.8]) m.prism(ngon(u, APO - 0.9, 0.3, 6), Q.h, 0.5, wood, wood); // patníky
+  }
+  const pierFrom = seaWall ? APO - 1.1 : APO - 0.6;
+  m.prism(rect(-D.w, pierFrom, D.w, D.end), D.z, D.h, deck, wood);
+  for (let v = pierFrom + 0.6; v < D.end - 0.5; v += 1.2) m.edge(W(-D.w, v, D.z + D.h + 0.01), W(D.w, v, D.z + D.h + 0.01)); // prkna
+  for (const v of [APO + 1.4, APO + 3.6, D.end - 0.4]) for (const u of [-D.w - 0.15, D.w + 0.15]) m.prism(ngon(u, v, 0.28, 6), 0, D.z + D.h + 0.3, wood, wood);
+  const [fx, fy] = P(-D.w + 0.2, D.end - 0.4);
+  flags.push({ x: fx, y: fy, z: D.z + D.h, color: owner, ph: hash(i) * 6, k: 0.45 });
+
+  // zakotvená loď u mola: trup protažený k moři, paluba, stěžeň a plachta (dvě strany, ať je vidět z obou)
+  const B = PORT_BOAT;
+  m.prism([P(B.u, B.v - B.tip), P(B.u + B.w, B.v - B.l), P(B.u + B.w, B.v + B.l), P(B.u, B.v + B.tip), P(B.u - B.w, B.v + B.l), P(B.u - B.w, B.v - B.l)], 0, B.h, deck, crate);
+  m.prism(rect(B.u - B.w, B.v + B.l - 0.2, B.u + B.w, B.v + B.l + 0.2), B.h, 0.08, owner, owner); // pruh v barvě vlastníka
+  m.prism(rect(B.u - 0.15, B.v - 0.15, B.u + 0.15, B.v + 0.15), B.h, B.mast - B.h, wood, wood);
+  const sail = [W(B.u, B.v - 0.3, B.mast - 0.3), W(B.u, B.v - 0.3, B.h + 0.8), W(B.u, B.v - B.l - 0.6, B.h + 0.8)];
+  const sailCol = col('#f4ecd8'), tn = [tx, -ty, 0];
+  m.tri(...sail, sailCol, tn);
+  m.tri(...sail, sailCol, tn.map((c) => -c));
+  m.edge(sail[0], sail[2]); m.edge(sail[1], sail[2]);
+
+  // sklad (kvádr otočený o 45° jako domy ve městě)
+  const H = PORT_HOUSE, [hx, hy] = P(...L(H.u, H.v));
+  addHouse(m, { w: H.w * k, d: H.d * k, h: H.h * k, roof: H.roof * k, turn: (nx > 0) === (ny > 0), wall: '#d9b98a', door: true }, hx, hy, col(mixHex(CITY_ROOF, color, CITY_ROOF_MIX)));
+
+  // jeřáb: věž, kabina, rameno k moři s protizávažím a lano s bednou nad lodí
+  const C = PORT_CRANE, [cu, cv] = L(C.u, C.v), ch = C.h * k, orange = col(CRANE);
+  m.prism(diamond(cu, cv, C.b * k), 0, ch, orange, orange);
+  for (let z = 1.6 * k; z < ch - 0.5; z += 1.6 * k) {
+    const [a, b, c2, d2] = diamond(cu, cv, C.b * k + 0.1);
+    for (const [p, q] of [[d2, c2], [c2, b]]) m.edge([p[0], -p[1], z], [q[0], -q[1], z + 1.6 * k]); // příhradová výztuha
+  }
+  m.prism(diamond(cu, cv, C.cab * k), ch, C.cabH * k, col('#5d6672'), orange);
+  const jz = ch + C.cabH * k * 0.5, jw = 0.3;
+  m.prism(rect(cu - jw, cv - C.back * k, cu + jw, C.jib), jz, 0.5, orange, orange);
+  m.prism(rect(cu - 0.9, cv - C.back * k, cu + 0.9, cv - C.back * k + 1.4), jz - 1, 1.5, col('#7f93a8'), col('#7f93a8')); // protizávaží
+  const hang = 3.2;
+  m.edge(W(cu, C.jib - 0.3, jz), W(cu, C.jib - 0.3, hang + 1));
+  m.prism(diamond(cu, C.jib - 0.3, 1), hang, 1, crate, crate);
+
+  // bedny a sudy na dvoře a na nábřeží
+  for (const c of PORT_CARGO) {
+    const [u, v] = c.v > APO - Q.d - 0.4 && !seaWall ? [c.u, c.v] : L(c.u, c.v);
+    const base = c.v > APO - Q.d - 0.4 && !seaWall ? quayTop : 0;
+    m.prism(diamond(u, v, c.b * k), base, c.b * k, crate, crate);
+  }
+  if (!seaWall) for (const b of PORT_BARRELS) m.prism(ngon(b.u, b.v, 0.55, 8), quayTop, 1, col('#8a5a34'), col('#8a5a34'));
+}
+
 /**
  * Palác hlavního města na hexu se středem (x, y), zmenšený o k (rozměry z PALACE jako ve 2D): vzadu vysoká věž
  * se zlatou korunou z cimbuří a velkým praporem, před ní palác se střechou v barvě vlastníka, po stranách dvě věže.
@@ -567,6 +691,7 @@ export class Scene3D {
       const o = G.owner[i], [x, y] = h.center(i), c = o >= 0 ? G.players[o].color : '#888888';
       if (b === BUILDINGS.fort.id) addFort(m, i, x, y, col(c), this.flags);
       else if (b === BUILDINGS.factory.id) this.smoke.push(addFactory(m, h, i, x, y, c));
+      else if (b === BUILDINGS.port.id) addPort(m, h, i, x, y, c, this.flags);
       else addCity(m, h, i, c, this.flags);
     }
     if (!m.pos.length) return;
