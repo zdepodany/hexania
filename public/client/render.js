@@ -1402,7 +1402,7 @@ export class Renderer {
       if (sy < -0.2 && Math.abs(sx - tx) < 0.36) continue;
       if (rnd() < 0.16) { items.push({ k: 'tree', x: sx + j(0.04), y: sy + j(0.03), r: 2.2 + j(0.3) }); continue; }
       items.push({
-        k: 'house', x: sx + j(0.03), y: sy + j(0.03), turn: rnd() < 0.35,
+        k: 'house', x: sx + j(0.03), y: sy + j(0.03), turn: (rnd(), false), // vždy stejné natočení jako pevnost; rnd() zůstává kvůli posloupnosti náhody
         w: 4.6 + j(0.6), d: 3.6 + j(0.4), h: HOUSE_H + j(0.4),
         wall: CITY_PLASTER[Math.floor(rnd() * CITY_PLASTER.length)], door: rnd() < 0.6,
       });
@@ -1581,6 +1581,18 @@ export class Renderer {
         bridge.push([corner(p, a, S * 0.86), corner(p, b, S * 0.86), corner(q, a2, S * 0.86), corner(q, b2, S * 0.86)]);
       }
     }
+    if (parts.length === 3) {
+      // mezera uprostřed: trojúhelník z rohů tří hexů, které míří do společného vrcholu
+      const cx = (parts[0].x + parts[1].x + parts[2].x) / 3, cy = (parts[0].y + parts[1].y + parts[2].y) / 3;
+      bridge.push(parts.map((p) => {
+        let best = 0, bd = Infinity;
+        for (let k = 0; k < 6; k++) {
+          const c = corner(p, k, S), d = Math.hypot(c[0] - cx, c[1] - cy);
+          if (d < bd) { bd = d; best = k; }
+        }
+        return corner(p, best, S * 0.86);
+      }));
+    }
     return { hex, bridge, ring };
   }
 
@@ -1639,7 +1651,7 @@ export class Renderer {
         ctx.arc(sx, sy - STEEPLE_H - STEEPLE_ROOF - 0.4, 0.5, 0, Math.PI * 2);
         ctx.fill();
         // loď je před věží, kreslí se až po ní
-        this.drawHouse3D(ctx, { w: 6.4, d: 4.2, h: CHURCH_H, turn: i % 2 === 1, wall: '#f4ecd8', door: true, roof: 3 }, cx, cy + 0.8, roof, now, lw);
+        this.drawHouse3D(ctx, { w: 6.4, d: 4.2, h: CHURCH_H, turn: false, wall: '#f4ecd8', door: true, roof: 3 }, cx, cy + 0.8, roof, now, lw);
       } };
     }));
     items.sort((a, b) => a.y - b.y);

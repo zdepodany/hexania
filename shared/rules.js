@@ -502,6 +502,9 @@ export function wallAnchor(i, nb, building) {
   return a >= 0 && building[a] === CITY_WALLED_ID ? a : -1;
 }
 
+/** Vojenská základna, silo a továrna smějí stát hned vedle jakékoli budovy (pravidlo odstupu se jich netýká). */
+const touchOk = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || b === BUILDINGS.silo.id;
+
 /** Vrátí text chyby, nebo null, pokud se dá stavět. */
 export function buildError(type, i, pid, owner, building, terrain, nb, gold, count, site) {
   if (!BUILDINGS[type]) return 'Neznámá budova.';
@@ -510,11 +513,12 @@ export function buildError(type, i, pid, owner, building, terrain, nb, gold, cou
   if (building[i] || cityPartOf(i, nb, building) >= 0) return 'Tady už budova stojí.';
   if (terrain[i] === T.CRATER) return 'V kráteru se stavět nedá. Nejdřív ho vyčisti.';
   if (site && site[i]) return `Tady je ${SITES[SITE_BY_ID[site[i]]].name.toLowerCase()}, stavět se tu nedá.`;
+  const free = type === 'fort' || type === 'factory';
   let coast = false;
   for (let d = 0; d < 6; d++) {
     const n = nb[i * 6 + d];
     if (n < 0) continue;
-    if (building[n]) return 'Příliš blízko jiné budovy.';
+    if (building[n] && !free && !touchOk(building[n])) return 'Příliš blízko jiné budovy.';
     if (terrain[n] === T.WATER) coast = true;
   }
   if (type === 'port' && !coast) return 'Přístav musí stát na pobřeží.';
@@ -530,7 +534,7 @@ export function buildError(type, i, pid, owner, building, terrain, nb, gold, cou
     }
     for (const h of fp) for (let d = 0; d < 6; d++) {
       const n = nb[h * 6 + d];
-      if (n >= 0 && !fp.includes(n) && (building[n] || cityPartOf(n, nb, building) >= 0)) return 'Příliš blízko jiné budovy.';
+      if (n >= 0 && !fp.includes(n) && ((building[n] && !touchOk(building[n])) || cityPartOf(n, nb, building) >= 0)) return 'Příliš blízko jiné budovy.';
     }
   }
   const cost = buildCost(type, count);

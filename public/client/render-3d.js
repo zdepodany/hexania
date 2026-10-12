@@ -271,7 +271,7 @@ function addCity(m, host, i, color) {
     m.pyramid([R(-hw - 0.4, -hw - 0.4), R(hw + 0.4, -hw - 0.4), R(hw + 0.4, hw + 0.4), R(-hw - 0.4, hw + 0.4)], STEEPLE_H, STEEPLE_ROOF, owner);
     const top = STEEPLE_H + STEEPLE_ROOF, g = 0.45;
     m.prism([[sx - g, sy - g], [sx + g, sy - g], [sx + g, sy + g], [sx - g, sy + g]], top - 0.2, 0.9, col('#e8c24a'), col('#e8c24a'));
-    addHouse(m, { w: 6.4, d: 4.2, h: CHURCH_H, turn: i % 2 === 1, wall: '#f4ecd8', door: true, roof: 3 }, cx, cy + 0.8, roof);
+    addHouse(m, { w: 6.4, d: 4.2, h: CHURCH_H, turn: false, wall: '#f4ecd8', door: true, roof: 3 }, cx, cy + 0.8, roof);
   }
 }
 
