@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, sellValue, goldRate, troopRate, defTarget, hexCost, buildError, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, landingMult, inAxis, axisPriority, axisCostMult, landReachable, boatRoute,
+  GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, sellValue, goldRate, troopRate, defTarget, hexCost, buildError, cityPartOf, CITY_WALLED_ID, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, landingMult, inAxis, axisPriority, axisCostMult, landReachable, boatRoute,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -99,6 +99,7 @@ const renderer = makeRenderer($('#map'));
 const threeParam = new URLSearchParams(location.search).get('three');
 if (threeParam === '1' || threeParam === '0') store.set('hx_three', threeParam);
 const threeOn = store.get('hx_three', '0') === '1';
+$('#logo-3d').hidden = !threeOn;
 $('#three-toggle span').textContent = threeOn ? 'Zpět na klasickou verzi' : 'Vyzkoušet 3D verzi';
 $('#three-toggle').onclick = () => { location.href = `/?three=${threeOn ? 0 : 1}`; };
 if (renderer instanceof GLRenderer && threeOn) {
@@ -896,6 +897,12 @@ function renderQuickDiplo(q, m) {
 
 // Akce nad vlastním hexem: každou stavbu jde prodat; s atomovkami navíc základna → silo, silo → atomovka, kráter → vyčistit
 const nukesOn = () => G.settings.nukes === 'on';
+/** Hex stavby, na kterou hex i patří: sám hex, nebo kotva města, jehož vedlejší hex to je (jinak i). */
+function buildingHex(i) {
+  if (i < 0 || G.building[i]) return i;
+  const a = cityPartOf(i, G.nb, G.building);
+  return a >= 0 ? a : i;
+}
 function selectableHex(i) {
   if (i < 0 || G.owner[i] !== G.pid) return false;
   return G.building[i] > 0 || (nukesOn() && G.terrain[i] === T.CRATER);
@@ -925,11 +932,13 @@ function renderHexAct() {
       : `${btn('arm', `${ic('i-nuke')} Koupit atomovku`, R.NUKE_COST, 'V zásobě je jen jedna věc: atomovka, nebo protiraketa')}${btn('arm', `${ic('i-anti')} Koupit protiraketu`, R.ANTI_COST, `Sestřelí cizí atomovku mířící do dosahu ${R.NUKE_RANGE} hexů, šance ${Math.round(R.ANTI_CHANCE * 100)} %`, 'data-k="anti"')}`;
   } else {
     title = `${iconHTML(BUILDINGS[type].icon)} ${BUILDINGS[type].name}`;
+    if (G.building[i] === CITY_WALLED_ID) body = '<span class="muted small">Město obklopují hradby: jeho 3 hexy se brání jako kryté základnou.</span>';
+    else if (type === 'city') body = btn('walls', 'Koupit hradby', R.CITY_WALL_COST, 'Obehnají všechna 3 hexy města hradbami (obrana jako od vojenské základny). Dotýkají-li se hradeb základny, napojí se na ně a rozšíří je.');
     if (type === 'fort' && nukesOn()) body = btn('silo', `${iconHTML(BUILDINGS.silo.icon)} Vylepšit na raketové silo`, R.NUKE_UPGRADE_COST, 'Základna přestane vyrábět vojáky a bránit okolí, ale umožní atomovku');
   }
   if (type) {
     // prodej: první klik tlačítko „nabije“, prodá se až druhým
-    const value = sellValue(type, p.c);
+    const value = sellValue(type, p.c, G.building[i] === CITY_WALLED_ID);
     const armed = G.sellArm === i;
     body += `<button class="btn sm${armed ? ' danger' : ''}" data-act="sell" data-i="${i}" title="Vrátí ${Math.round(R.SELL_SHARE * 100)} % ceny, za kterou bys ji teď postavil znovu">${armed ? 'Opravdu prodat za' : 'Prodat za'} ${chip('gold', value)}</button>`;
   }
@@ -1207,13 +1216,13 @@ function tooltipHtml(i) {
   h += `<div class="tt-row">Příjem <b>${num1(tr.income)}</b> · Náročnost dobytí <b>×${num1(tr.cost)}</b></div>`;
   const q = o >= 0 ? G.players[o] : null;
   h += `<div class="tt-row">Vlastník: ${q ? `<b style="color:${q.color}">${esc(q.name)}</b>${o === G.pid ? ' (ty)' : relation(q).ally ? ' · spojenec' : relation(q).pact ? ' · pakt' : ''}` : '<b>neobsazeno</b>'}</div>`;
-  const bid = G.building[i];
+  const bid = G.building[buildingHex(i)];
   const site = G.site[i] ? SITES[SITE_BY_ID[G.site[i]]] : null;
   const fort = fortCovered(i, G.owner, G.building, G.nb, G.site);
   const forts = fort - (fort && G.site[i] === SITES.pass.id ? 1 : 0); // obsazený průsmyk se brání jako základna, ale není to budova
   if (site) h += `<div class="tt-row">${iconHTML(site.icon)} <b>${site.name}</b> – ${resChips(site.desc)}</div>`;
   if (bid) {
-    const b = Object.values(BUILDINGS).find((x) => x.id === bid);
+    const b = BUILDINGS[BUILDING_BY_ID[bid]];
     h += `<div class="tt-row">Budova: <b>${iconHTML(b.icon)} ${b.name}</b></div>`;
   } else if (forts) {
     h += `<div class="tt-row">${iconHTML(BUILDINGS.fort.icon)} Chráněno ${forts > 1 ? `${forts} vojenskými základnami` : 'vojenskou základnou'}</div>`;
@@ -1509,7 +1518,8 @@ function clickHex(i, shift, at) {
     // výchozí režim: klik jen vybere hráče, útočí se až v režimu útoku
     // vlastní přístav → rovnou režim útoku s vybraným přístavem, další klik pošle loď; panel přístavu nabídne prodej
     if (me().alive && G.owner[i] === G.pid && G.building[i] === BUILDINGS.port.id) { G.selHex = i; G.sellArm = -1; G.selected = -1; setMode('attack'); return selectPort(i); }
-    if (selectableHex(i)) { G.selHex = G.selHex === i ? -1 : i; G.sellArm = -1; G.selected = -1; return updateHud(); }
+    const bi = buildingHex(i);
+    if (selectableHex(bi)) { G.selHex = G.selHex === bi ? -1 : bi; G.sellArm = -1; G.selected = -1; return updateHud(); }
     G.selHex = -1;
     const o = G.terrain[i] === T.WATER ? -1 : G.owner[i];
     G.selected = o >= 0 && o !== G.pid && G.selected !== o ? o : -1;
@@ -1637,6 +1647,7 @@ document.addEventListener('pointerdown', (e) => {
     case 'donate': net.send({ t: 'donate', p, k: el.dataset.k, pct: 0.25 }); break;
     case 'cancel': net.send({ t: 'cancel', id: Number(el.dataset.id) }); break;
     case 'silo': net.send({ t: 'silo', i: Number(el.dataset.i) }); break;
+    case 'walls': net.send({ t: 'walls', i: Number(el.dataset.i) }); break;
     case 'sell': {
       const i = Number(el.dataset.i);
       if (G.sellArm !== i) { G.sellArm = i; updateHud(); break; }

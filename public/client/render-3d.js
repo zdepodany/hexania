@@ -3,7 +3,7 @@
 // v (x, y − z), takže modely sedí přesně tam, kde je kreslilo „nalhané 3D“. Navíc je tu opravdové světlo a stíny.
 // Souřadnice three.js: X = x, Y = −y (sever nahoru, pravotočivá soustava), Z = výška.
 import * as THREE from 'three';
-import { BUILDINGS } from '/shared/rules.js';
+import { BUILDINGS, isCityId } from '/shared/rules.js';
 import {
   S, WALL_H, MERLON_H, WALL_3D_ZOOM, POLE_H, FLAG_W, FLAG_H, WALL_TOP, MERLON_TOP,
   KEEP_RO, KEEP_RI, KEEP_WALL_H, TOWER_R, TOWER_H, ROOF_H, DONJON_W, DONJON_H, hash, mixHex,
@@ -222,15 +222,18 @@ function addTree(m, x, y, r) {
 }
 
 /** Město: náměstí s lemem v barvě vlastníka a cestami, domky, kostel s věží a stromy (rozvržení z cityLayoutFit). */
-function addCity(m, host, i, x, y, color) {
+function addCity(m, host, i, color) {
   const owner = col(color), roof = col(mixHex(CITY_ROOF, color, CITY_ROOF_MIX));
-  const hex = (r) => CORNERS.map(([cx, cy]) => [x + (cx * r) / S, y + (cy * r) / S]);
-  const ringIn = hex(S * 0.92 - 0.7), ringOut = hex(S * 0.92 + 0.7);
-  for (let k = 0; k < 6; k++) {
-    const n = (k + 1) % 6;
-    m.flat([ringIn[k], ringOut[k], ringOut[n], ringIn[n]], 0.02, owner);
+  const parts = host.cityParts(i);
+  const ground = host.cityGround(i, parts);
+  for (const [a, b] of ground.ring) {
+    // lem v barvě vlastníka: pás šířky 1.4 podél vnější hrany
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const nx = (-(b[1] - a[1]) / len) * 0.7, ny = ((b[0] - a[0]) / len) * 0.7;
+    m.flat([[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]], 0.02, owner);
   }
-  m.flat(hex(S * 0.86), 0.03, col('#d6c9a2'));
+  const plaza = col('#d6c9a2');
+  for (const pts of [...ground.hex, ...ground.bridge]) m.flat(pts, 0.03, plaza);
   // cesty přes náměstí: lomená čára z kvadratické křivky jako pás šířky 2.4
   const road = col('#c2ae82');
   const strip = (pts) => {
@@ -244,12 +247,13 @@ function addCity(m, host, i, x, y, color) {
     const t = k / 8;
     return [0, 1].map((j) => (1 - t) ** 2 * p0[j] + 2 * (1 - t) * t * p1[j] + t * t * p2[j]);
   });
-  if (i % 2) strip(quad([x - S * 0.8, y + S * 0.3], [x, y - S * 0.05], [x + S * 0.8, y + S * 0.2]));
-  else strip(quad([x - S * 0.75, y + S * 0.05], [x + S * 0.1, y + S * 0.35], [x + S * 0.78, y - S * 0.05]));
-  strip([[x, y + S * 0.85], [x + S * 0.02, y + S * 0.1]]);
+  for (const { h, x, y } of parts) {
+    if (h % 2) strip(quad([x - S * 0.8, y + S * 0.3], [x, y - S * 0.05], [x + S * 0.8, y + S * 0.2]));
+    else strip(quad([x - S * 0.75, y + S * 0.05], [x + S * 0.1, y + S * 0.35], [x + S * 0.78, y - S * 0.05]));
+  }
 
-  for (const it of host.cityLayoutFit(i)) {
-    const cx = x + it.x * S, cy = y + it.y * S;
+  for (const part of parts) for (const it of part.items) {
+    const cx = part.x + it.x * S, cy = part.y + it.y * S;
     if (it.k === 'tree') { addTree(m, cx, cy, it.r); continue; }
     if (it.k === 'house') { addHouse(m, it, cx, cy, roof); continue; }
     // kostel: vzadu věž (čtverec otočený o 45°) s jehlanovou střechou v barvě vlastníka, před ní loď
@@ -368,7 +372,7 @@ export class Scene3D {
     let s = 2166136261;
     const add = (v) => { s = Math.imul(s ^ v, 16777619); };
     if (fortLv) for (let i = 0; i < fortLv.length; i++) if (fortLv[i]) { add(i); add(fortLv[i]); add(G.owner[i]); }
-    for (const b of G.buildingList) if (b.b === BUILDINGS.fort.id || b.b === BUILDINGS.city.id) { add(b.i); add(b.b); add(G.owner[b.i]); }
+    for (const b of G.buildingList) if (b.b === BUILDINGS.fort.id || isCityId(b.b)) { add(b.i); add(b.b); add(G.owner[b.i]); }
     for (const p of G.players) add(parseInt(p.color.slice(1), 16));
     return s >>> 0;
   }
@@ -397,10 +401,10 @@ export class Scene3D {
       if (c) this.flags.push({ x: f.x, y: f.y + WALL_H, z: WALL_H, color: col(c), ph: f.ph, k: 1 });
     }
     for (const { i, b } of G.buildingList) {
-      if (b !== BUILDINGS.fort.id && b !== BUILDINGS.city.id) continue;
+      if (b !== BUILDINGS.fort.id && !isCityId(b)) continue;
       const o = G.owner[i], [x, y] = h.center(i), c = o >= 0 ? G.players[o].color : '#888888';
       if (b === BUILDINGS.fort.id) addFort(m, i, x, y, col(c), this.flags);
-      else addCity(m, h, i, x, y, c);
+      else addCity(m, h, i, c);
     }
     if (!m.pos.length) return;
     this.solid = new THREE.Mesh(m.geometry(), this.solidMat);

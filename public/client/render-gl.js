@@ -1,5 +1,5 @@
 import { SQRT3, EDGE_CORNERS } from '/shared/hex.js';
-import { Renderer, S, rgb, FLASH_MS, FRONT_MIN_MS, FRONT_COLORS, FRONT_ALPHA, FRONT_GLOW, STEP_AT, STONE, FORT_TINT } from './render.js';
+import { Renderer, S, rgb, FLASH_MS, FRONT_MIN_MS, FRONT_COLORS, FRONT_ALPHA, FRONT_GLOW, STONE, FORT_TINT } from './render.js';
 
 // Plocha mapy ve WebGL2: jeden průchod přes celou obrazovku, kde shader pro každý pixel najde hex
 // a z malých datových textur (jeden texel = jeden hex) složí terén, území, hranice, záři síly na hranici,
@@ -171,25 +171,10 @@ void main() {
     col = col * (1.0 - ga * FRONT_ALPHA) + gc * FRONT_ALPHA;
   }
 
-  // pásmo vojenské základny: světlejší výplň a tenká linka u překryvu víc základen (hradby kreslí 2D vrstva nad mapou)
+  // pásmo vojenské základny: světlejší výplň (stejná i při překryvu víc základen) (hradby kreslí 2D vrstva nad mapou)
   int lv = int(hd.b);
   if (lv > 0 && own > 0) {
-    col = mix(col, STONE, ${FORT_TINT.toFixed(3)} * float(lv));
-    if (edMin < ${(STEP_AT + 0.5).toFixed(2)} + uPx) {
-      float st = 0.0;
-      for (int d = 0; d < 6; d++) {
-        float e = ed[d];
-        if (e > ${(STEP_AT + 0.5).toFixed(2)} + uPx) continue;
-        int nl = fortAt(nbr(h, d), own);
-        if (nl == 0 || nl >= lv) continue;
-        // rohy se stahují ke středu, takže se linky sousedních hran potkají v úhlu
-        vec2 tg = vec2(-NRM[d].y, NRM[d].x);
-        float hl = S * 0.5 * (1.0 - e / INR);
-        float inside = clamp((hl - abs(dot(loc, tg))) / uPx + 0.5, 0.0, 1.0);
-        st = max(st, inside * cover(e - ${STEP_AT.toFixed(2)}, 0.5));
-      }
-      col = mix(col, STONE, 0.6 * st);
-    }
+    col = mix(col, STONE, ${FORT_TINT.toFixed(3)});
   }
 
   // odříznuté území: šrafování

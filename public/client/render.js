@@ -1,5 +1,5 @@
 import { SQRT3, EDGE_CORNERS, pixelToHex, hexDist, hexesWithin } from '/shared/hex.js';
-import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, R, buildError, hexCost, fortCovered } from '/shared/rules.js';
+import { T, TERRAIN, BUILDING_BY_ID, BUILDINGS, SITES, SITE_BY_ID, R, buildError, cityFootprint, cityPartOf, isCityId, CITY_WALLED_ID, hexCost, fortCovered } from '/shared/rules.js';
 import { MAP_ICONS } from './map-icons.js';
 import { SCENE_BOX, SITE_NEUTRAL, sceneVariants, sceneSprite, sceneFx } from './scenes.js';
 
@@ -21,7 +21,6 @@ const FLASH_STEPS = 8; // záblesky se seskupují podle stáří, ať se nekresl
 const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 const SW = S * SQRT3; // vodorovná vzdálenost středů sousedních hexů
 // pásmo vojenské základny: hradba s cimbuřím po okraji (hloubky od hrany hexu dovnitř, ve světových jednotkách)
-export const STEP_AT = 1.9; // linka překryvu víc základen
 export const WALL_IN = 1.3, WALL_OUT = 4.2, MERLON_IN = 2.6; // půdorys hradby a zubů (zuby na vnější polovině koruny)
 export const WALL_H = 3.4, MERLON_H = 2; // „výška“ hradby a zubů, vytažená na obrazovce nahoru
 const MERLONS = 7; // dílků po hraně hexu, liché jsou zuby
@@ -1036,6 +1035,11 @@ export class Renderer {
     };
     for (const b of G.buildingList) if (b.b === BUILDINGS.fort.id && owner[b.i] >= 0) cover(b.i);
     for (const { i, s } of G.siteList) if (s === SITES.pass.id && owner[i] >= 0 && lv[i] < R.FORT_MAX) lv[i]++;
+    // hradby města kryjí jeho 3 hexy; sousedí-li se zónou základny, hradba mezi nimi zmizí a zóna se rozšíří
+    for (const b of G.buildingList) {
+      if (b.b !== CITY_WALLED_ID || owner[b.i] < 0) continue;
+      for (const j of cityFootprint(b.i, nb) || []) if (owner[j] === owner[b.i] && lv[j] < R.FORT_MAX) lv[j]++;
+    }
     for (let i = 0; i < lv.length; i++) if (cut[i] === 1) lv[i] = 0;
     this.fortLv = lv;
     this.buildFortPaths();
@@ -1057,7 +1061,7 @@ export class Renderer {
   buildFortPaths() {
     const { owner } = this.G, lv = this.fortLv;
     const fills = [null, new Path2D(), new Path2D(), new Path2D()];
-    const steps = new Path2D(), flat = new Path2D(), shadow = new Path2D();
+    const flat = new Path2D(), shadow = new Path2D();
     const wall = { sides: WALL_SIDES.map(() => new Path2D()), top: new Path2D() };
     const merlon = { sides: WALL_SIDES.map(() => new Path2D()), top: new Path2D() };
     // Konce kusu hradby u rohů hexu: když hradba pokračuje po vedlejší hraně téhož hexu, roh se stahuje ke středu
@@ -1128,11 +1132,7 @@ export class Renderer {
         const nl = this.fortNb(i, d, owner[i]);
         if (nl >= l) continue;
         mit = [...end(x, y, i, d, 0, l), ...end(x, y, i, d, 1, l)];
-        if (nl > 0) {
-          steps.moveTo(...pt(0, STEP_AT));
-          steps.lineTo(...pt(1, STEP_AT));
-          continue;
-        }
+        if (nl > 0) continue;
         const foot = [pt(0, WALL_IN), pt(1, WALL_IN), pt(1, WALL_OUT), pt(0, WALL_OUT)];
         poly(flat, foot);
         poly(shadow, foot, WALL_H * 0.45, WALL_H * 0.3);
@@ -1147,21 +1147,16 @@ export class Renderer {
         }
       }
     }
-    this.fortPaths = any ? { fills, steps, flat, shadow, wall, merlon, flags, feet, teeth } : null;
+    this.fortPaths = any ? { fills, flat, shadow, wall, merlon, flags, feet, teeth } : null;
   }
 
-  /** Zesvětlení pásem základen a linky překryvu v ploše mapy (WebGL je kreslí v shaderu). */
+  /** Zesvětlení pásem základen v ploše mapy (WebGL je kreslí v shaderu). */
   drawForts(ctx) {
     this.syncForts();
     const fp = this.fortPaths;
     if (!fp) return;
-    for (let l = 1; l <= 3; l++) {
-      ctx.fillStyle = rgba(STONE, FORT_TINT * l);
-      ctx.fill(fp.fills[l]);
-    }
-    ctx.strokeStyle = rgba(STONE, 0.6);
-    ctx.lineWidth = 1;
-    ctx.stroke(fp.steps);
+    ctx.fillStyle = rgba(STONE, FORT_TINT); // jeden odstín bez ohledu na překryv pásem
+    for (let l = 1; l <= 3; l++) ctx.fill(fp.fills[l]);
   }
 
   /** Hradby kolem pásem základen (při velkém oddálení jen plochý světlý pás) a na nich vlající prapory v barvě vlastníka. */
@@ -1552,35 +1547,72 @@ export class Renderer {
   }
 
   /**
-   * Město ve stejném 3D jako hradby a pevnost: dlážděné náměstí s cestami, domky se sedlovými střechami
+   * Díly města s kotvou i: každý ze 3 hexů má vlastní rozvržení domků a stromů (cityLayoutFit), kostel stojí jen
+   * na kotvě, na ostatních hexech ho nahradí větší domek. Souřadnice x, y jsou střed hexu ve světě.
+   */
+  cityParts(i) {
+    const fp = cityFootprint(i, this.G.nb) || [i];
+    return fp.map((h) => {
+      const [x, y] = this.center(h);
+      const items = this.cityLayoutFit(h).map((it) => it.k !== 'church' || h === i ? it
+        : { k: 'house', x: it.x, y: it.y, turn: false, w: 5.4, d: 4, h: HOUSE_H + 0.8, wall: CITY_PLASTER[h % CITY_PLASTER.length], door: true });
+      return { h, x, y, items };
+    });
+  }
+
+  /**
+   * Zem města přes všechny jeho hexy: dlážděná náměstí (šestiúhelníky o poloměru 0,86), mosty přes společné hrany
+   * a lem v barvě vlastníka jen na vnějších hranách. Body ve světě; `hex` = šestiúhelníky, `bridge` = čtyřúhelníky,
+   * `ring` = úsečky lemu (dvojice bodů).
+   */
+  cityGround(i, parts) {
+    const nb = this.G.nb, fp = parts.map((p) => p.h);
+    const corner = (p, k, r) => [p.x + (CORNERS[k][0] * r) / S, p.y + (CORNERS[k][1] * r) / S];
+    const hex = [], bridge = [], ring = [];
+    for (const p of parts) {
+      hex.push(Array.from({ length: 6 }, (_, k) => corner(p, k, S * 0.86)));
+      for (let d = 0; d < 6; d++) {
+        const n = nb[p.h * 6 + d];
+        const [a, b] = EDGE_CORNERS[d];
+        if (!fp.includes(n)) { ring.push([corner(p, a, S * 0.92), corner(p, b, S * 0.92)]); continue; }
+        if (n < p.h) continue; // společnou hranu vyřídí hex s menším indexem
+        const q = parts.find((x) => x.h === n);
+        const [a2, b2] = EDGE_CORNERS[(d + 3) % 6];
+        bridge.push([corner(p, a, S * 0.86), corner(p, b, S * 0.86), corner(q, a2, S * 0.86), corner(q, b2, S * 0.86)]);
+      }
+    }
+    return { hex, bridge, ring };
+  }
+
+  /**
+   * Město ve stejném 3D jako hradby a pevnost: dlážděná náměstí s cestami přes tři hexy, domky se sedlovými střechami
    * (tašky dobarvené do barvy vlastníka), kostel s věží a stromy. Díly se kreslí odzadu dopředu.
    */
   drawCity3D(ctx, i, x, y, color, now) {
     const lw = Math.max(0.35, 0.6 / this.cam.z);
     const roof = mixHex(CITY_ROOF, color, CITY_ROOF_MIX);
-    const hexAt = (r) => {
-      const p = new Path2D();
-      for (let k = 0; k < 6; k++) { const px = x + (CORNERS[k][0] * r) / S, py = y + (CORNERS[k][1] * r) / S; k ? p.lineTo(px, py) : p.moveTo(px, py); }
-      p.closePath();
-      return p;
-    };
+    const parts = this.cityParts(i);
+    const ground = this.cityGround(i, parts);
+    const poly = (pts) => { const p = new Path2D(); pts.forEach(([px, py], k) => (k ? p.lineTo(px, py) : p.moveTo(px, py))); p.closePath(); return p; };
     ctx.fillStyle = '#d6c9a2';
-    ctx.fill(hexAt(S * 0.86));
+    for (const pts of [...ground.hex, ...ground.bridge]) ctx.fill(poly(pts));
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.4;
-    ctx.stroke(hexAt(S * 0.92));
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const [a, b] of ground.ring) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+    ctx.stroke();
     // cesty přes náměstí
     ctx.strokeStyle = '#c2ae82';
     ctx.lineWidth = 2.4;
-    ctx.lineCap = 'round';
     ctx.beginPath();
-    if (i % 2) { ctx.moveTo(x - S * 0.8, y + S * 0.3); ctx.quadraticCurveTo(x, y - S * 0.05, x + S * 0.8, y + S * 0.2); }
-    else { ctx.moveTo(x - S * 0.75, y + S * 0.05); ctx.quadraticCurveTo(x + S * 0.1, y + S * 0.35, x + S * 0.78, y - S * 0.05); }
-    ctx.moveTo(x, y + S * 0.85);
-    ctx.lineTo(x + S * 0.02, y + S * 0.1);
+    for (const { h, x, y } of parts) {
+      if (h % 2) { ctx.moveTo(x - S * 0.8, y + S * 0.3); ctx.quadraticCurveTo(x, y - S * 0.05, x + S * 0.8, y + S * 0.2); }
+      else { ctx.moveTo(x - S * 0.75, y + S * 0.05); ctx.quadraticCurveTo(x + S * 0.1, y + S * 0.35, x + S * 0.78, y - S * 0.05); }
+    }
     ctx.stroke();
 
-    const items = this.cityLayoutFit(i).map((it) => {
+    const items = parts.flatMap(({ x, y, items }) => items.map((it) => {
       const cx = x + it.x * S, cy = y + it.y * S;
       if (it.k === 'tree') return { y: cy, draw: () => this.drawTree3D(ctx, cx, cy, it.r, lw) };
       if (it.k === 'house') return { y: cy + (it.w + it.d) * 0.35, draw: () => this.drawHouse3D(ctx, it, cx, cy, roof, now, lw) };
@@ -1609,7 +1641,7 @@ export class Renderer {
         // loď je před věží, kreslí se až po ní
         this.drawHouse3D(ctx, { w: 6.4, d: 4.2, h: CHURCH_H, turn: i % 2 === 1, wall: '#f4ecd8', door: true, roof: 3 }, cx, cy + 0.8, roof, now, lw);
       } };
-    });
+    }));
     items.sort((a, b) => a.y - b.y);
     for (const it of items) it.draw();
   }
@@ -2034,6 +2066,15 @@ export class Renderer {
       const d = Math.min(Infinity, ...silos.map((b) => hexDist(b.i, hv, G.w)));
       return { area: G.hexesAround(hv, R.NUKE_RADIUS), bad: d > R.NUKE_RANGE || G.terrain[hv] === T.WATER, nuke: true };
     }
+    if (G.mode === 'select' && G.owner[hv] === G.pid) {
+      const a = isCityId(G.building[hv]) ? hv : cityPartOf(hv, G.nb, G.building);
+      if (a >= 0) return { area: cityFootprint(a, G.nb), bad: false };
+    }
+    if (G.mode === 'city') {
+      const fp = cityFootprint(hv, G.nb);
+      const pl = G.players[G.pid];
+      return { area: fp || [hv], bad: !fp || !pl || !!buildError('city', hv, G.pid, G.owner, G.building, G.terrain, G.nb, pl.g, pl.c.city, G.site) };
+    }
     if (G.mode === 'fort' || G.building[hv] === BUILDINGS.fort.id) return { area: G.hexesAround(hv, 2), bad: false };
     return { area: null, bad: false };
   }
@@ -2102,10 +2143,14 @@ export class Renderer {
       if (!vis(x, y)) continue;
       const o = G.owner[i];
       const color = o >= 0 ? G.players[o].color : '#888888';
-      if ((b === BUILDINGS.fort.id || b === BUILDINGS.city.id) && this.s3dOn) continue;
+      if ((b === BUILDINGS.fort.id || isCityId(b)) && this.s3dOn) continue;
       if (b === BUILDINGS.fort.id && this.cam.z >= WALL_3D_ZOOM) { this.drawFort3D(ctx, i, x, y, color, now); continue; }
-      if (b === BUILDINGS.city.id && this.cam.z >= WALL_3D_ZOOM) { this.drawCity3D(ctx, i, x, y, color, now); continue; }
-      if (this.drawScene(ctx, BUILDING_BY_ID[b], i, x, y, color, now)) continue;
+      if (isCityId(b) && this.cam.z >= WALL_3D_ZOOM) { this.drawCity3D(ctx, i, x, y, color, now); continue; }
+      if (isCityId(b)) {
+        let drawn = false; // město zabírá 3 hexy, sprite se kreslí na každý
+        for (const h of cityFootprint(i, G.nb) || [i]) { const [hx, hy] = this.center(h); drawn = this.drawScene(ctx, 'city', h, hx, hy, color, now) || drawn; }
+        if (drawn) continue;
+      } else if (this.drawScene(ctx, BUILDING_BY_ID[b], i, x, y, color, now)) continue;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.strokeStyle = o >= 0 ? G.players[o].color : '#888';
       ctx.lineWidth = 2.2;
@@ -2136,12 +2181,20 @@ export class Renderer {
     // vybraný přístav, ze kterého poplují lodě, nebo hex s otevřenými akcemi
     for (const sel of [G.port, G.selHex]) {
       if (sel == null || sel < 0) continue;
-      const [x, y] = this.center(sel);
+      // město je jeden celek o třech hexech: výběr obtáhne celý trojúhelník, ostatní hexy jen sebe
+      const city = isCityId(G.building[sel]);
+      const parts = city ? this.cityParts(sel) : null;
+      ctx.fillStyle = `rgba(255,255,255,${0.1 + 0.06 * pulse})`;
+      ctx.beginPath();
+      if (city) for (const p of parts) this.hexPath(ctx, p.x, p.y, 0.98);
+      else { const [x, y] = this.center(sel); this.hexPath(ctx, x, y, 0.98); }
+      ctx.fill();
       ctx.strokeStyle = `rgba(255,255,255,${0.6 + 0.4 * pulse})`;
       ctx.lineWidth = 2.5 / this.cam.z + 1;
       ctx.setLineDash([S * 0.35, S * 0.25]);
       ctx.beginPath();
-      ctx.arc(x, y, S * (1.05 + 0.15 * pulse), 0, Math.PI * 2);
+      if (city) for (const [a, b] of this.cityGround(sel, parts).ring) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+      else { const [x, y] = this.center(sel); this.hexPath(ctx, x, y, 0.96); }
       ctx.stroke();
       ctx.setLineDash([]);
     }

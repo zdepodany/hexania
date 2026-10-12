@@ -1,6 +1,6 @@
 import {
   GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
-  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, sellValue, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable, boatRoute,
+  attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, sellValue, isCityId, CITY_WALLED_ID, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable, boatRoute,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
 import { generateMap } from './map.js';
@@ -145,11 +145,22 @@ export class Game {
       if (p.land > p.peakLand) p.peakLand = p.land;
     }
     const b = this.building[i];
-    if (b) {
+    if (b && !isCityId(b)) {
       const type = BUILDING_BY_ID[b];
       if (old >= 0) this.players[old].counts[type]--;
       if (o >= 0) this.players[o].counts[type]++;
       else { this.building[i] = 0; this.bchanges.push(i, 0); }
+    }
+    // město zabírá 3 hexy: změna majitele kteréhokoli z nich ho zničí
+    for (const a of [i, this.nb[i * 6 + 3], this.nb[i * 6 + 2]]) {
+      if (a < 0 || !isCityId(this.building[a])) continue;
+      if (old >= 0) {
+        this.players[old].counts.city--;
+        this.event(old, '💥 Město zaniklo, protože jsi přišel o část jeho území.', 'danger');
+      }
+      this.building[a] = 0;
+      this.bchanges.push(a, 0);
+      this.regionsDirty = true;
     }
     const st = this.site[i];
     if (st) {
@@ -242,7 +253,7 @@ export class Game {
     let cap = best, score = -1;
     for (let i = 0; i < N; i++) {
       if (comp[i] !== best) continue;
-      const sc = depth[i] + (building[i] === BUILDINGS.city.id ? 0.5 : 0);
+      const sc = depth[i] + (isCityId(building[i]) ? 0.5 : 0);
       if (sc > score) { score = sc; cap = i; }
     }
     return cap;
@@ -321,7 +332,7 @@ export class Game {
       for (const i of hexes) {
         cut[i] = 1;
         p.cutIncome += TERRAIN[terrain[i]].income;
-        if (building[i] === BUILDINGS.city.id) p.cutCounts.city++;
+        if (isCityId(building[i])) p.cutCounts.city++;
         else if (building[i] === BUILDINGS.port.id) p.cutCounts.port++;
         else if (building[i] === BUILDINGS.factory.id) p.cutCounts.factory++;
         else if (building[i] === BUILDINGS.fort.id) p.cutCounts.fort++;
@@ -414,7 +425,7 @@ export class Game {
       if (cut[i]) continue;
       const b = building[i];
       r.inc += TERRAIN[terrain[i]].income;
-      if (b === BUILDINGS.city.id) r.city++;
+      if (isCityId(b)) r.city++;
       else if (b === BUILDINGS.port.id) r.port++;
       else if (b === BUILDINGS.factory.id) r.factory++;
       else if (b === BUILDINGS.fort.id) r.fort++;
@@ -978,6 +989,21 @@ export class Game {
     if (!p.bot) this.event(pid, `${BUILDINGS[type].icon} Postaveno: ${BUILDINGS[type].name}.`, 'good');
   }
 
+  /** Koupí hradby kolem města: jeho 3 hexy se brání jako kryté základnou a zóna se napojí na okolní hradby. */
+  buildWalls(pid, i) {
+    if (this.phase !== 'play') return this.err(pid, 'Hradby můžeš koupit až po začátku hry.');
+    const p = this.players[pid];
+    if (!p.alive) return;
+    if (i < 0 || i >= this.N || this.owner[i] !== pid || !isCityId(this.building[i])) return this.err(pid, 'Hradby jde koupit jen městu.');
+    if (this.building[i] === CITY_WALLED_ID) return this.err(pid, 'Město už hradby má.');
+    if (p.gold < R.CITY_WALL_COST) return this.err(pid, `Potřebuješ ${R.CITY_WALL_COST} zlata.`);
+    p.gold -= R.CITY_WALL_COST;
+    this.building[i] = CITY_WALLED_ID;
+    this.bchanges.push(i, CITY_WALLED_ID);
+    this.regionsDirty = true;
+    this.event(pid, '🧱 Město obehnáno hradbami.', 'good');
+  }
+
   /** Prodá vlastní stavbu za sellValue (SELL_SHARE z ceny, za kterou by se teď postavila znovu). */
   sell(pid, i) {
     if (this.phase !== 'play') return this.err(pid, 'Prodávat můžeš až po začátku hry.');
@@ -985,7 +1011,7 @@ export class Game {
     if (!p.alive) return;
     const type = i >= 0 && i < this.N ? BUILDING_BY_ID[this.building[i]] : null;
     if (!type || this.owner[i] !== pid) return this.err(pid, 'Prodat můžeš jen svou stavbu.');
-    const gold = sellValue(type, p.counts);
+    const gold = sellValue(type, p.counts, this.building[i] === CITY_WALLED_ID);
     p.gold += gold;
     p.counts[type]--;
     if (this.cut[i] && type in p.cutCounts) p.cutCounts[type] = Math.max(0, p.cutCounts[type] - 1);
@@ -1393,6 +1419,7 @@ export class Game {
       case 'unpact': return this.cancelPact(pid, m.p | 0);
       case 'donate': return this.donate(pid, m.p | 0, m.k, m.pct);
       case 'silo': return this.upgradeSilo(pid, m.i | 0);
+      case 'walls': return this.buildWalls(pid, m.i | 0);
       case 'arm': return this.armNuke(pid, m.k === 'anti');
       case 'intercept': return this.intercept(pid, m.id | 0);
       case 'nuke': return this.launchNuke(pid, m.i | 0);
