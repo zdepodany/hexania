@@ -4,7 +4,7 @@ import { iconHTML } from './map-icons.js';
 import { GLRenderer } from './render-gl.js';
 import { Minimap } from './minimap.js';
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, sellValue, goldRate, troopRate, defTarget, hexCost, buildError, cityPartOf, CITY_WALLED_ID, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, landingMult, inAxis, axisPriority, axisCostMult, landReachable, boatRoute,
+  GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES, buildCost, sellValue, goldRate, troopRate, defTarget, hexCost, buildError, buildingAnchor, CITY_WALLED_ID, isCapitalId, CAPITAL_WALLED_ID, fortCovered, fortMult, frontPriority, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, computeRegions, boatCapacity, landingMult, inAxis, axisPriority, axisCostMult, landReachable, boatRoute,
 } from '/shared/rules.js';
 import { buildNeighbors, hexesWithin, hexDist } from '/shared/hex.js';
 
@@ -61,7 +61,7 @@ const G = {
   axis: -1, // začátek právě tažené osy útoku (hex), -1 = netáhne se
   hexesAround(i, r) { return hexesWithin(i, r, this.nb); },
   spawnOk(i) {
-    if (i < 0 || this.terrain[i] === T.WATER) return false;
+    if (i < 0 || this.terrain[i] === T.WATER || this.site[i]) return false;
     const o = this.owner[i];
     if (o >= 0 && o !== this.pid) return false;
     return !this.players.some((p) => p.id !== this.pid && p.sp >= 0 && hexDist(i, p.sp, this.w) < R.SPAWN_MIN_DIST);
@@ -789,7 +789,7 @@ function updateHud() {
       }
 
       for (const type of Object.keys(BUILDINGS)) {
-        if (BUILDINGS[type].upgrade) continue;
+        if (BUILDINGS[type].upgrade || BUILDINGS[type].fixed) continue;
         const cost = buildCost(type, p.c[type]);
         setHTML($(`[data-cost=${type}]`), chip('gold', cost));
         const btn = $(`.mode[data-mode=${type}]`);
@@ -897,10 +897,10 @@ function renderQuickDiplo(q, m) {
 
 // Akce nad vlastním hexem: každou stavbu jde prodat; s atomovkami navíc základna → silo, silo → atomovka, kráter → vyčistit
 const nukesOn = () => G.settings.nukes === 'on';
-/** Hex stavby, na kterou hex i patří: sám hex, nebo kotva města, jehož vedlejší hex to je (jinak i). */
+/** Hex stavby, na kterou hex i patří: sám hex, nebo kotva (hlavního) města, jehož vedlejší hex to je (jinak i). */
 function buildingHex(i) {
   if (i < 0 || G.building[i]) return i;
-  const a = cityPartOf(i, G.nb, G.building);
+  const a = buildingAnchor(i, G.nb, G.building, G.terrain, G.site);
   return a >= 0 ? a : i;
 }
 function selectableHex(i) {
@@ -932,11 +932,13 @@ function renderHexAct() {
       : `${btn('arm', `${ic('i-nuke')} Koupit atomovku`, R.NUKE_COST, 'V zásobě je jen jedna věc: atomovka, nebo protiraketa')}${btn('arm', `${ic('i-anti')} Koupit protiraketu`, R.ANTI_COST, `Sestřelí cizí atomovku mířící do dosahu ${R.NUKE_RANGE} hexů, šance ${Math.round(R.ANTI_CHANCE * 100)} %`, 'data-k="anti"')}`;
   } else {
     title = `${iconHTML(BUILDINGS[type].icon)} ${BUILDINGS[type].name}`;
-    if (G.building[i] === CITY_WALLED_ID) body = '<span class="muted small">Město obklopují hradby: jeho 3 hexy se brání jako kryté základnou.</span>';
+    if (G.building[i] === CAPITAL_WALLED_ID) body = '<span class="muted small">Hlavní město obklopují hradby: všechny jeho hexy se brání jako kryté základnou.</span>';
+    else if (type === 'capital') body = btn('walls', 'Koupit hradby', R.CAPITAL_WALL_COST, 'Obehnají všechny hexy hlavního města hradbami (obrana jako od vojenské základny).');
+    else if (G.building[i] === CITY_WALLED_ID) body = '<span class="muted small">Město obklopují hradby: jeho 3 hexy se brání jako kryté základnou.</span>';
     else if (type === 'city') body = btn('walls', 'Koupit hradby', R.CITY_WALL_COST, 'Obehnají všechna 3 hexy města hradbami (obrana jako od vojenské základny). Dotýkají-li se hradeb základny, napojí se na ně a rozšíří je.');
     if (type === 'fort' && nukesOn()) body = btn('silo', `${iconHTML(BUILDINGS.silo.icon)} Vylepšit na raketové silo`, R.NUKE_UPGRADE_COST, 'Základna přestane vyrábět vojáky a bránit okolí, ale umožní atomovku');
   }
-  if (type) {
+  if (type && !BUILDINGS[type].fixed) {
     // prodej: první klik tlačítko „nabije“, prodá se až druhým
     const value = sellValue(type, p.c, G.building[i] === CITY_WALLED_ID);
     const armed = G.sellArm === i;
@@ -1221,13 +1223,16 @@ function tooltipHtml(i) {
   const fort = fortCovered(i, G.owner, G.building, G.nb, G.site);
   const forts = fort - (fort && G.site[i] === SITES.pass.id ? 1 : 0); // obsazený průsmyk se brání jako základna, ale není to budova
   if (site) h += `<div class="tt-row">${iconHTML(site.icon)} <b>${site.name}</b> – ${resChips(site.desc)}</div>`;
-  if (bid) {
+  if (isCapitalId(bid)) {
+    const cp = G.players.find((x) => x.cap === buildingHex(i));
+    h += `<div class="tt-row">${iconHTML('👑')} <b>Hlavní město${cp ? ` hráče <span style="color:${cp.color}">${esc(cp.name)}</span>` : ''}</b> – zůstává na místě i po dobytí; dokud ho majitel nedobyde zpět, má poloviční produkci. Kolem něj se nedá stavět.</div>`;
+    if (bid === CAPITAL_WALLED_ID) h += `<div class="tt-row">${iconHTML(BUILDINGS.fort.icon)} Hradby: brání se jako krytý základnou</div>`;
+  } else if (bid) {
     const b = BUILDINGS[BUILDING_BY_ID[bid]];
     h += `<div class="tt-row">Budova: <b>${iconHTML(b.icon)} ${b.name}</b></div>`;
   } else if (forts) {
     h += `<div class="tt-row">${iconHTML(BUILDINGS.fort.icon)} Chráněno ${forts > 1 ? `${forts} vojenskými základnami` : 'vojenskou základnou'}</div>`;
   }
-  if (q && q.cap === i) h += `<div class="tt-row">${iconHTML('👑')} <b>Hlavní město</b> – zůstává na místě i po dobytí; dokud ho majitel nedobyde zpět, má poloviční produkci</div>`;
   const cut = G.cut[i] === 1;
   if (cut) {
     const pk = G.pockets.find((x) => x.h.includes(i));
@@ -1242,7 +1247,7 @@ function tooltipHtml(i) {
   }
   if (G.phase === 'spawn') {
     if (p?.rd) return h + '<div class="tt-action">Start změníš po zrušení připravenosti</div>';
-    return h + (p ? `<div class="tt-action ${G.spawnOk(i) ? 'ok">Klik = začít tady' : 'bad">Tady začít nejde – příliš blízko jiného hráče'}</div>` : '');
+    return h + (p ? `<div class="tt-action ${G.spawnOk(i) ? 'ok">Klik = začít tady' : `bad">Tady začít nejde – ${G.site[i] ? 'na zajímavém místě hlavní město stát nemůže' : 'příliš blízko jiného hráče'}`}</div>` : '');
   }
   if (G.phase !== 'play' || !p?.alive) return h;
   const hat = G.axis < 0 && G.hoverAttack >= 0 && G.attacks.find((a) => a.id === G.hoverAttack);
@@ -1942,7 +1947,7 @@ $('#gm-confirm-yes').onclick = leaveRoom;
 $('#terrain-table').innerHTML = TERRAIN.map((t) => `<tr><td><span class="sw" style="background:${t.color}"></span></td>
   <td><b>${t.name}</b></td><td>${t.cost ? `×${num1(t.cost)}` : '–'}</td><td class="muted">${t.cost ? `příjem ${num1(t.income)}` : 'jen lodí'}</td></tr>`).join('')
   + '<tr><td></td><td colspan="3" class="muted small">×N = kolikrát dražší je dobytí, příjem = kolik hex vydělává</td></tr>';
-$('#building-list').innerHTML = Object.values(BUILDINGS)
+$('#building-list').innerHTML = Object.values(BUILDINGS).filter((b) => !b.fixed)
   .map((b) => `<li><b>${iconHTML(b.icon)} ${b.name}</b> (${b.upgrade ? `vylepšení základny za ${chip('gold', R.NUKE_UPGRADE_COST)}, jen s atomovkami` : `od ${chip('gold', b.baseCost)}`}) – ${resChips(b.desc)}</li>`).join('')
   + '<li class="muted">Každá další budova stejného typu je dražší.</li>';
 $('#site-list').innerHTML = Object.values(SITES).map((x) => `<li><b>${iconHTML(x.icon)} ${x.name}</b> – ${resChips(x.desc)}</li>`).join('');

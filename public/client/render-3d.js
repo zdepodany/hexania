@@ -1,13 +1,13 @@
-// Pokus: pevnosti, města, hradby pásem základen a prapory ve skutečném 3D přes three.js.
+// Pokus: pevnosti, města, továrny, hradby pásem základen a prapory ve skutečném 3D přes three.js.
 // Kamera zůstává stejná jako ve 2D: šikmá (oblique) projekce, kde světový bod (x, y, výška z) leží na obrazovce
 // v (x, y − z), takže modely sedí přesně tam, kde je kreslilo „nalhané 3D“. Navíc je tu opravdové světlo a stíny.
 // Souřadnice three.js: X = x, Y = −y (sever nahoru, pravotočivá soustava), Z = výška.
 import * as THREE from 'three';
-import { BUILDINGS, isCityId } from '/shared/rules.js';
+import { BUILDINGS, isCityId, isCapitalId } from '/shared/rules.js';
 import {
   S, WALL_H, MERLON_H, WALL_3D_ZOOM, POLE_H, FLAG_W, FLAG_H, WALL_TOP, MERLON_TOP,
   KEEP_RO, KEEP_RI, KEEP_WALL_H, TOWER_R, TOWER_H, ROOF_H, DONJON_W, DONJON_H, hash, mixHex,
-  CITY_ROOF, CITY_ROOF_MIX, HOUSE_ROOF, CHURCH_H, STEEPLE_W, STEEPLE_H, STEEPLE_ROOF,
+  CITY_ROOF, CITY_ROOF_MIX, HOUSE_ROOF, CHURCH_H, STEEPLE_W, STEEPLE_H, STEEPLE_ROOF, WALL_LIMIT, PALACE, PALACE_WALL, GOLD, crownSpikes,
 } from './render.js';
 
 const CORNERS = Array.from({ length: 6 }, (_, k) => {
@@ -19,6 +19,8 @@ const LIGHT_DIR = new THREE.Vector3(-0.45, 0.3, 1).normalize(); // ke světlu: z
 const SHADOW_MAP = [4096, 2048];
 const FLAG_N = 5; // dílků látky praporu
 
+/** Budovy, které kreslí 3D vrstva (2D je při s3dOn vynechá). */
+const IN_3D = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || isCityId(b) || isCapitalId(b);
 const col = (hex) => new THREE.Color(hex);
 // nízkopolygonová koruna stromu (jednotkový dvacetistěn, trojúhelníky za sebou)
 const ICO = new THREE.IcosahedronGeometry(1, 0).getAttribute('position').array;
@@ -221,8 +223,164 @@ function addTree(m, x, y, r) {
   m.blob([x - r * 0.25, -y + r * 0.1, r * 2.05], r * 0.55, col('#6aa84f'));
 }
 
-/** Město: náměstí s lemem v barvě vlastníka a cestami, domky, kostel s věží a stromy (rozvržení z cityLayoutFit). */
-function addCity(m, host, i, color) {
+// továrna: místní souřadnice vůči středu hexu (před zmenšením kvůli hradbě)
+const FACTORY_HALL = { x: -0.5, y: 1.5, w: 13, d: 7.6, h: 4.5, saw: 2.2, n: 3 }; // hala otočená o 45°, u = podél pilové střechy
+const FACTORY_STACK = { x: -6.5, y: -5, r: 1.1, h: 11 }; // komín
+const FACTORY_TANKS = [{ x: 4.5, y: -5, r: 2, h: 4 }, { x: 8, y: -1.5, r: 1.4, h: 3 }];
+const FACTORY_CRATES = [{ x: -7, y: 3, b: 1.3, z: 0 }, { x: -8.3, y: 1.8, b: 1.1, z: 0 }, { x: -7, y: 3, b: 1, z: 1.3 }];
+const BRICK = '#b5583c';
+
+/**
+ * Zmenšení továrny na hexu se zdí pásma základen, ať hala, komín ani nádrže nezasahují do hradby
+ * (obdoba cityLayoutFit; plochá zem pod hradbu zajít smí).
+ */
+function factoryScale(host, i) {
+  const walls = host.wallNormals(i);
+  if (!walls.length) return 1;
+  const H = FACTORY_HALL, c = Math.SQRT1_2, L = H.w / 2, D = H.d / 2;
+  const pts = [[-L, -D], [L, -D], [L, D], [-L, D]].map(([u, v]) => [H.x + (u - v) * c, H.y + (u + v) * c, 0.4]);
+  for (const t of [FACTORY_STACK, ...FACTORY_TANKS]) pts.push([t.x, t.y, t.r]);
+  for (const t of FACTORY_CRATES) pts.push([t.x, t.y, t.b * 0.75]);
+  let k = 1;
+  for (const [nx, ny] of walls) for (const [px, py, r] of pts) k = Math.min(k, WALL_LIMIT / (px * nx + py * ny + r));
+  return Math.max(0.55, k);
+}
+
+/**
+ * Továrna: cihlová hala se šedovou (pilovou) střechou v barvě vlastníka a prosklenými zuby, pruhovaný komín,
+ * nádrže, koleje, cesta k vratům a bedny (podle scény factory ve 2D). Vrací vrchol komínu kvůli kouři.
+ */
+function addFactory(m, host, i, x, y, color) {
+  const owner = col(color), k = factoryScale(host, i);
+  const P = (px, py) => [x + px * k, y + py * k]; // místní → herní souřadnice
+  const hex = (r) => Array.from({ length: 6 }, (_, n) => [x + (CORNERS[n][0] * r) / S, y + (CORNERS[n][1] * r) / S]);
+  const ngon = (cx, cy, r, n) => Array.from({ length: n }, (_, j) => {
+    const a = (2 * Math.PI * (j + 0.5)) / n;
+    return P(cx + r * Math.cos(a), cy + r * Math.sin(a));
+  });
+  // lem v barvě vlastníka, udusaná zem a betonový dvůr
+  const ringIn = hex(KEEP_RO + 0.5), ringOut = hex(KEEP_RO + 1.9);
+  for (let n = 0; n < 6; n++) {
+    const q = (n + 1) % 6;
+    m.flat([ringIn[n], ringOut[n], ringOut[q], ringIn[q]], 0.02, owner);
+  }
+  m.flat(hex(KEEP_RO + 0.5), 0.03, col('#b6a77f'));
+  m.flat(hex(KEEP_RO - 1.4), 0.04, col('#cdbf98'));
+  // pás po zemi z bodu a do b (místní souřadnice), poloviční šířka w
+  const strip = (a, b, w, z, color) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / len) * w, ny = ((b[0] - a[0]) / len) * w;
+    m.flat([P(a[0] + nx, a[1] + ny), P(b[0] + nx, b[1] + ny), P(b[0] - nx, b[1] - ny), P(a[0] - nx, a[1] - ny)], z, color);
+  };
+
+  // hala: místní osa u vede podél pilové střechy, v napříč; dlouhá stěna v = +D míří k divákovi doleva, u = +L doprava
+  const H = FACTORY_HALL, c = Math.SQRT1_2, L = H.w / 2, D = H.d / 2, HH = H.h * k, th = H.saw * k;
+  const G2 = (u, v) => P(H.x + (u - v) * c, H.y + (u + v) * c);
+  const W = (u, v, z) => { const [gx, gy] = G2(u, v); return [gx, -gy, z]; };
+  const dir = (u, v, z = 0) => { const a = W(0, 0, 0), b = W(u, v, z); return [b[0] - a[0], b[1] - a[1], z]; };
+  // cesta od vrat a koleje podél pravé stěny s pražci
+  const gate = [H.x - D * c, H.y + D * c];
+  strip(gate, [gate[0] - 4.4, gate[1] + 4.4], 1.2, 0.05, col('#c2ae82'));
+  const r0 = [4.5, 8.5], r1 = [9.5, 3.5];
+  for (let s = 0; s <= 1; s += 1 / 6) {
+    const p = lerp(r0, r1, s);
+    strip([p[0] - 1, p[1] - 1], [p[0] + 1, p[1] + 1], 0.25, 0.06, col('#4a3a28'));
+  }
+  for (const o of [-0.7, 0.7]) strip([r0[0] + o * c, r0[1] + o * c], [r1[0] + o * c, r1[1] + o * c], 0.14, 0.08, col('#6d6458'));
+
+  const brick = col(BRICK);
+  m.prism([G2(-L, -D), G2(L, -D), G2(L, D), G2(-L, D)], 0, HH, brick, brick);
+  const e = 0.06;
+  const onLong = (s, t0, t1, z0, z1, color) => {
+    const a = (t) => -L + 2 * L * t;
+    m.poly([W(a(t0), s * (D + e), z0), W(a(t1), s * (D + e), z0), W(a(t1), s * (D + e), z1), W(a(t0), s * (D + e), z1)], color, dir(0, s));
+  };
+  const onShort = (s, t0, t1, z0, z1, color) => {
+    const b = (t) => -D + 2 * D * t;
+    m.poly([W(s * (L + e), b(t0), z0), W(s * (L + e), b(t1), z0), W(s * (L + e), b(t1), z1), W(s * (L + e), b(t0), z1)], color, dir(s, 0));
+  };
+  const win = col('#3a3440'), wz = 1.5 * k, wh = 1.1 * k;
+  for (const s of [1, -1]) {
+    for (const t of [0.1, 0.22, 0.78, 0.9]) onLong(s, t - 0.04, t + 0.04, wz, wz + wh, win);
+    for (const t of [0.3, 0.7]) onShort(s, t - 0.07, t + 0.07, wz, wz + wh, win);
+    onLong(s, 0, 1, HH - 0.8 * k, HH - 0.3 * k, owner); // pruh v barvě vlastníka pod střechou
+    onShort(s, 0, 1, HH - 0.8 * k, HH - 0.3 * k, owner);
+  }
+  // vrata s lamelami
+  const gw = 1.5 / H.w;
+  onLong(1, 0.5 - gw, 0.5 + gw, 0, 3 * k, col('#5d6672'));
+  for (let z = 0.5; z < 3; z += 0.5) m.edge(W(-1.5, D + e * 2, z * k), W(1.5, D + e * 2, z * k));
+  // pilová střecha: šikmá pole v barvě vlastníka míří k divákovi (ať je vidět, čí továrna je),
+  // prosklené svislé strany zubů vzadu a cihlové štíty
+  const roof = col(mixHex('#5d6672', color, 0.75)), glass = col('#9cc6e8'), tw = H.w / H.n;
+  for (let j = 0; j < H.n; j++) {
+    const u0 = -L + j * tw, u1 = u0 + tw;
+    const pr = [W(u0, -D, HH + th), W(u1, -D, HH), W(u1, D, HH), W(u0, D, HH + th)];
+    m.poly(pr, roof, dir(th, 0, tw));
+    const gl = [W(u0, -D, HH), W(u0, D, HH), W(u0, D, HH + th), W(u0, -D, HH + th)];
+    m.poly(gl, glass, dir(-1, 0));
+    for (const v of [-D / 2, 0, D / 2]) m.edge(W(u0 - e, v, HH), W(u0 - e, v, HH + th));
+    for (const s of [-1, 1]) m.tri(W(u0, s * D, HH), W(u1, s * D, HH), W(u0, s * D, HH + th), brick, dir(0, s));
+    for (const [a, b] of [[pr[0], pr[1]], [pr[1], pr[2]], [pr[2], pr[3]], [pr[3], pr[0]], [gl[0], gl[1]]]) m.edge(a, b);
+  }
+
+  // komín s bílými pruhy a tmavým ústím
+  const st = FACTORY_STACK, sh = st.h * k;
+  m.prism(ngon(st.x, st.y, st.r, 8), 0, sh, brick, brick);
+  for (const z of [0.55, 0.78]) m.prism(ngon(st.x, st.y, st.r + 0.1, 8), sh * z, 0.5 * k, col('#e9e4da'), col('#e9e4da'));
+  m.flat(ngon(st.x, st.y, st.r * 0.7, 8), sh + 0.04, col('#2b2d31'));
+  // nádrže s kopulí
+  const steel = col('#b8c0ca');
+  for (const t of FACTORY_TANKS) {
+    m.prism(ngon(t.x, t.y, t.r, 10), 0, t.h * k, steel, steel);
+    m.pyramid(ngon(t.x, t.y, t.r, 10), t.h * k, t.r * 0.45 * k, steel);
+  }
+  // bedny (čtverce otočené o 45°)
+  const wood = col('#6b4426');
+  for (const b of FACTORY_CRATES) {
+    const q = b.b / 2;
+    m.prism([P(b.x, b.y - q * 1.41), P(b.x + q * 1.41, b.y), P(b.x, b.y + q * 1.41), P(b.x - q * 1.41, b.y)], b.z * k, b.b * k, wood, wood);
+  }
+  const [sx, sy] = P(st.x, st.y);
+  return { i, x: sx, y: sy - sh, s: 1.5 * k };
+}
+
+/**
+ * Palác hlavního města na hexu se středem (x, y), zmenšený o k (rozměry z PALACE jako ve 2D): vzadu vysoká věž
+ * se zlatou korunou z cimbuří a velkým praporem, před ní palác se střechou v barvě vlastníka, po stranách dvě věže.
+ */
+function addPalace(m, i, x, y, k, owner, flags) {
+  const { tower: t, hall: h, flanks, flankR, flankH } = PALACE, c45 = Math.SQRT1_2;
+  const P = (px, py) => [x + px * k, y + py * k];
+  const [tx, ty] = P(t.x, t.y), tH = t.h * k;
+  const rot = (u, v) => [tx + (u - v) * c45 * k, ty + (u + v) * c45 * k];
+  const square = (px, py, b) => [rot(px, py), rot(px + b, py), rot(px + b, py + b), rot(px, py + b)];
+  const hw = t.w / 2, foot = square(-hw, -hw, t.w);
+  const plaster = col(PALACE_WALL), gold = col(GOLD), dark = col('#3a3440');
+  m.prism(foot, 0, tH, plaster, plaster);
+  for (const [p0, p1] of [[foot[3], foot[2]], [foot[2], foot[1]], [foot[0], foot[3]], [foot[1], foot[0]]]) {
+    const mx = (p0[0] + p1[0]) / 2 - tx, my = (p0[1] + p1[1]) / 2 - ty, ml = Math.hypot(mx, my);
+    const at = (u, z) => [p0[0] + (p1[0] - p0[0]) * u + (mx / ml) * 0.06, -(p0[1] + (p1[1] - p0[1]) * u + (my / ml) * 0.06), z * k];
+    for (const z of [4, 7.5, 10]) m.poly([at(0.4, z), at(0.6, z), at(0.6, z + 1.3), at(0.4, z + 1.3)], dark, [mx, -my, 0]);
+  }
+  // zlatá koruna: obruč a hroty v rozích a uprostřed stran
+  const e = 0.35, o = hw + e;
+  m.prism(square(-o, -o, t.w + 2 * e), tH, 0.7 * k, gold, gold);
+  for (const [mx, my, b] of crownSpikes(o)) m.pyramid(square(mx, my, b), tH + 0.7 * k, t.crown * k, gold);
+  flags.push({ x: tx, y: ty, z: tH + 0.7 * k, color: owner, ph: hash(i) * 6, k: 0.9 * k });
+  const [hx, hy] = P(h.x, h.y);
+  addHouse(m, { w: h.w * k, d: h.d * k, h: h.h * k, roof: h.roof * k, turn: false, wall: PALACE_WALL, door: true }, hx, hy, owner);
+  const stone = col(WALL_TOP), side = col(STONE_SIDE), merlon = col(MERLON_TOP);
+  for (const [fx, fy] of flanks) {
+    const [cx, cy] = P(fx, fy);
+    const hex = (r) => Array.from({ length: 6 }, (_, n) => [cx + (CORNERS[n][0] * r * k) / S, cy + (CORNERS[n][1] * r * k) / S]);
+    m.prism(hex(flankR), 0, flankH * k, stone, side);
+    m.prism(hex(flankR + 0.45), flankH * k, k, merlon, side);
+    m.pyramid(hex(flankR + 0.6), (flankH + 1) * k, ROOF_H * k, owner);
+  }
+}
+
+/** Město: náměstí s lemem v barvě vlastníka a cestami, domky, kostel s věží a stromy (rozvržení z cityLayoutFit). U hlavního města palác. */
+function addCity(m, host, i, color, flags) {
   const owner = col(color), roof = col(mixHex(CITY_ROOF, color, CITY_ROOF_MIX));
   const parts = host.cityParts(i);
   const ground = host.cityGround(i, parts);
@@ -247,11 +405,13 @@ function addCity(m, host, i, color) {
     const t = k / 8;
     return [0, 1].map((j) => (1 - t) ** 2 * p0[j] + 2 * (1 - t) * t * p1[j] + t * t * p2[j]);
   });
-  for (const { h, x, y } of parts) {
+  for (const { h, x, y, palace } of parts) {
+    if (palace) continue; // nádvoří paláce zůstává bez cesty
     if (h % 2) strip(quad([x - S * 0.8, y + S * 0.3], [x, y - S * 0.05], [x + S * 0.8, y + S * 0.2]));
     else strip(quad([x - S * 0.75, y + S * 0.05], [x + S * 0.1, y + S * 0.35], [x + S * 0.78, y - S * 0.05]));
   }
 
+  for (const part of parts) if (part.palace) addPalace(m, i, part.x, part.y, part.palace, owner, flags);
   for (const part of parts) for (const it of part.items) {
     const cx = part.x + it.x * S, cy = part.y + it.y * S;
     if (it.k === 'tree') { addTree(m, cx, cy, it.r); continue; }
@@ -310,6 +470,7 @@ export class Scene3D {
     this.flagMesh.frustumCulled = false;
     this.scene.add(this.flagMesh);
     this.flags = [];
+    this.smoke = []; // vrcholy komínů továren { i, x, y, s }; kouř kreslí 2D vrstva
     this.fp = undefined;
     this.sig = null;
     this.shown = false;
@@ -372,7 +533,7 @@ export class Scene3D {
     let s = 2166136261;
     const add = (v) => { s = Math.imul(s ^ v, 16777619); };
     if (fortLv) for (let i = 0; i < fortLv.length; i++) if (fortLv[i]) { add(i); add(fortLv[i]); add(G.owner[i]); }
-    for (const b of G.buildingList) if (b.b === BUILDINGS.fort.id || isCityId(b.b)) { add(b.i); add(b.b); add(G.owner[b.i]); }
+    for (const b of G.buildingList) if (IN_3D(b.b)) { add(b.i); add(b.b); add(G.owner[b.i]); }
     for (const p of G.players) add(parseInt(p.color.slice(1), 16));
     return s >>> 0;
   }
@@ -385,6 +546,7 @@ export class Scene3D {
     for (const o of [this.solid, this.lines]) if (o) { this.scene.remove(o); o.geometry.dispose(); }
     this.solid = this.lines = null;
     this.flags = [];
+    this.smoke = [];
     if (!this.ground) {
       // průhledná zem, na kterou dopadají stíny
       this.ground = new THREE.Mesh(new THREE.PlaneGeometry(h.worldW, h.worldH), new THREE.ShadowMaterial({ opacity: 0.3 }));
@@ -401,10 +563,11 @@ export class Scene3D {
       if (c) this.flags.push({ x: f.x, y: f.y + WALL_H, z: WALL_H, color: col(c), ph: f.ph, k: 1 });
     }
     for (const { i, b } of G.buildingList) {
-      if (b !== BUILDINGS.fort.id && !isCityId(b)) continue;
+      if (!IN_3D(b)) continue;
       const o = G.owner[i], [x, y] = h.center(i), c = o >= 0 ? G.players[o].color : '#888888';
       if (b === BUILDINGS.fort.id) addFort(m, i, x, y, col(c), this.flags);
-      else addCity(m, h, i, c);
+      else if (b === BUILDINGS.factory.id) this.smoke.push(addFactory(m, h, i, x, y, c));
+      else addCity(m, h, i, c, this.flags);
     }
     if (!m.pos.length) return;
     this.solid = new THREE.Mesh(m.geometry(), this.solidMat);

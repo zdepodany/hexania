@@ -24,13 +24,18 @@ export const BUILDINGS = {
   factory: { id: 4, name: 'Továrna', acc: 'továrnu', icon: '🏭', baseCost: 240, grow: 0.85, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
   // Nestaví se, vzniká vylepšením vojenské základny (jen když host zapnul atomovky)
   silo: { id: 5, name: 'Raketové silo', icon: '\uE001', baseCost: 0, grow: 0, upgrade: true, desc: 'Vylepšená vojenská základna: nevyrábí vojáky ani nebrání okolí, ale uchovává a odpaluje atomovku.' },
+  // Nestaví se: vzniká na startu hráče a zůstává na místě i po dobytí (nejde prodat)
+  capital: { id: 7, name: 'Hlavní město', icon: '👑', baseCost: 0, grow: 0, fixed: true, desc: 'Zabírá start a 6 hexů kolem něj. Nejde prodat a do vzdálenosti 1 kolem něj se nedá nic postavit. Dá se obehnat hradbami.' },
 };
 // Znaky z privátní oblasti Unicode: klíče pro vlastní ikony (klient je v textu nahradí SVG), nikdy se nezobrazí jako emoji
 export const GLYPH = { nuke: '\uE002', anti: '\uE003' };
-export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory', 'silo', 'city'];
+export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory', 'silo', 'city', 'capital', 'capital'];
 // Město s hradbami má vlastní id (6), počítá se ale jako město; hradby kryjí jeho 3 hexy jako vojenská základna.
 export const CITY_WALLED_ID = 6;
 export const isCityId = (b) => b === 1 || b === CITY_WALLED_ID;
+// Hlavní město s hradbami má id 8; hradby kryjí všech jeho 7 hexů jako vojenská základna.
+export const CAPITAL_ID = 7, CAPITAL_WALLED_ID = 8;
+export const isCapitalId = (b) => b === CAPITAL_ID || b === CAPITAL_WALLED_ID;
 
 // Zajímavá místa: generují se s mapou, nedají se postavit ani zbořit a patří tomu, kdo drží jejich hex.
 export const SITES = {
@@ -70,6 +75,7 @@ export const R = {
   MAX_PER_HEX: 10,
   CITY_MAX: 300,
   CITY_WALL_COST: 150, // zlato za hradby kolem města
+  CAPITAL_WALL_COST: 300, // zlato za hradby kolem hlavního města (7 hexů)
   CITY_GOLD: 1, // zlata za sekundu z každého zásobovaného města
   PORT_GOLD: 1, // zlata za sekundu z každého zásobovaného přístavu
   INTEREST: 0.0025, // úrok z vojáků za sekundu (odměna za šetření)
@@ -400,6 +406,8 @@ export function fortCovered(i, owner, building, nb, site) {
   let n = site && site[i] === SITES.pass.id ? 1 : 0;
   if (building[i] === 2) n++;
   if (wallAnchor(i, nb, building) >= 0) n++; // hradby města kryjí jeho 3 hexy
+  const cap = capitalOf(i, nb, building, null, site);
+  if (cap >= 0 && building[cap] === CAPITAL_WALLED_ID && owner[cap] === o) n++; // hradby hlavního města kryjí jeho hexy
   // základna ve vzdálenosti 2 je dosažitelná přes víc sousedů; každou počítáme jen jednou
   const seen = [];
   for (let d = 0; d < 6; d++) {
@@ -502,6 +510,59 @@ export function wallAnchor(i, nb, building) {
   return a >= 0 && building[a] === CITY_WALLED_ID ? a : -1;
 }
 
+/** Hexy hlavního města se středem `i`: střed a jeho sousedé kromě moře a zajímavých míst. */
+export function capitalFootprint(i, nb, terrain, site) {
+  const fp = [i];
+  for (let d = 0; d < 6; d++) {
+    const n = nb[i * 6 + d];
+    if (n >= 0 && terrain[n] !== T.WATER && !(site && site[n])) fp.push(n);
+  }
+  return fp;
+}
+
+/**
+ * Střed hlavního města, ke kterému hex `j` patří (sám střed nebo jeho soused z capitalFootprint), jinak -1.
+ * `terrain` smí být null, když je jisté, že `j` je pevnina.
+ */
+export function capitalOf(j, nb, building, terrain, site) {
+  if (isCapitalId(building[j])) return j;
+  if ((terrain && terrain[j] === T.WATER) || (site && site[j])) return -1;
+  for (let d = 0; d < 6; d++) {
+    const n = nb[j * 6 + d];
+    if (n >= 0 && isCapitalId(building[n])) return n;
+  }
+  return -1;
+}
+
+/** Je hex `i` do vzdálenosti 2 od středu hlavního města (tj. v něm nebo hned vedle něj)? */
+export function nearCapital(i, nb, building) {
+  if (isCapitalId(building[i])) return true;
+  for (let d = 0; d < 6; d++) {
+    const a = nb[i * 6 + d];
+    if (a < 0) continue;
+    if (isCapitalId(building[a])) return true;
+    for (let d2 = 0; d2 < 6; d2++) {
+      const m = nb[a * 6 + d2];
+      if (m >= 0 && isCapitalId(building[m])) return true;
+    }
+  }
+  return false;
+}
+
+/** Kotva vícehexové stavby (města nebo hlavního města), na které hex `j` leží, jinak -1. */
+export function buildingAnchor(j, nb, building, terrain, site) {
+  if (isCityId(building[j]) || isCapitalId(building[j])) return j;
+  const c = capitalOf(j, nb, building, terrain, site);
+  return c >= 0 ? c : cityPartOf(j, nb, building);
+}
+
+/** Hexy stavby s kotvou `a`: 3 u města, až 7 u hlavního města, jinak jen `a`. */
+export function buildingFootprint(a, nb, building, terrain, site) {
+  if (isCapitalId(building[a])) return capitalFootprint(a, nb, terrain, site);
+  if (isCityId(building[a])) return cityFootprint(a, nb) || [a];
+  return [a];
+}
+
 /** Vojenská základna, silo a továrna smějí stát hned vedle jakékoli budovy (pravidlo odstupu se jich netýká). */
 const touchOk = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || b === BUILDINGS.silo.id;
 
@@ -509,7 +570,10 @@ const touchOk = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || 
 export function buildError(type, i, pid, owner, building, terrain, nb, gold, count, site) {
   if (!BUILDINGS[type]) return 'Neznámá budova.';
   if (BUILDINGS[type].upgrade) return 'Silo vzniká vylepšením vojenské základny.';
+  if (BUILDINGS[type].fixed) return 'Hlavní město se nestaví.';
   if (i < 0 || owner[i] !== pid) return 'Stavět můžeš jen na svém území.';
+  if (capitalOf(i, nb, building, terrain, site) >= 0) return 'Tady stojí hlavní město.';
+  if (nearCapital(i, nb, building)) return 'Hned vedle hlavního města se stavět nedá.';
   if (building[i] || cityPartOf(i, nb, building) >= 0) return 'Tady už budova stojí.';
   if (terrain[i] === T.CRATER) return 'V kráteru se stavět nedá. Nejdřív ho vyčisti.';
   if (site && site[i]) return `Tady je ${SITES[SITE_BY_ID[site[i]]].name.toLowerCase()}, stavět se tu nedá.`;
@@ -529,6 +593,7 @@ export function buildError(type, i, pid, owner, building, terrain, nb, gold, cou
       if (h === i) continue;
       if (owner[h] !== pid || terrain[h] === T.WATER) return 'Město zabírá 3 hexy a všechny musí být tvoje.';
       if (building[h] || cityPartOf(h, nb, building) >= 0) return 'Tady už budova stojí.';
+      if (nearCapital(h, nb, building)) return 'Hned vedle hlavního města se stavět nedá.';
       if (terrain[h] === T.CRATER) return 'V kráteru se stavět nedá. Nejdřív ho vyčisti.';
       if (site && site[h]) return `Tady je ${SITES[SITE_BY_ID[site[h]]].name.toLowerCase()}, stavět se tu nedá.`;
     }
