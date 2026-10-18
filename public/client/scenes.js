@@ -1,6 +1,6 @@
 import { rgb } from './render.js';
 
-// Budovy na mapě jako malé scény na šestiúhelníkovém podstavci (město, základna, silo,
+// Budovy na mapě jako malé scény na šestiúhelníkovém podstavci (město, základna,
 // přístav, továrna). Všechno se vejde dovnitř hexu, hranice hexu zůstává čistá.
 // Scéna se kreslí jednou do plátna pro čtveřici typ + varianta + barva vlastníka + velikost
 // a dál se jen kopíruje (Renderer.drawScene); kouř a blikající světla kreslí renderer živě
@@ -397,102 +397,6 @@ function tent(g, x, y, w, color, lw) {
   poly(g, [[x - w / 2, y], [x + w / 2, y], [x, y - h]]);
   g.fillStyle = '#3a2a1c';
   poly(g, [[x - w * 0.12, y], [x + w * 0.12, y], [x, y - h * 0.5]]);
-}
-
-// ------------------------------------------------------------------ raketové silo
-
-function drawSilo(g, color, lw) {
-  const conc = '#a9adb2';
-  pedestal(g, color, '#9da2a7', lw, () => {
-    // betonové desky
-    g.strokeStyle = 'rgba(60,64,70,0.35)';
-    g.lineWidth = 0.012;
-    g.beginPath();
-    for (let k = -0.8; k <= 0.8; k += 0.27) { g.moveTo(k, -1); g.lineTo(k + 0.3, 1); g.moveTo(-1, k); g.lineTo(1, k - 0.1); }
-    g.stroke();
-  });
-  // řídicí bunkr s radarem vzadu vlevo
-  const bk = box(g, { x: -0.38, y: -0.12, w: 0.32, h: 0.13, d: 0.2 }, conc, lw);
-  g.fillStyle = color;
-  g.beginPath(); g.rect(bk.L + 0.03, bk.T + 0.05, 0.26, 0.03); g.fill();
-  g.fillStyle = '#ffd36b';
-  g.strokeStyle = OUT;
-  g.lineWidth = lw * 0.7;
-  g.beginPath(); g.rect(-0.47, bk.T + 0.025, 0.05, 0.022); g.rect(-0.39, bk.T + 0.025, 0.05, 0.022); g.fill(); g.stroke();
-  const rx = -0.36 + bk.dx / 2, ry = bk.T + bk.dy / 2;
-  g.lineWidth = lw;
-  g.beginPath(); g.moveTo(rx, ry); g.lineTo(rx, ry - 0.1); g.stroke();
-  g.fillStyle = '#e8ecf1';
-  g.beginPath(); g.ellipse(rx - 0.01, ry - 0.15, 0.11, 0.06, -0.5, 0, Math.PI * 2); g.fill(); g.stroke();
-  g.fillStyle = '#b8c0ca';
-  g.beginPath(); g.ellipse(rx - 0.005, ry - 0.148, 0.07, 0.035, -0.5, 0, Math.PI * 2); g.fill();
-
-  // šachta: výstražný prstenec, otevřená vrata
-  const hx = 0.04, hy = 0.32, hr = 0.28;
-  g.fillStyle = '#2b2d31';
-  g.strokeStyle = OUT;
-  g.lineWidth = lw;
-  g.beginPath(); g.ellipse(hx, hy, hr, hr * 0.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-  g.save();
-  g.beginPath(); g.ellipse(hx, hy, hr, hr * 0.5, 0, 0, Math.PI * 2); g.ellipse(hx, hy, hr * 0.78, hr * 0.39, 0, 0, Math.PI * 2, true); g.clip();
-  g.fillStyle = '#f2c230';
-  g.fillRect(hx - hr, hy - hr, hr * 2, hr * 2);
-  g.strokeStyle = '#1d1a16';
-  g.lineWidth = 0.035;
-  g.beginPath();
-  for (let k = -0.5; k < 0.6; k += 0.08) { g.moveTo(hx + k, hy - hr); g.lineTo(hx + k + 0.12, hy + hr); }
-  g.stroke();
-  g.restore();
-  g.fillStyle = '#121316';
-  g.beginPath(); g.ellipse(hx, hy, hr * 0.74, hr * 0.37, 0, 0, Math.PI * 2); g.fill();
-  // odsunutá víka
-  g.fillStyle = conc;
-  g.strokeStyle = OUT;
-  g.lineWidth = lw;
-  poly(g, [[hx - hr - 0.12, hy - 0.02], [hx - hr + 0.04, hy - 0.1], [hx - hr + 0.06, hy + 0.06], [hx - hr - 0.1, hy + 0.12]]);
-  poly(g, [[hx + hr - 0.03, hy + 0.1], [hx + hr + 0.13, hy + 0.04], [hx + hr + 0.15, hy + 0.18], [hx + hr - 0.01, hy + 0.24]]);
-
-  // obslužná věž (příhradová) vpravo za raketou
-  const tx = 0.24, ty = 0.18, th = 0.66;
-  g.strokeStyle = '#7a2a22';
-  g.lineWidth = Math.max(lw, 0.025);
-  g.beginPath();
-  g.moveTo(tx, ty); g.lineTo(tx, ty - th); g.moveTo(tx + 0.1, ty - 0.04); g.lineTo(tx + 0.1, ty - th - 0.04);
-  for (let k = 0; k < 5; k++) {
-    const y0 = ty - k * th / 5, y1 = ty - (k + 1) * th / 5;
-    g.moveTo(tx, y0); g.lineTo(tx + 0.1, y1 - 0.04); g.moveTo(tx, y1); g.lineTo(tx + 0.1, y1 - 0.04);
-  }
-  g.stroke();
-  g.strokeStyle = '#d1493a';
-  g.lineWidth = Math.max(lw * 0.6, 0.012);
-  g.stroke();
-
-  // raketa vysunutá ze šachty
-  const mx = hx, base = hy, top = -0.48, rw = 0.075;
-  g.fillStyle = '#121316';
-  g.beginPath(); g.ellipse(mx, base, rw * 1.4, rw * 0.55, 0, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = OUT;
-  g.lineWidth = lw;
-  const body = g.createLinearGradient(mx - rw, 0, mx + rw, 0);
-  body.addColorStop(0, '#ffffff'); body.addColorStop(0.5, '#e3e7ec'); body.addColorStop(1, '#a8b0ba');
-  g.fillStyle = body;
-  g.beginPath(); g.rect(mx - rw, top, rw * 2, base - top); g.fill(); g.stroke();
-  g.fillStyle = color;
-  g.beginPath(); g.rect(mx - rw, top + 0.2, rw * 2, 0.06); g.fill(); g.stroke();
-  g.fillStyle = '#e5484d';
-  poly(g, [[mx - rw, top], [mx + rw, top], [mx + rw * 0.4, top - 0.12], [mx, top - 0.17], [mx - rw * 0.4, top - 0.12]]);
-  // ramena věže k raketě
-  g.strokeStyle = '#7a2a22';
-  g.lineWidth = Math.max(lw, 0.02);
-  g.beginPath(); g.moveTo(tx, -0.1); g.lineTo(mx + rw, -0.1); g.moveTo(tx, -0.3); g.lineTo(mx + rw, -0.3); g.stroke();
-
-  // výstražná světla a plot vpředu
-  g.strokeStyle = '#5a5f66';
-  g.lineWidth = Math.max(lw * 0.8, 0.015);
-  g.beginPath();
-  g.moveTo(-0.62, 0.3); g.lineTo(-0.3, 0.62); g.moveTo(0.62, 0.3); g.lineTo(0.42, 0.62);
-  for (const [x, y] of [[-0.62, 0.3], [-0.46, 0.46], [-0.3, 0.62], [0.62, 0.3], [0.52, 0.46], [0.42, 0.62]]) { g.moveTo(x, y); g.lineTo(x, y - 0.08); }
-  g.stroke();
 }
 
 // ------------------------------------------------------------------ přístav
@@ -1028,7 +932,6 @@ function drawPass(g, color, lw) {
 const SCENES = {
   city: { n: CITY_VARIANTS, draw: (g, v, c, lw) => drawCity(g, v, c, lw), fx: (v) => CITY[v].fx },
   fort: { n: 1, draw: (g, v, c, lw) => drawFort(g, c, lw), fx: () => NO_FX },
-  silo: { n: 1, draw: (g, v, c, lw) => drawSilo(g, c, lw), fx: () => ({ smoke: [], lights: [{ x: 0.29, y: -0.54 }] }) },
   port: { n: 1, draw: (g, v, c, lw) => drawPort(g, c, lw), fx: () => NO_FX },
   factory: {
     n: 1, draw: (g, v, c, lw) => drawFactory(g, c, lw),

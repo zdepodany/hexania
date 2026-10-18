@@ -294,7 +294,7 @@ export class GLRenderer extends Renderer {
     this.terrainLayer = null;
   }
 
-  /** Terén se změnil (kráter, vyčištění): překreslit ho do 2D plátna a nahrát jako novou texturu. */
+  /** Terén se změnil : překreslit ho do 2D plátna a nahrát jako novou texturu. */
   refreshTerrain() {
     if (!this.gl) return super.refreshTerrain();
     const gl = this.gl;

@@ -1,5 +1,5 @@
 import {
-  GLYPH, T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
+  T, TERRAIN, BUILDINGS, BUILDING_BY_ID, SITES, SITE_BY_ID, R, PLAYER_COLORS, SPEEDS, PERSONALITIES,
   attackRate, clashSlow, frontPriority, frontJitter, frontSegments, nearestSegment, regionSegments, attackAnchor, attackHome, inAxis, axisPriority, axisCostMult, buildCost, sellValue, isCityId, CITY_WALLED_ID, isCapitalId, CAPITAL_ID, CAPITAL_WALLED_ID, capitalOf, hexCost, production, goldRate, troopRate, maxTroops, boatCapacity, landingMult, computeRegions, defTarget, fortCovered, buildError, siegeTime, landReachable, boatRoute,
 } from '../shared/rules.js';
 import { buildNeighbors, hexDist, hexesWithin } from '../shared/hex.js';
@@ -100,8 +100,6 @@ export class Game {
     this.nextId = 1;
     this.changes = [];
     this.bchanges = [];
-    this.tchanges = []; // změny terénu (krátery, čištění): [hex, terén, …]
-    this.nukes = []; // atomovky ve vzduchu: { id, o, i: cíl, from: silo, end: čas dopadu }
     this.result = null;
     // Průběh hry pro graf na konci: časy vzorků a pro každého hráče území, produkce a vojáci
     this.history = { t: [], p: this.players.map(() => ({ l: [], pr: [], tr: [] })) };
@@ -114,14 +112,14 @@ export class Game {
     const id = this.players.length;
     this.players.push({
       id, name, color, bot, personality,
-      alive: true, spawn: -1, capital: -1, missile: 0, nukerUntil: 0, // missile: 0 nic, 1 atomovka, 2 protiraketa ready: bot, away: false,
+      alive: true, spawn: -1, capital: -1, ready: bot, away: false,
       troops: R.START_TROOPS, // součet posádek oblastí (ve hře ho udržuje addTroops a přepočet oblastí)
       seat: -1, regs: [], // provizorní nebo skutečné hlavní město ze zásobování; oblasti hráče
       gold: R.START_GOLD, def: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
       cutIncome: 0, cutCounts: { city: 0, fort: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
-      counts: { city: 0, fort: 0, port: 0, factory: 0, silo: 0 },
+      counts: { city: 0, fort: 0, port: 0, factory: 0 },
       sites: { mine: 0, shrine: 0, pass: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
       pacts: new Map(), pactReqs: new Set(), // pakt: hráč -> konec platnosti (Infinity = nevypovězen)
@@ -605,7 +603,6 @@ export class Game {
       for (const at of [...this.attacks.values()]) if (!at.dead) this.processAttack(at);
       this.fronts.clear(); // příkazy hráčů a botů mezi ticky musí vidět aktuální frontu
       this.moveBoats();
-      this.updateNukes();
       for (const p of this.players) if (p.bot && p.alive) botThink(this, p);
       if (this.time >= this.nextSample) { this.recordHistory(); this.nextSample += R.HISTORY_S; }
       if (this.tickCount % 4 === 0) { this.expirePacts(); this.checkVictory(); }
@@ -1044,169 +1041,6 @@ export class Game {
     this.players[pid].split = s;
   }
 
-  // ---------------------------------------------------------------- atomovky
-
-  nukesOn() { return this.settings.nukes === 'on'; }
-
-  /** Zásobovaná sila hráče (odříznutá nesmí střílet). */
-  silosOf(p) {
-    const out = [];
-    for (let i = 0; i < this.N; i++) if (this.building[i] === BUILDINGS.silo.id && this.owner[i] === p.id && !this.cut[i]) out.push(i);
-    return out;
-  }
-
-  setTerrain(i, t) {
-    const o = this.owner[i];
-    if (o >= 0) this.players[o].incomeSum += TERRAIN[t].income - TERRAIN[this.terrain[i]].income;
-    this.terrain[i] = t;
-    this.tchanges.push(i, t);
-    this.regionsDirty = true;
-  }
-
-  /** Vojenskou základnu vylepší na raketové silo. */
-  upgradeSilo(pid, i) {
-    if (this.phase !== 'play') return this.err(pid, 'Hra ještě nezačala.');
-    if (!this.nukesOn()) return this.err(pid, 'Atomovky nejsou v této hře zapnuté.');
-    const p = this.players[pid];
-    if (!p.alive) return;
-    if (i < 0 || i >= this.N || this.owner[i] !== pid || this.building[i] !== BUILDINGS.fort.id) return this.err(pid, 'Silo vznikne jen vylepšením tvé vojenské základny.');
-    if (p.gold < R.NUKE_UPGRADE_COST) return this.err(pid, `Potřebuješ ${R.NUKE_UPGRADE_COST} zlata.`);
-    p.gold -= R.NUKE_UPGRADE_COST;
-    this.building[i] = BUILDINGS.silo.id;
-    p.counts.fort--; p.counts.silo++;
-    this.regionsDirty = true;
-    this.bchanges.push(i, BUILDINGS.silo.id);
-    this.event(pid, `${BUILDINGS.silo.icon} Základna vylepšena na raketové silo.`, 'good');
-  }
-
-  /** Koupí atomovku (nebo protiraketu) do zásoby; v zásobě je jen jedna věc. */
-  armNuke(pid, anti = false) {
-    if (this.phase !== 'play') return this.err(pid, 'Hra ještě nezačala.');
-    if (!this.nukesOn()) return this.err(pid, 'Atomovky nejsou v této hře zapnuté.');
-    const p = this.players[pid];
-    if (!p.alive) return;
-    if (p.missile) return this.err(pid, 'V silech už máš raketu v zásobě.');
-    if (!this.silosOf(p).length) return this.err(pid, 'Potřebuješ zásobované raketové silo.');
-    const cost = anti ? R.ANTI_COST : R.NUKE_COST;
-    if (p.gold < cost) return this.err(pid, `${anti ? 'Protiraketa' : 'Atomovka'} stojí ${cost} zlata.`);
-    p.gold -= cost;
-    p.missile = anti ? 2 : 1;
-    this.event(pid, anti ? `${GLYPH.anti} Protiraketa je připravená.` : `${GLYPH.nuke} Atomovka je připravená k odpálení.`, 'good');
-  }
-
-  /** Protiraketa ze sila v dosahu cíle sestřelí cizí atomovku s pravděpodobností ANTI_CHANCE. */
-  intercept(pid, id) {
-    if (this.phase !== 'play') return;
-    const p = this.players[pid];
-    if (!p.alive) return;
-    if (p.missile !== 2) return this.err(pid, 'Nemáš protiraketu.');
-    const n = this.nukes.find((x) => x.id === id);
-    if (!n) return this.err(pid, 'Ta raketa už dopadla.');
-    if (n.o === pid) return this.err(pid, 'Vlastní raketu sestřelit nejde.');
-    if (!this.silosOf(p).some((s) => hexDist(s, n.i, this.w) <= R.NUKE_RANGE)) return this.err(pid, 'Cíl té rakety je mimo dosah tvých sil.');
-    p.missile = 0;
-    const by = this.players[n.o];
-    if (Math.random() < R.ANTI_CHANCE) {
-      this.nukes = this.nukes.filter((x) => x !== n);
-      this.event(null, `${GLYPH.anti} ${p.name} sestřelil atomovku hráče ${by.name}!`, 'big');
-    } else {
-      this.event(null, `${GLYPH.anti} Protiraketa hráče ${p.name} atomovku hráče ${by.name} minula!`, 'danger');
-    }
-  }
-
-  launchNuke(pid, idx) {
-    if (this.phase !== 'play') return this.err(pid, 'Hra ještě nezačala.');
-    if (!this.nukesOn()) return this.err(pid, 'Atomovky nejsou v této hře zapnuté.');
-    const p = this.players[pid];
-    if (!p.alive) return;
-    if (!p.missile) return this.err(pid, 'Nemáš atomovku. Kup ji v raketovém silu.');
-    if (!(idx >= 0 && idx < this.N) || this.terrain[idx] === T.WATER) return this.err(pid, 'Cílem musí být pevnina.');
-    let from = -1, best = Infinity;
-    for (const s of this.silosOf(p)) {
-      const d = hexDist(s, idx, this.w);
-      if (d < best) { best = d; from = s; }
-    }
-    if (from < 0) return this.err(pid, 'Žádné tvé silo teď není zásobované.');
-    if (best > R.NUKE_RANGE) return this.err(pid, `Cíl je mimo dosah (${R.NUKE_RANGE} hexů od sila).`);
-    const area = hexesWithin(idx, R.NUKE_RADIUS, this.nb).filter((i) => this.terrain[i] !== T.WATER);
-    const victims = new Set();
-    for (const i of area) {
-      const q = this.owner[i];
-      if (q >= 0 && q !== pid) victims.add(q);
-    }
-    for (const q of victims) {
-      const peace = this.peaceReason(pid, q);
-      if (peace) return this.err(pid, `Výbuch by zasáhl hráče ${this.players[q].name}. ${peace}`);
-    }
-    for (const q of victims) this.checkBetrayal(pid, q);
-    p.missile = 0;
-    p.nukerUntil = this.time + R.NUKER_S;
-    this.nukes.push({ id: this.nextId++, o: pid, i: idx, from, end: this.time + R.NUKE_FLIGHT_S });
-    this.event(null, `${GLYPH.nuke} ${p.name} odpálil atomovku! Dopadne za ${R.NUKE_FLIGHT_S} s.`, 'big');
-    for (const q of victims) this.event(q, `${GLYPH.nuke} Atomovka míří na tvé území!`, 'danger');
-  }
-
-  updateNukes() {
-    if (!this.nukes.length) return;
-    // naváděcí silo padlo nebo bylo zničeno → raketa se zřítí bez výbuchu
-    const lost = this.nukes.filter((n) => this.building[n.from] !== BUILDINGS.silo.id || this.owner[n.from] !== n.o);
-    if (lost.length) {
-      this.nukes = this.nukes.filter((n) => !lost.includes(n));
-      for (const n of lost) this.event(null, `${GLYPH.anti} Silo hráče ${this.players[n.o].name} padlo – jeho atomovka se zřítila bez výbuchu.`, 'big');
-    }
-    const due = this.nukes.filter((n) => n.end <= this.time);
-    if (!due.length) return;
-    this.nukes = this.nukes.filter((n) => n.end > this.time);
-    for (const n of due) this.detonate(n);
-  }
-
-  /** Výbuch: hexy v okruhu ztratí majitele i budovy a změní se v kráter. Hlavní města (všech 7 hexů) zůstanou stát. */
-  detonate(n) {
-    const lost = new Map();
-    let buildings = 0;
-    for (const i of hexesWithin(n.i, R.NUKE_RADIUS, this.nb)) {
-      if (this.terrain[i] === T.WATER || capitalOf(i, this.nb, this.building, this.terrain, this.site) >= 0) continue;
-      const o = this.owner[i];
-      if (this.building[i]) buildings++;
-      if (o >= 0) { lost.set(o, (lost.get(o) || 0) + 1); this.loseDefender(i, R.NUKE_TROOP_LOSS); }
-      this.setOwner(i, -1);
-      this.setTerrain(i, T.CRATER);
-    }
-    for (const [o, k] of lost) {
-      this.event(o, `${GLYPH.nuke} Atomovka zničila ${k} tvých hexů!`, 'danger');
-    }
-    const total = [...lost.values()].reduce((a, b) => a + b, 0);
-    this.event(null, `${GLYPH.nuke} Atomovka hráče ${this.players[n.o].name} dopadla – zničeno ${total} hexů${buildings ? ` a ${buildings} budov` : ''}.`, 'big');
-    this.emit(null, { t: 'boom', i: n.i, r: R.NUKE_RADIUS });
-  }
-
-  /** Vyčistí kráter na pláň (jen na svém území, za zlato); `all` = i všechny souvislé vlastní krátery. */
-  cleanCrater(pid, i, all) {
-    if (this.phase !== 'play') return this.err(pid, 'Hra ještě nezačala.');
-    const p = this.players[pid];
-    if (!p.alive) return;
-    if (!(i >= 0 && i < this.N) || this.terrain[i] !== T.CRATER || this.owner[i] !== pid) return this.err(pid, 'Vyčistit jde jen kráter na tvém území.');
-    const list = [i];
-    if (all) {
-      const seen = new Set(list);
-      for (let k = 0; k < list.length; k++) {
-        for (let d = 0; d < 6; d++) {
-          const m = this.nb[list[k] * 6 + d];
-          if (m >= 0 && !seen.has(m) && this.terrain[m] === T.CRATER && this.owner[m] === pid) { seen.add(m); list.push(m); }
-        }
-      }
-    }
-    let n = 0;
-    for (const h of list) {
-      if (p.gold < R.CLEAN_COST) break;
-      p.gold -= R.CLEAN_COST;
-      this.setTerrain(h, T.PLAINS);
-      n++;
-    }
-    if (!n) return this.err(pid, `Vyčištění stojí ${R.CLEAN_COST} zlata na hex.`);
-    this.event(pid, `Vyčištěno ${n} ${n === 1 ? 'hex' : n < 5 ? 'hexy' : 'hexů'} – z kráteru je zase pláň.`, 'good');
-  }
-
   // ---------------------------------------------------------------- diplomacie
 
   proposeAlly(a, b) {
@@ -1432,12 +1266,7 @@ export class Game {
       case 'pactDecline': return this.declinePact(pid, m.p | 0);
       case 'unpact': return this.cancelPact(pid, m.p | 0);
       case 'donate': return this.donate(pid, m.p | 0, m.k, m.pct);
-      case 'silo': return this.upgradeSilo(pid, m.i | 0);
       case 'walls': return this.buildWalls(pid, m.i | 0);
-      case 'arm': return this.armNuke(pid, m.k === 'anti');
-      case 'intercept': return this.intercept(pid, m.id | 0);
-      case 'nuke': return this.launchNuke(pid, m.i | 0);
-      case 'clean': return this.cleanCrater(pid, m.i | 0, !!m.all);
     }
   }
 
@@ -1487,13 +1316,12 @@ export class Game {
     const penalty = this.capLost(p) ? R.CAPITAL_LOSS_PROD : 1;
     return {
       id: p.id, alive: p.alive, sp: p.spawn, cap: p.capital, rd: p.ready, aw: p.away,
-      cl: this.capLost(p) ? 1 : 0, ms: p.missile,
+      cl: this.capLost(p) ? 1 : 0,
       tr: Math.floor(p.troops), rg: p.regs.flatMap((r) => [r.id, Math.floor(r.troops)]), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
       s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * penalty, ba: this.activeBases(p) * penalty, ci: (p.counts.city - p.cutCounts.city) * penalty, po: (p.counts.port - p.cutCounts.port) * penalty,
       al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs], oc,
       bt: p.betrayals, tu: p.traitorUntil > this.time ? Math.ceil(p.traitorUntil - this.time) : 0,
-      nu: p.nukerUntil > this.time ? Math.ceil(p.nukerUntil - this.time) : 0,
     };
   }
 
@@ -1506,8 +1334,6 @@ export class Game {
       startIn: this.phase === 'spawn' && this.startIn >= 0 ? Math.ceil(this.startIn) : -1,
       ch: withChanges ? this.changes : [],
       bch: withChanges ? this.bchanges : [],
-      tch: withChanges ? this.tchanges : [],
-      nk: this.nukes.map((n) => ({ id: n.id, o: n.o, i: n.i, f: n.from, e: Math.max(0, Math.ceil(n.end - this.time)) })),
       // kapsy jen při změně (a vždy v init): [{ o, h: hexy, to: obkličovatel | -1, end: čas kapitulace }]
       pk: !withChanges || this.pocketsDirty ? this.pockets.map((pk) => ({ o: pk.o, h: pk.hexes, to: pk.to, end: pk.end })) : undefined,
       pl: this.players.map((p) => this.playerState(p)),
@@ -1524,7 +1350,6 @@ export class Game {
     this.pocketsDirty = false;
     this.changes = [];
     this.bchanges = [];
-    this.tchanges = [];
     this.emit(null, msg);
   }
 

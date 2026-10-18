@@ -24,14 +24,13 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 const DEFAULT_SETTINGS = {
   mapSize: 'medium', mapType: 'continents', bots: 4, botLevel: 'normal',
-  speed: 'normal', winPct: 80, timeLimit: 0, nukes: 'off',
+  speed: 'normal', winPct: 80, timeLimit: 0,
 };
 const CHOICES = {
   mapSize: Object.keys(MAP_SIZES),
   mapType: ['continents', 'pangea', 'islands', 'world'],
   botLevel: ['easy', 'normal', 'hard', 'extreme'],
   speed: Object.keys(SPEEDS),
-  nukes: ['off', 'on'],
 };
 const clampInt = (v, lo, hi, def) => {
   const n = Math.round(Number(v));

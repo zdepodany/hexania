@@ -40,7 +40,7 @@ Oblasti jsou čistě funkcí `owner[]`, takže si je klient spočítá sám a se
 ### 3. Obrana
 
 - `costOf(i)` používá hustotu oblasti, ve které hex leží: `troops_r / land_r`.
-- Ztráta obránce za dobytý hex (`DEF_LOSS`), ztráty z atomovky a zajetí kapsy při kapitulaci se odečítají jen z dotčené oblasti.
+- Ztráta obránce za dobytý hex (`DEF_LOSS`), zajetí kapsy při kapitulaci se odečítají jen z dotčené oblasti.
 - Kapitulace obklíčené kapsy znamená, že její posádka přirozeně zmizí, protože je to celá oblast.
 - Bonus obrany (`def`), základny, terén a odříznutí fungují beze změny.
 

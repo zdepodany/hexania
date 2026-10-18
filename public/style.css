@@ -949,7 +949,7 @@ table.keys kbd { margin-right: 3px; }
 /* Vlastní ikony budov a míst v textu (map-icons.js) */
 .mi { width: 1.3em; height: 1.3em; vertical-align: -0.3em; }
 
-/* akce nad hexem (silo, atomovka, kráter) */
+/* akce nad hexem */
 .btn.cant { opacity: 0.55; }
 .qd-btns .short { color: var(--danger); }
 
