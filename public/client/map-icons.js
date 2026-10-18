@@ -34,10 +34,6 @@ const SVG = {
     + `<path d='M3 13 7 4.5h18L29 13z' fill='#f4ecd8' ${O}/><path d='M7 4.5h4.5L9.5 13H3zM16 4.5h4.5l2 8.5H16z' fill='#d9443a'/><path d='M3 13 7 4.5h18L29 13z' fill='none' ${O}/>`
     + `<path d='M3 13q1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0' fill='#d9443a' ${O}/>`
     + `<path d='M2 28.2h28' stroke='#141821' stroke-width='1.8' stroke-linecap='round'/>`,
-  pass: `<path d='M1.5 28L10 7l6.5 13L22 10l8.5 18z' fill='#8f8781' ${O}/>`
-    + `<path d='M6.8 15L10 7l3.4 7-1.8-1-1.6 1.6-1.4-1.4z' fill='#f4f6f9' ${O}/><path d='M19.4 15L22 10l2.8 5.4-1.6-.8-1.3 1.2-1.2-1.2z' fill='#f4f6f9' ${O}/>`
-    + `<path d='M15.8 28c-.4-2.2 1.4-3 1-5s-1.6-2-.8-3.4' fill='none' stroke='#141821' stroke-width='5.6' stroke-linecap='round'/><path d='M15.8 28c-.4-2.2 1.4-3 1-5s-1.6-2-.8-3.4' fill='none' stroke='#f0d49a' stroke-width='3.4' stroke-linecap='round'/>`
-    + `<path d='M2 28.2h28' stroke='#141821' stroke-width='1.8' stroke-linecap='round'/>`,
   crown: `<path d='M4 24.5L2.6 10.5l7 5.5L16 6l6.4 10 7-5.5-1.4 14z' fill='#f3c26b' ${O}/><path d='M4 24.5h24v3.4H4z' fill='#e5a13a' ${O}/>`
     + `<circle cx='2.6' cy='10' r='1.8' fill='#f3c26b' ${O}/><circle cx='16' cy='5.2' r='2' fill='#f3c26b' ${O}/><circle cx='29.4' cy='10' r='1.8' fill='#f3c26b' ${O}/>`
     + `<circle cx='16' cy='18.5' r='2.4' fill='#e5484d' stroke='#141821' stroke-width='1.2'/><circle cx='9.6' cy='20.4' r='1.6' fill='#4f8fc9' stroke='#141821' stroke-width='1.1'/><circle cx='22.4' cy='20.4' r='1.6' fill='#4f8fc9' stroke='#141821' stroke-width='1.1'/>`,
@@ -54,7 +50,7 @@ const SVG = {
 };
 const KEYS = {
   city: BUILDINGS.city.icon, fort: BUILDINGS.fort.icon, port: BUILDINGS.port.icon, market: BUILDINGS.market.icon,
-  mine: SITES.mine.icon, shrine: SITES.shrine.icon, pass: SITES.pass.icon, crown: '👑',
+  mine: SITES.mine.icon, shrine: SITES.shrine.icon, crown: '👑',
   // jen pro texty na mapě (Renderer.iconText)
   swords: '⚔', slow: '🐌', clash: '💥', lock: '🔒',
 };

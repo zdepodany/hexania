@@ -92,8 +92,7 @@ function partsShape(rng, maxX, maxY, w, part) {
 }
 
 /**
- * Rozmístí zajímavá místa (Uint8Array hodnot SITES.*.id). Průsmyky prorazí horský hřbet:
- * hřeben o tloušťce 1–3 hexy se změní v pláně, které z obou stran sousedí s nížinou.
+ * Rozmístí zajímavá místa (Uint8Array hodnot SITES.*.id).
  */
 function placeSites(rng, terrain, nb, w, landCount) {
   const N = terrain.length;
@@ -101,30 +100,6 @@ function placeSites(rng, terrain, nb, w, landCount) {
   const placed = [];
   const free = (i) => placed.every((j) => hexDist(i, j, w) >= SITE_MIN_DIST);
   const low = (i) => i >= 0 && terrain[i] !== T.WATER && terrain[i] !== T.MOUNTAIN;
-  const mountain = (i) => i >= 0 && terrain[i] === T.MOUNTAIN;
-  // hex hřbetu: aspoň 2 ze 4 bočních sousedů (mimo osu průchodu d) jsou hory
-  const flanked = (i, d) => {
-    let k = 0;
-    for (const s of [1, 2, 4, 5]) if (mountain(nb[i * 6 + (d + s) % 6])) k++;
-    return k >= 2;
-  };
-
-  const passes = [];
-  for (let i = 0; i < N; i++) {
-    if (!mountain(i)) continue;
-    for (let d = 0; d < 3; d++) {
-      if (!low(nb[i * 6 + (d + 3)])) continue;
-      const path = [i];
-      let cur = i;
-      while (path.length <= 3) {
-        cur = nb[cur * 6 + d];
-        if (!mountain(cur)) break;
-        path.push(cur);
-      }
-      if (path.length > 3 || !low(cur) || !path.every((j) => flanked(j, d))) continue;
-      passes.push(path);
-    }
-  }
   const pick = (list, count, place) => {
     for (let k = list.length - 1; k > 0; k--) {
       const j = Math.floor(rng() * (k + 1));
@@ -136,14 +111,6 @@ function placeSites(rng, terrain, nb, w, landCount) {
       if (place(x)) n++;
     }
   };
-  pick(passes, Math.round(landCount / 650), (path) => {
-    const mid = path[(path.length - 1) >> 1];
-    if (!free(mid)) return false;
-    for (const j of path) terrain[j] = T.PLAINS;
-    site[mid] = SITES.pass.id;
-    placed.push(mid);
-    return true;
-  });
 
   const land = [], hills = [];
   for (let i = 0; i < N; i++) {

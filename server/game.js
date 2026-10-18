@@ -120,7 +120,7 @@ export class Game {
       land: 0, incomeSum: 0,
       cutIncome: 0, cutCounts: { city: 0, fort: 0, port: 0, market: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
       counts: { city: 0, fort: 0, port: 0, market: 0 },
-      sites: { mine: 0, shrine: 0, pass: 0 },
+      sites: { mine: 0, shrine: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
       pacts: new Map(), pactReqs: new Set(), // pakt: hráč -> konec platnosti (Infinity = nevypovězen)
       offerCd: new Map(), // 'ally:q' / 'pact:q' -> do kdy nesmím hráči q poslat novou nabídku (po odmítnutí)

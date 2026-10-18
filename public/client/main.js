@@ -517,7 +517,7 @@ function onInit(m) {
   G.pid = m.you;
   G.settings = m.settings;
   G.canPause = m.canPause;
-  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, market: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, mk: 0, ba: 0, ci: 0, po: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, market: 0 }, st: { mine: 0, shrine: 0 }, mn: 0, mk: 0, ba: 0, ci: 0, po: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
   G.result = m.result;
   G.selected = -1;
   G.selHex = -1;
@@ -1179,7 +1179,7 @@ function tooltipHtml(i) {
   const bid = G.building[buildingHex(i)];
   const site = G.site[i] ? SITES[SITE_BY_ID[G.site[i]]] : null;
   const fort = fortCovered(i, G.owner, G.building, G.nb, G.site);
-  const forts = fort - (fort && G.site[i] === SITES.pass.id ? 1 : 0); // obsazený průsmyk se brání jako základna, ale není to budova
+  const forts = fort;
   if (site) h += `<div class="tt-row">${iconHTML(site.icon)} <b>${site.name}</b> – ${resChips(site.desc)}</div>`;
   if (isCapitalId(bid)) {
     const cp = G.players.find((x) => x.cap === buildingHex(i));
@@ -1257,7 +1257,7 @@ function tooltipHtml(i) {
     if (cut) mods.push('odříznuto – bez obrany a základen');
     else if (q.d) mods.push(`obrana ${chip('def', `+${q.d} %`)}`);
     if (fort && !cut) {
-      const what = [fort > forts ? 'průsmyk' : '', forts > 1 ? `${forts} základny` : forts ? 'základna' : ''].filter(Boolean).join(' + ');
+      const what = [forts > 1 ? `${forts} základny` : forts ? 'základna' : ''].filter(Boolean).join(' + ');
       mods.push(`${what} ×${num1(fortMult(fort))}`);
     }
   }

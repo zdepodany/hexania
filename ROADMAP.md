@@ -32,7 +32,7 @@ Pořadí v sekcích odpovídá odhadu poměru přínos / práce.
 - Implementace: `frontLengths` v `shared/rules.js` spočítá frontu = vlastní hexy sousedící po souši s hexem hráče, který je může napadnout. Spojenci a platný pakt o neútočení se nepočítají; příměří a vypovězený pakt ano, ať má obránce varování. Přepočítává `Game.updateFront` nejvýš 1× za s po změně vlastníků nebo diplomacie. Na plný bonus je potřeba `defNeed(front)` = 40 + 12 bodů/hex fronty. Nastřádat se dá dál až `defCap(land)` (4 body/hex území), takže body z mírového rozšiřování nepropadnou, až dojde ke kontaktu se sousedem. Bonus dál platí pro celé území. Klient: délka fronty v panelu opevnění a v tooltipu opevnění soupeře.
 
 ### S4. Zajímavá místa na mapě ✅ hotovo
-- Speciální hexy generované s mapou: zlatý důl (+zlato), svatyně (+% k maximu vojáků), průsmyk apod.
+- Speciální hexy generované s mapou: zlatý důl (+zlato), svatyně (+% k maximu vojáků) apod. (průsmyk byl později odstraněn)
 - Vytvoří jasné sporné body a přirozené cíle expanze.
 - Implementace: `placeSites` v `server/map.js` (rozestup min. 6 hexů). Zlatý důl (~1 na 320 hexů pevniny, přednostně v kopcích) dává +1,2 zlata/s mimo rozdělení produkce, v odříznuté kapse nevynáší. Svatyně (~1 na 480 hexů) +15 % k maximu vojáků. Průsmyk (~1 na 650 hexů) prorazí horský hřbet tloušťky 1–3 hexy na pláně; obsazený se brání jako pevnost (×2, přes `fortCovered`). Na místech se nedá stavět. Klient: zlaté kosočtverce s ikonou (okraj v barvě vlastníka), popis v tooltipu, počty v panelu diplomacie, hlášky o zisku/ztrátě. Boti míří útoky na místa do 6 hexů (neutrální) / 4 hexů (nepřítel) od své hranice.
 

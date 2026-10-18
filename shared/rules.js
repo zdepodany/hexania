@@ -36,9 +36,8 @@ export const isCapitalId = (b) => b === CAPITAL_ID || b === CAPITAL_WALLED_ID;
 export const SITES = {
   mine: { id: 1, name: 'Zlatý důl', icon: '⛏️', desc: '+1,2 zlata/s navíc, nezávisle na rozdělení produkce.' },
   shrine: { id: 2, name: 'Svatyně', icon: '⛩️', desc: '+15 % k maximu vojáků.' },
-  pass: { id: 3, name: 'Průsmyk', icon: '⛰️', desc: 'Jediná levná cesta přes hory. Kdo ho drží, brání ho jako vojenskou základnou (×2, sčítá se se základnami v okolí).' },
 };
-export const SITE_BY_ID = [null, 'mine', 'shrine', 'pass'];
+export const SITE_BY_ID = [null, 'mine', 'shrine'];
 
 // Povahy botů: server podle nich řídí chování, klient je jen zobrazuje.
 export const PERSONALITIES = {
@@ -87,7 +86,7 @@ export const R = {
   DENSITY_MULT: 1.4, // jak moc zdražují útok vojáci obránce (na hex)
   DEF_LOSS: 0.9, // kolik vojáků (× hustota) obránce ztratí za každý ztracený hex
   // Vojenská základna (v kódu 'fort')
-  FORT_MULT: 2, // první základna (nebo průsmyk) zdvojnásobí cenu dobytí
+  FORT_MULT: 2, // první základna zdvojnásobí cenu dobytí
   FORT_STACK: 0.5, // každá další překrývající se základna přidá +50 %
   FORT_MAX: 3, // počítají se nejvýš 3 základny (tj. max ×3)
   FORT_TROOPS: 3, // vojáků za sekundu z každé zásobované základny
@@ -378,13 +377,13 @@ export function computeRegions(owner, nb) {
 }
 
 /**
- * Kolika vojenskými základnami svého vlastníka (do vzdálenosti 2) je hex i chráněný? Obsazený průsmyk se počítá jako jedna.
+ * Kolika vojenskými základnami svého vlastníka (do vzdálenosti 2) je hex i chráněný?
  * 0 = nechráněný, takže výsledek jde používat i jako boolean.
  */
 export function fortCovered(i, owner, building, nb, site) {
   const o = owner[i];
   if (o < 0) return 0;
-  let n = site && site[i] === SITES.pass.id ? 1 : 0;
+  let n = 0;
   if (building[i] === 2) n++;
   if (wallAnchor(i, nb, building) >= 0) n++; // hradby města kryjí jeho 3 hexy
   const cap = capitalOf(i, nb, building, null, site);

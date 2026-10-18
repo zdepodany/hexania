@@ -850,96 +850,6 @@ function drawShrine(g, color, lw) {
   g.beginPath(); g.rect(tx - 0.035, ty - th + 0.02, 0.07, 0.07); g.fill(); g.stroke();
 }
 
-// ------------------------------------------------------------------ průsmyk (zajímavé místo)
-
-/** Hora se světlou a stinnou stranou a sněhovou čepicí */
-function peak(g, x0, x1, px, py, base, rock, lw) {
-  g.strokeStyle = OUT;
-  g.lineWidth = lw;
-  g.lineJoin = 'round';
-  const mid = px + (x1 - px) * 0.15;
-  g.fillStyle = shade(rock, 1.1);
-  poly(g, [[x0, base], [px, py], [mid, base]]);
-  g.fillStyle = shade(rock, 0.78);
-  poly(g, [[mid, base], [px, py], [x1, base]]);
-  // sníh: kopíruje svahy do třetiny výšky, spodní okraj zubatý
-  const k = 0.32, h = base - py;
-  const lx = px + (x0 - px) * k, rx = px + (x1 - px) * k, sy = py + h * k;
-  g.fillStyle = '#f4f6f9';
-  g.beginPath();
-  g.moveTo(px, py); g.lineTo(rx, sy);
-  g.lineTo(rx - (rx - px) * 0.3, sy - h * 0.06); g.lineTo(px + (rx - px) * 0.35, sy + h * 0.04);
-  g.lineTo(px - (px - lx) * 0.2, sy - h * 0.07); g.lineTo(lx + (px - lx) * 0.3, sy + h * 0.03); g.lineTo(lx, sy);
-  g.closePath(); g.fill(); g.stroke();
-}
-
-/** Jehličnatý strom */
-function pine(g, x, y, r, lw) {
-  g.fillStyle = 'rgba(30,22,8,0.28)';
-  g.beginPath(); g.ellipse(x + r * 0.6, y + 0.01, r * 0.9, r * 0.3, 0, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = OUT;
-  g.lineWidth = lw;
-  g.fillStyle = '#6b4a2a';
-  g.beginPath(); g.rect(x - r * 0.12, y - r * 0.5, r * 0.24, r * 0.5); g.fill(); g.stroke();
-  g.fillStyle = '#3f7a46';
-  poly(g, [[x - r * 0.75, y - r * 0.4], [x + r * 0.75, y - r * 0.4], [x, y - r * 1.6]]);
-  g.fillStyle = '#4f9254';
-  poly(g, [[x - r * 0.55, y - r * 1.0], [x + r * 0.55, y - r * 1.0], [x, y - r * 2.1]]);
-}
-
-/** Dřevěná strážní věž s jehlanovou stříškou */
-function watchtower(g, x, y, roof, lw) {
-  const t = box(g, { x, y, w: 0.13, h: 0.26, d: 0.1 }, '#a8703c', lw);
-  g.strokeStyle = shade('#a8703c', 0.6);
-  g.lineWidth = lw * 0.6;
-  g.beginPath(); g.moveTo(t.L, y); g.lineTo(t.R, t.T + 0.08); g.moveTo(t.R, y); g.lineTo(t.L, t.T + 0.08); g.stroke();
-  g.fillStyle = '#2c2a33';
-  g.strokeStyle = OUT;
-  g.lineWidth = lw * 0.7;
-  g.beginPath(); g.rect(x - 0.035, t.T + 0.025, 0.07, 0.04); g.fill(); g.stroke();
-  const ax = x + t.dx / 2, ay = t.T - 0.12 + t.dy / 2;
-  g.lineWidth = lw;
-  g.fillStyle = shade(roof, 0.75);
-  poly(g, [[t.R + 0.02, t.T + 0.01], [t.R + t.dx + 0.02, t.T + t.dy + 0.01], [ax, ay]]);
-  g.fillStyle = roof;
-  poly(g, [[t.L - 0.02, t.T + 0.01], [t.R + 0.02, t.T + 0.01], [ax, ay]]);
-  return [ax, ay];
-}
-
-function drawPass(g, color, lw) {
-  const rock = '#8f8781';
-  pedestal(g, color, '#b9ab8e', lw, () => {
-    // klikatá cesta soutěskou
-    road(g, '#e6d3a2', 0.12, () => { g.moveTo(0.06, 1); g.quadraticCurveTo(0.2, 0.62, 0.0, 0.42); g.quadraticCurveTo(-0.14, 0.24, 0.02, 0.0); });
-  });
-  // vzdálený hřbet v soutěsce
-  peak(g, -0.32, 0.36, 0.04, -0.48, 0.02, shade(rock, 0.88), lw);
-  peak(g, -0.82, -0.04, -0.4, -0.7, 0.24, rock, lw);
-  peak(g, 0.06, 0.82, 0.44, -0.56, 0.2, rock, lw);
-  pine(g, -0.66, 0.3, 0.09, lw);
-  pine(g, -0.52, 0.36, 0.08, lw);
-  pine(g, 0.66, 0.3, 0.085, lw);
-
-  // strážní brána přes cestu: dvě věže a závora
-  const roof = mix('#b9492f', color, 0.65);
-  watchtower(g, -0.18, 0.3, roof, lw);
-  const [fx, fy] = watchtower(g, 0.22, 0.3, roof, lw);
-  g.lineCap = 'round';
-  g.strokeStyle = OUT; g.lineWidth = 0.05;
-  g.beginPath(); g.moveTo(-0.1, 0.2); g.lineTo(0.15, 0.2); g.stroke();
-  g.strokeStyle = '#e8e2d6'; g.lineWidth = 0.028; g.stroke();
-  g.strokeStyle = '#d9443a'; g.setLineDash([0.04, 0.04]); g.stroke(); g.setLineDash([]);
-  if (color !== SITE_NEUTRAL) flag(g, fx, fy, 0.16, color, lw);
-
-  // balvany u cesty
-  g.strokeStyle = OUT;
-  g.lineWidth = lw;
-  g.fillStyle = shade(rock, 0.95);
-  for (const [x, y, r] of [[-0.34, 0.62, 0.06], [0.36, 0.66, 0.05], [0.28, 0.72, 0.035]]) {
-    g.beginPath(); g.ellipse(x, y - r * 0.5, r, r * 0.7, 0, 0, Math.PI * 2); g.fill(); g.stroke();
-  }
-}
-
 // ------------------------------------------------------------------ veřejné API
 
 const SCENES = {
@@ -948,7 +858,6 @@ const SCENES = {
   port: { n: 1, draw: (g, v, c, lw) => drawPort(g, c, lw), fx: () => NO_FX },
   market: { n: 1, draw: (g, v, c, lw) => drawMarket(g, c, lw), fx: () => NO_FX },
   shrine: { n: 1, draw: (g, v, c, lw) => drawShrine(g, c, lw), fx: () => NO_FX },
-  pass: { n: 1, draw: (g, v, c, lw) => drawPass(g, c, lw), fx: () => NO_FX },
   mine: {
     n: 1, draw: (g, v, c, lw) => drawMine(g, c, lw),
     fx: () => ({ smoke: [], lights: [], glints: [{ x: -0.38, y: 0.36 }, { x: 0.02, y: 0.34 }, { x: -0.44, y: -0.06 }, { x: 0.46, y: -0.17 }] }),

@@ -1006,8 +1006,7 @@ export class Renderer {
 
   /**
    * Kolika vojenskými základnami a hradbami je každý hex krytý, stejně jako fortCovered, max FORT_MAX.
-   * Obsazený průsmyk sice brání jako základna, ale nemá hradby, takže se do zón nepočítá (jinak by kolem
-   * osamoceného hexu průsmyku vyrostla hradba). Odříznutý hex základny nekryjí (hexCost je u něj ignoruje). Přepočítá se (i s cestami hradeb) jen po změně
+   * Odříznutý hex základny nekryjí (hexCost je u něj ignoruje). Přepočítá se (i s cestami hradeb) jen po změně
    * vlastníků, budov nebo kapes. Vrací true, když se úrovně změnily.
    */
   syncForts() {
