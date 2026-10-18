@@ -2145,6 +2145,7 @@ export class Renderer {
     for (const { i, s } of G.siteList) {
       const [x, y] = this.center(i);
       if (!vis(x, y)) continue;
+      if ((s === SITES.mine.id || s === SITES.shrine.id) && this.s3dOn) continue; // zlatý důl a svatyni kreslí 3D vrstva
       const o = G.owner[i];
       if (this.drawScene(ctx, SITE_BY_ID[s], i, x, y, o >= 0 ? G.players[o].color : SITE_NEUTRAL, now)) continue;
       const r = S * 0.82;

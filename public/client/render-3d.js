@@ -1,9 +1,10 @@
-// Pokus: pevnosti, města, trhy, přístavy, hradby pásem základen a prapory ve skutečném 3D přes three.js.
+// Pokus: pevnosti, města, trhy, přístavy, zlaté doly, hradby pásem základen a prapory ve skutečném 3D přes three.js.
 // Kamera zůstává stejná jako ve 2D: šikmá (oblique) projekce, kde světový bod (x, y, výška z) leží na obrazovce
 // v (x, y − z), takže modely sedí přesně tam, kde je kreslilo „nalhané 3D“. Navíc je tu opravdové světlo a stíny.
 // Souřadnice three.js: X = x, Y = −y (sever nahoru, pravotočivá soustava), Z = výška.
 import * as THREE from 'three';
-import { BUILDINGS, T, isCityId, isCapitalId } from '/shared/rules.js';
+import { BUILDINGS, SITES, T, isCityId, isCapitalId } from '/shared/rules.js';
+import { SITE_NEUTRAL } from './scenes.js';
 import { EDGE_CORNERS } from '/shared/hex.js';
 import {
   S, WALL_H, MERLON_H, WALL_3D_ZOOM, POLE_H, FLAG_W, FLAG_H, WALL_TOP, MERLON_TOP,
@@ -22,6 +23,8 @@ const FLAG_N = 5; // dílků látky praporu
 
 /** Budovy, které kreslí 3D vrstva (2D je při s3dOn vynechá). */
 const IN_3D = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.market.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b);
+/** Zajímavá místa, která kreslí 3D vrstva (2D je při s3dOn vynechá, viz Renderer.drawObjects). */
+const SITE_3D = (s) => s === SITES.mine.id || s === SITES.shrine.id;
 const col = (hex) => new THREE.Color(hex);
 // nízkopolygonová koruna stromu (jednotkový dvacetistěn, trojúhelníky za sebou)
 const ICO = new THREE.IcosahedronGeometry(1, 0).getAttribute('position').array;
@@ -89,6 +92,27 @@ class Mesher {
     for (let k = 0; k < ICO.length; k += 9) {
       const v = [0, 3, 6].map((o) => [c[0] + ICO[k + o] * r, c[1] + ICO[k + o + 1] * r, c[2] + ICO[k + o + 2] * r * 0.85]);
       this.tri(v[0], v[1], v[2], color, [v[0][0] - c[0], v[0][1] - c[1], v[0][2] - c[2]]);
+    }
+  }
+
+  /**
+   * Plášť mezi prstenci bodů [x, y, z] v herních souřadnicích (všechny stejně dlouhé, uzavřené), poslední prstenec
+   * může být jediný bod (vrchol). `c` = [x, y] osy, od které míří normály ven. `lines`: true = obrysy všech hran,
+   * 'base' = jen spodní okraj, false = žádné (zaoblené tvary jako kopec, kde by obrysy plošek ukazovaly síť).
+   */
+  loft(rings, c, color, lines = true) {
+    const W = (p) => [p[0], -p[1], p[2]];
+    for (let r = 0; r + 1 < rings.length; r++) {
+      const a = rings[r], b = rings[r + 1], n = a.length;
+      for (let k = 0; k < n; k++) {
+        const a0 = W(a[k]), a1 = W(a[(k + 1) % n]), b0 = W(b[k % b.length]), b1 = W(b[(k + 1) % b.length]);
+        const mx = (a[k][0] + a[(k + 1) % n][0]) / 2 - c[0], my = (a[k][1] + a[(k + 1) % n][1]) / 2 - c[1];
+        const out = [mx, -my, Math.hypot(mx, my) * 0.3];
+        this.tri(a0, a1, b1, color, out);
+        if (b.length > 1) this.tri(a0, b1, b0, color, out);
+        if (lines === true || (lines === 'base' && r === 0)) this.edge(a0, a1);
+        if (lines === true) this.edge(a0, b0);
+      }
     }
   }
 
@@ -537,6 +561,253 @@ function addPort(m, host, i, x, y, color, flags) {
   if (!seaWall) for (const b of PORT_BARRELS) m.prism(ngon(b.u, b.v, 0.55, 8), quayTop, 1, col('#8a5a34'), col('#8a5a34'));
 }
 
+// zlatý důl: místní souřadnice vůči středu hexu (před zmenšením kvůli hradbě)
+const MINE_HILL = { x: 0, y: -4.2, rx: 10, ry: 6, rings: [[1, 0, 0, 0], [0.7, 2.8, -0.9, -0.6], [0.4, 5, -1.7, -1.6]], peak: { x: -2.6, y: -6.4, z: 6.8 }, n: 10 };
+const MINE_CRAG = { x: 4.6, y: -5.6, rx: 3, ry: 2.2, rings: [[1, 0, 0, 0], [0.55, 3.4, -0.4, 0.3]], peak: { x: 5.2, y: -6.3, z: 5.4 }, n: 6 }; // druhý skalní výchoz
+const MINE_ROCK = ['#9a8f86', '#a39990', '#aea59b'];
+const MINE_ADIT = { w: 2.5, y0: -1.2, y1: 2.6, h: 3.3, hole: 1.25, holeH: 2.5 }; // kamenné ústí štoly
+const MINE_RAIL = { y0: 2.8, y1: 11.4, gauge: 0.9, step: 1.3 };
+const MINE_CART = { y: 7.6, w: 1.5, l: 1.4, top: 0.3, z0: 0.7, z1: 2.1 };
+const MINE_PILE = [[-6.8, 5.4, 0.95, 0], [-5.5, 5.6, 1, 0], [-6.2, 4.3, 0.9, 0], [-7.6, 4.4, 0.8, 0], [-6.2, 5, 0.85, 1]]; // x, y, r, vrstva
+const MINE_ROCKS = [[6.8, 3.4, 1.4], [8, 5.2, 0.95], [-8.4, 1.4, 0.9]]; // balvany
+const MINE_PICK = { a: [5.2, 6.6, 0], b: [6.1, 4.7, 2.7], head: 1.3 }; // krumpáč opřený o balvan
+const MINE_VEINS = [[1, 0, 0.45], [3, 0, 0.55], [4, 0, 0.35], [0, 1, 0.5], [3, 1, 0.4], [5, 0, 0.5]]; // prstenec k, pás, poloha
+const MINE_PTS = [
+  ...Array.from({ length: 12 }, (_, k) => [MINE_HILL.x + MINE_HILL.rx * Math.cos(k * Math.PI / 6), MINE_HILL.y + MINE_HILL.ry * Math.sin(k * Math.PI / 6), 1.7]),
+  ...MINE_ROCKS, ...MINE_PILE.map(([x, y, r]) => [x, y, r]), [0, MINE_CART.y, 2.2], [0, MINE_RAIL.y1, 1.6],
+];
+
+/** Hranol mezi body a a b ([x, y, z] herní) se čtvercovým průřezem 2w (šikmé trámy, násada krumpáče). */
+function addBeam(m, a, b, w, color) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], dl = Math.hypot(...d);
+  const t = d.map((c) => c / dl), hl = Math.hypot(t[0], t[1]);
+  const u = hl > 1e-3 ? [-t[1] / hl, t[0] / hl, 0] : [1, 0, 0];
+  const v = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]];
+  const at = (p, su, sv) => [p[0] + (u[0] * su + v[0] * sv) * w, -(p[1] + (u[1] * su + v[1] * sv) * w), p[2] + (u[2] * su + v[2] * sv) * w];
+  const W = (q) => [q[0], -q[1], q[2]];
+  const sides = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+  for (let k = 0; k < 4; k++) {
+    const [s0, r0] = sides[k], [s1, r1] = sides[(k + 1) % 4];
+    const n = W([(u[0] * (s0 + s1) + v[0] * (r0 + r1)) / 2, (u[1] * (s0 + s1) + v[1] * (r0 + r1)) / 2, (u[2] * (s0 + s1) + v[2] * (r0 + r1)) / 2]);
+    const pa = at(a, s0, r0), pb = at(a, s1, r1), qa = at(b, s0, r0), qb = at(b, s1, r1);
+    m.tri(pa, pb, qb, color, n);
+    m.tri(pa, qb, qa, color, n);
+    m.edge(pa, qa);
+  }
+  for (const [p, s] of [[a, -1], [b, 1]]) {
+    const cap = sides.map(([su, sv]) => at(p, su, sv));
+    m.poly(cap, color, W(t.map((c) => c * s)));
+    for (let k = 0; k < 4; k++) m.edge(cap[k], cap[(k + 1) % 4]);
+  }
+}
+
+/**
+ * Zlatý důl (zajímavé místo): skalnatý kopec se zlatými žílami, kamenné ústí štoly s trámovým rámem a lucernou,
+ * koleje k divákovi s vozíkem plným zlata, hromada zlata, balvany a krumpáč (podle scény mine ve 2D).
+ * Lem má barvu vlastníka (neobsazený důl zlatou SITE_NEUTRAL), prapor na vrcholu jen obsazený.
+ */
+function addMine(m, host, i, x, y, color, owned, flags) {
+  const ring = col(color), k = wallScale(host, i, MINE_PTS);
+  const P = (px, py) => [x + px * k, y + py * k]; // místní → herní souřadnice
+  const P3 = (px, py, z) => [x + px * k, y + py * k, z * k];
+  const hex = (r) => Array.from({ length: 6 }, (_, n) => [x + (CORNERS[n][0] * r) / S, y + (CORNERS[n][1] * r) / S]);
+  const rect = (x0, y0, x1, y1) => [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)];
+  const gold = col(GOLD), rock = MINE_ROCK.map(col), wood = col('#6b4426'), timber = col(TIMBER);
+  const nugget = (px, py, z, r) => m.blob([x + px * k, -(y + py * k), z * k], r * k, gold);
+
+  // lem, udusaná zem a cesta od štoly
+  const ringIn = hex(KEEP_RO + 0.5), ringOut = hex(KEEP_RO + 1.9);
+  for (let n = 0; n < 6; n++) {
+    const q = (n + 1) % 6;
+    m.flat([ringIn[n], ringOut[n], ringOut[q], ringIn[q]], 0.02, ring);
+  }
+  m.flat(hex(KEEP_RO + 0.5), 0.03, col('#c2ad80'));
+  m.flat(rect(-2.4, MINE_RAIL.y0 - 0.4, 2.4, MINE_RAIL.y1 + 0.6), 0.05, col('#b6a77f'));
+
+  // kopec: tři pásy nepravidelných prstenců a vrchol, každý pás jiný odstín skály
+  const hill = (H, seed) => {
+    const rings = H.rings.map(([f, z, dy, dx], lv) => Array.from({ length: H.n }, (_, j) => {
+      const a = (2 * Math.PI * (j + 0.5)) / H.n, jit = 1 + (hash(seed + j * 7 + lv * 3) - 0.5) * 0.34;
+      const dz = lv ? (hash(seed + j * 11 + lv * 5) - 0.5) * 1.2 : 0;
+      return P3(H.x + dx + H.rx * f * jit * Math.cos(a), H.y + dy + H.ry * f * jit * Math.sin(a), z + dz);
+    }));
+    const c = P(H.x, H.y), peak = P3(H.peak.x, H.peak.y, H.peak.z);
+    for (let r = 0; r < rings.length; r++) m.loft([rings[r], r + 1 < rings.length ? rings[r + 1] : [peak]], c, rock[r], r ? false : 'base');
+    return { rings, peak };
+  };
+  hill(MINE_CRAG, i * 23 + 5);
+  const { rings, peak } = hill(MINE_HILL, i * 17);
+  // zlaté žíly: hroudy napůl zapuštěné do hran pláště
+  for (const [j, band, t] of MINE_VEINS) {
+    const a = rings[band][j], b = rings[band + 1][j];
+    m.blob([a[0] + (b[0] - a[0]) * t, -(a[1] + (b[1] - a[1]) * t), a[2] + (b[2] - a[2]) * t], 0.6 * k, gold);
+  }
+  if (owned) flags.push({ x: peak[0], y: peak[1], z: peak[2] - 0.4, color: ring, ph: hash(i) * 6, k: 0.6 * k });
+
+  // ústí štoly: kamenný blok vystupující ze svahu, tmavý otvor s obloukem, trámový rám a lucerna
+  const A = MINE_ADIT, e = 0.06;
+  m.prism(rect(-A.w, A.y0, A.w, A.y1), 0, A.h * k, rock[0], rock[0]);
+  const fy = -(y + A.y1 * k + e), hole = [];
+  hole.push([x - A.hole * k, fy, 0], [x - A.hole * k, fy, (A.holeH - A.hole) * k]);
+  for (let s = 1; s < 8; s++) {
+    const a = Math.PI - (Math.PI * s) / 8;
+    hole.push([x + Math.cos(a) * A.hole * k, fy, (A.holeH - A.hole + Math.sin(a) * A.hole) * k]);
+  }
+  hole.push([x + A.hole * k, fy, (A.holeH - A.hole) * k], [x + A.hole * k, fy, 0]);
+  m.poly(hole, col('#231d1a'), [0, -1, 0]);
+  const post = 0.28, py0 = A.y1, py1 = A.y1 + 0.6;
+  for (const s of [-1, 1]) m.prism(rect(s * (A.hole + 0.3) - post, py0, s * (A.hole + 0.3) + post, py1), 0, A.holeH * k, timber, timber);
+  m.prism(rect(-A.hole - 0.9, py0, A.hole + 0.9, py1), A.holeH * k, 0.55 * k, timber, timber);
+  const lx = A.hole + 0.9;
+  m.prism(rect(lx - 0.08, py1 - 0.1, lx + 0.08, py1 + 0.06), (A.holeH - 0.6) * k, 0.6 * k, timber, timber);
+  m.prism(rect(lx - 0.3, py1 - 0.25, lx + 0.3, py1 + 0.35), (A.holeH - 1.3) * k, 0.7 * k, col('#ffd36b'), col('#ffd36b'));
+
+  // koleje: pražce a dvě kolejnice
+  const R = MINE_RAIL;
+  for (let ry = R.y0 + 0.5; ry < R.y1; ry += R.step) m.prism(rect(-1.6, ry - 0.25, 1.6, ry + 0.25), 0, 0.2 * k, wood, wood);
+  for (const s of [-1, 1]) m.prism(rect(s * R.gauge - 0.13, R.y0, s * R.gauge + 0.13, R.y1), 0.2 * k, 0.25 * k, col('#5d6672'), col('#5d6672'));
+
+  // vozík: korba rozšířená nahoru, pruh v barvě lemu, kola a kopec zlata
+  const C = MINE_CART, box = (w, l, z) => [P3(-w, C.y - l, z), P3(w, C.y - l, z), P3(w, C.y + l, z), P3(-w, C.y + l, z)];
+  const body = col('#7a6a5a');
+  m.loft([box(C.w, C.l, C.z0), box(C.w + C.top, C.l + C.top, C.z1)], P(0, C.y), body);
+  m.flat([P(-C.w - C.top, C.y - C.l - C.top), P(C.w + C.top, C.y - C.l - C.top), P(C.w + C.top, C.y + C.l + C.top), P(-C.w - C.top, C.y + C.l + C.top)], C.z1 * k, col('#4a3f36'));
+  m.loft([box(C.w + 0.22, C.l + 0.22, 1.25), box(C.w + 0.26, C.l + 0.26, 1.6)], P(0, C.y), ring);
+  for (const s of [-1, 1]) for (const wy of [C.y - C.l * 0.6, C.y + C.l * 0.6]) {
+    m.prism(rect(s * (C.w + 0.05) - 0.18, wy - 0.45, s * (C.w + 0.05) + 0.18, wy + 0.45), 0.2 * k, 0.9 * k, col('#3a3f47'), col('#3a3f47'));
+  }
+  for (const [gx, gy, r] of [[-0.8, -0.5, 0.6], [0.7, -0.6, 0.55], [0, 0.1, 0.7], [-0.7, 0.7, 0.55], [0.8, 0.6, 0.55]]) nugget(gx, C.y + gy, C.z1 + r * 0.45, r);
+  nugget(0, C.y - 0.1, C.z1 + 0.9, 0.5);
+
+  // hromada zlata, balvany a krumpáč
+  for (const [gx, gy, r, lv] of MINE_PILE) nugget(gx, gy, r * 0.7 + lv * 1.1, r);
+  for (const [bx, by, r] of MINE_ROCKS) m.blob([x + bx * k, -(y + by * k), r * 0.6 * k], r * k, rock[0]);
+  const K = MINE_PICK, pa = P3(...K.a), pb = P3(...K.b);
+  addBeam(m, pa, pb, 0.16 * k, col('#a8703c'));
+  const hx = -(K.b[1] - K.a[1]), hy = K.b[0] - K.a[0], hl = Math.hypot(hx, hy) / (K.head * k);
+  addBeam(m, [pb[0] - hx / hl, pb[1] - hy / hl, pb[2] - 0.3 * k], [pb[0] + hx / hl, pb[1] + hy / hl, pb[2] - 0.3 * k], 0.18 * k, col('#aab4c0'));
+}
+
+// svatyně: celá scéna leží v soustavě otočené o 45° kolem středu hexu, u = k divákovi doprava, v = k divákovi doleva
+// (osa cesty); chrám stojí vzadu a vchodem hledí po cestě
+const SHRINE_HALL = { v: -4.6, L: 4, D: 2.6, plinth: 0.8, h: 3.4, eave: 1.1, lift: 0.75, ridge: 2.6, roof: 2.2 };
+const SHRINE_PATH = { v0: -1.4, v1: 9.6, step: 1.25, w: 1.25 };
+const SHRINE_TORII = { v: 5.4, half: 2.1, h: 5.2, nuki: 3.9, top: 0.8 };
+const SHRINE_LANTERNS = [[-2.4, 1.6], [2.4, 1.6]]; // u, v
+const SHRINE_SAKURA = { u: -6.2, v: -0.4, r: 2.1 };
+const SHRINE_TREE = { u: 5.6, v: 0.6, r: 1.6 };
+const TORII = '#d9443a', TORII_CAP = '#2c2630', SHRINE_STONE = '#b9b4aa', SHRINE_WALL = '#f2e8d4', SHRINE_WOOD = '#7a3b2a';
+const uv = (u, v) => [(u - v) * Math.SQRT1_2, (u + v) * Math.SQRT1_2]; // otočená soustava → místní x, y
+const SHRINE_PTS = (() => {
+  const H = SHRINE_HALL, pts = [];
+  for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) pts.push([...uv(su * (H.L + H.eave), H.v + sv * (H.D + H.eave)), 0.3]);
+  for (const [u, v] of SHRINE_LANTERNS) pts.push([...uv(u, v), 0.8]);
+  for (const s of [-1, 1]) pts.push([...uv(s * (SHRINE_TORII.half + 1), SHRINE_TORII.v), 0.5]);
+  for (const t of [SHRINE_SAKURA, SHRINE_TREE]) pts.push([...uv(t.u, t.v), t.r * 1.1]);
+  pts.push([...uv(0, SHRINE_PATH.v1), SHRINE_PATH.w]);
+  return pts;
+})();
+
+/**
+ * Svatyně (zajímavé místo): chrám na kamenné podezdívce s rudými sloupy a prohnutou valbovou střechou v tónu vlastníka,
+ * dlážděná cesta s branou torii, dvě kamenné lucerny, sakura a strom (podle scény shrine ve 2D).
+ * Lem má barvu vlastníka (neobsazená svatyně zlatou SITE_NEUTRAL), prapor na hřebeni jen obsazená.
+ */
+function addShrine(m, host, i, x, y, color, owned, flags) {
+  const ring = col(color), k = wallScale(host, i, SHRINE_PTS);
+  const G2 = (u, v) => { const [px, py] = uv(u, v); return [x + px * k, y + py * k]; }; // otočená → herní
+  const W = (u, v, z) => { const [gx, gy] = G2(u, v); return [gx, -gy, z * k]; }; // otočená → three.js
+  const dir = (u, v, z = 0) => { const a = W(0, 0, 0), b = W(u, v, z); return [b[0] - a[0], b[1] - a[1], z]; };
+  const rect = (u0, v0, u1, v1) => [G2(u0, v0), G2(u1, v0), G2(u1, v1), G2(u0, v1)];
+  const hexAt = (u, v, r) => { const [cx, cy] = G2(u, v); return Array.from({ length: 6 }, (_, n) => [cx + (CORNERS[n][0] * r * k) / S, cy + (CORNERS[n][1] * r * k) / S]); };
+  const hex = (r) => Array.from({ length: 6 }, (_, n) => [x + (CORNERS[n][0] * r) / S, y + (CORNERS[n][1] * r) / S]);
+  const stone = col(SHRINE_STONE), wood = col(SHRINE_WOOD), torii = col(TORII), glow = col('#ffd36b');
+
+  // lem, mechová zem a dlážděná cesta z nepravidelných plotniček
+  const ringIn = hex(KEEP_RO + 0.5), ringOut = hex(KEEP_RO + 1.9);
+  for (let n = 0; n < 6; n++) {
+    const q = (n + 1) % 6;
+    m.flat([ringIn[n], ringOut[n], ringOut[q], ringIn[q]], 0.02, ring);
+  }
+  m.flat(hex(KEEP_RO + 0.5), 0.03, col('#b4bf86'));
+  const Pa = SHRINE_PATH, slab = col('#d6d1c4');
+  for (let v = Pa.v0, n = 0; v < Pa.v1; v += Pa.step, n++) {
+    const du = (hash(i * 7 + n) - 0.5) * 0.5, w = Pa.w * (0.9 + hash(i * 13 + n) * 0.2);
+    m.prism(rect(du - w, v, du + w, v + Pa.step - 0.25), 0, 0.12 * k, slab, slab);
+  }
+
+  // chrám: podezdívka se schody, bílé stěny s rudými sloupy, dveře se světlem
+  const H = SHRINE_HALL, L = H.L, D = H.D, z0 = H.plinth, z1 = z0 + H.h, e = 0.06;
+  const at = (u, v) => [u, H.v + v]; // místní soustava chrámu
+  const hr = (u0, v0, u1, v1) => rect(...at(u0, v0), ...at(u1, v1));
+  m.prism(hr(-L - 0.8, -D - 0.8, L + 0.8, D + 0.8), 0, z0 * k, stone, stone);
+  m.prism(hr(-1.4, D + 0.8, 1.4, D + 1.6), 0, z0 * 0.5 * k, stone, stone); // schod
+  const wall = col(SHRINE_WALL);
+  m.prism(hr(-L, -D, L, D), z0 * k, H.h * k, wall, wall);
+  const post = 0.32;
+  for (const pu of [-L, -L / 3, L / 3, L]) for (const pv of [-D, D]) {
+    m.prism(hr(pu - post, pv - post, pu + post, pv + post), z0 * k, H.h * k, wood, wood);
+  }
+  for (const pv of [-D + D / 1.5, D - D / 1.5]) for (const pu of [-L, L]) m.prism(hr(pu - post, pv - post, pu + post, pv + post), z0 * k, H.h * k, wood, wood);
+  const face = (u0, u1, za, zb, color) => m.poly([W(...at(u0, D + post + e), za), W(...at(u1, D + post + e), za), W(...at(u1, D + post + e), zb), W(...at(u0, D + post + e), zb)], color, dir(0, 1));
+  face(-1.1, 1.1, z0, z0 + 2.6, wood);
+  face(-0.85, -0.12, z0 + 1.2, z0 + 2.2, glow);
+  face(0.12, 0.85, z0 + 1.2, z0 + 2.2, glow);
+  // trám pod střechou po celém obvodu
+  m.prism(hr(-L - 0.4, -D - 0.4, L + 0.4, D + 0.4), z1 * k, 0.5 * k, wood, wood);
+
+  // střecha: podhled od trámu k okapu, okap se zvednutými rohy a valba ke hřebeni
+  const zt = z1 + 0.5, ze = zt - 0.3, Le = L + H.eave, De = D + H.eave, R = H.ridge;
+  const eave = [[-Le, -De, ze + H.lift], [0, -De, ze], [Le, -De, ze + H.lift], [Le, 0, ze], [Le, De, ze + H.lift], [0, De, ze], [-Le, De, ze + H.lift], [-Le, 0, ze]];
+  const under = [[-L, -D], [0, -D], [L, -D], [L, 0], [L, D], [0, D], [-L, D], [-L, 0]].map(([u, v]) => [u, v, zt]);
+  const ridge = [[-R, 0], [0, 0], [R, 0], [R, 0], [R, 0], [0, 0], [-R, 0], [-R, 0]].map(([u, v]) => [u, v, zt + H.roof]);
+  const ring3 = (pts) => pts.map(([u, v, z]) => { const [gx, gy] = G2(...at(u, v)); return [gx, gy, z * k]; });
+  const roof = col(mixHex('#3d4552', color, 0.45)), roofC = G2(...at(0, 0));
+  m.loft([ring3(under), ring3(eave)], roofC, col('#5a3328'), false);
+  m.loft([ring3(eave), ring3(ridge)], roofC, roof, 'base');
+  const RW = (u, v, z) => W(...at(u, v), z);
+  m.edge(RW(-R, 0, zt + H.roof), RW(R, 0, zt + H.roof));
+  for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) m.edge(RW(su * Le, sv * De, ze + H.lift), RW(su * R, 0, zt + H.roof));
+  // hřeben: tmavý trám a zlaté ozdoby na koncích
+  addBeam(m, [...G2(...at(-R - 0.3, 0)), (zt + H.roof) * k], [...G2(...at(R + 0.3, 0)), (zt + H.roof) * k], 0.3 * k, col(TORII_CAP));
+  for (const s of [-1, 1]) m.pyramid(hexAt(...at(s * (R + 0.3), 0), 0.55), (zt + H.roof + 0.2) * k, 1.1 * k, col(GOLD));
+  if (owned) {
+    const [bx, by] = G2(...at(0, 0));
+    flags.push({ x: bx, y: by, z: (zt + H.roof + 0.2) * k, color: ring, ph: hash(i) * 6, k: 0.55 * k });
+  }
+
+  // kamenné lucerny: sokl, dřík, ochoz, svítící komora a jehlanová stříška
+  for (const [lu, lv] of SHRINE_LANTERNS) {
+    m.prism(hexAt(lu, lv, 0.75), 0, 0.4 * k, stone, stone);
+    m.prism(hexAt(lu, lv, 0.3), 0.4 * k, 1.4 * k, stone, stone);
+    m.prism(hexAt(lu, lv, 0.65), 1.8 * k, 0.25 * k, stone, stone);
+    m.prism(hexAt(lu, lv, 0.45), 2.05 * k, 0.8 * k, glow, glow);
+    m.pyramid(hexAt(lu, lv, 0.95), 2.85 * k, 0.8 * k, stone);
+  }
+
+  // torii přes cestu: dva sloupy, příčný trám nuki, horní trám s tmavým kasagi zvednutým na koncích a zlatá deska
+  const T = SHRINE_TORII, g3 = (u, z) => [...G2(u, T.v), z * k];
+  for (const s of [-1, 1]) {
+    m.prism(hexAt(s * T.half, T.v, 0.5), 0, T.h * k, torii, torii);
+    m.prism(hexAt(s * T.half, T.v, 0.7), 0, 0.35 * k, col(TORII_CAP), col(TORII_CAP));
+  }
+  addBeam(m, g3(-T.half - 0.9, T.nuki), g3(T.half + 0.9, T.nuki), 0.24 * k, torii);
+  addBeam(m, g3(-T.half - 1.3, T.h), g3(T.half + 1.3, T.h), 0.3 * k, torii);
+  const cz = T.h + 0.6, ex = T.half + 2.1;
+  addBeam(m, g3(-T.half + 0.4, cz), g3(T.half - 0.4, cz), 0.32 * k, col(TORII_CAP));
+  for (const s of [-1, 1]) addBeam(m, g3(s * (T.half - 0.6), cz), g3(s * ex, cz + T.top), 0.32 * k, col(TORII_CAP));
+  m.prism(rect(-0.4, T.v - 0.18, 0.4, T.v + 0.18), T.nuki * k, (T.h - T.nuki - 0.3) * k, col(GOLD), col(GOLD));
+
+  // sakura (kmen a růžové koruny) a obyčejný strom
+  const sk = SHRINE_SAKURA, [sx, sy] = G2(sk.u, sk.v), sr = sk.r * k, bark = col('#5a3b2a');
+  m.prism([[sx - 0.35 * k, sy - 0.35 * k], [sx + 0.35 * k, sy - 0.35 * k], [sx + 0.35 * k, sy + 0.35 * k], [sx - 0.35 * k, sy + 0.35 * k]], 0, sr * 1.4, bark, bark);
+  for (const [bx, by, bz, br, c] of [[0, 0, 1.75, 0.85, '#f1a7c0'], [-0.6, 0.3, 1.5, 0.6, '#f1a7c0'], [0.6, -0.2, 1.55, 0.6, '#f1a7c0'], [-0.25, -0.1, 2.25, 0.5, '#fbd3e0'], [0.3, 0.2, 2.15, 0.45, '#fbd3e0']]) {
+    m.blob([sx + bx * sr, -(sy + by * sr), bz * sr], br * sr, col(c));
+  }
+  const [tx, ty] = G2(SHRINE_TREE.u, SHRINE_TREE.v);
+  addTree(m, tx, ty, SHRINE_TREE.r * k);
+}
+
 /**
  * Palác hlavního města na hexu se středem (x, y), zmenšený o k (rozměry z PALACE jako ve 2D): vzadu vysoká věž
  * se zlatou korunou z cimbuří a velkým praporem, před ní palác se střechou v barvě vlastníka, po stranách dvě věže.
@@ -726,6 +997,7 @@ export class Scene3D {
     const add = (v) => { s = Math.imul(s ^ v, 16777619); };
     if (fortLv) for (let i = 0; i < fortLv.length; i++) if (fortLv[i]) { add(i); add(fortLv[i]); add(G.owner[i]); }
     for (const b of G.buildingList) if (IN_3D(b.b)) { add(b.i); add(b.b); add(G.owner[b.i]); }
+    for (const s of G.siteList) if (SITE_3D(s.s)) { add(s.i); add(s.s); add(G.owner[s.i]); }
     for (const p of G.players) add(parseInt(p.color.slice(1), 16));
     return s >>> 0;
   }
@@ -760,6 +1032,11 @@ export class Scene3D {
       else if (b === BUILDINGS.market.id) addMarket(m, h, i, x, y, c, this.flags);
       else if (b === BUILDINGS.port.id) addPort(m, h, i, x, y, c, this.flags);
       else addCity(m, h, i, c, this.flags);
+    }
+    for (const { i, s } of G.siteList) {
+      if (!SITE_3D(s)) continue;
+      const o = G.owner[i], [x, y] = h.center(i);
+      (s === SITES.mine.id ? addMine : addShrine)(m, h, i, x, y, o >= 0 ? G.players[o].color : SITE_NEUTRAL, o >= 0, this.flags);
     }
     if (!m.pos.length) return;
     this.solid = new THREE.Mesh(m.geometry(), this.solidMat);
