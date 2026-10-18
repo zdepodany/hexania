@@ -3,13 +3,14 @@
 // v (x, y − z), takže modely sedí přesně tam, kde je kreslilo „nalhané 3D“. Navíc je tu opravdové světlo a stíny.
 // Souřadnice three.js: X = x, Y = −y (sever nahoru, pravotočivá soustava), Z = výška.
 import * as THREE from 'three';
-import { BUILDINGS, SITES, T, isCityId, isCapitalId } from '/shared/rules.js';
+import { BUILDINGS, SITES, T, isCityId, isCapitalId, buildingFootprint } from '/shared/rules.js';
 import { SITE_NEUTRAL } from './scenes.js';
 import { EDGE_CORNERS } from '/shared/hex.js';
 import {
   S, WALL_H, MERLON_H, WALL_3D_ZOOM, POLE_H, FLAG_W, FLAG_H, WALL_TOP, MERLON_TOP,
   KEEP_RO, KEEP_RI, KEEP_WALL_H, TOWER_R, TOWER_H, ROOF_H, DONJON_W, DONJON_H, hash, mixHex,
   CITY_ROOF, CITY_ROOF_MIX, HOUSE_ROOF, CHURCH_H, STEEPLE_W, STEEPLE_H, STEEPLE_ROOF, WALL_LIMIT, PALACE, PALACE_WALL, GOLD, crownSpikes,
+  TREE_LEAF, TREE_PINE,
 } from './render.js';
 
 const CORNERS = Array.from({ length: 6 }, (_, k) => {
@@ -20,6 +21,9 @@ const STONE_SIDE = '#d6ccb6'; // boky kamene; tmavší odstíny dodá světlo
 const LIGHT_DIR = new THREE.Vector3(-0.45, 0.3, 1).normalize(); // ke světlu: zleva shora, stín padá doprava dolů jako ve 2D
 const SHADOW_MAP = [4096, 2048];
 const FLAG_N = 5; // dílků látky praporu
+const FOREST_CHUNK = 24; // les je v blocích 24 × 24 hexů; mimo výřez se blok vůbec nekreslí (ani do stínů)
+const LEAF_R = 2.8, PINE_R = 2.4; // poloměr koruny lesního stromu při měřítku 1 (jako stromky v terénu ve 2D)
+const TREE_TOP = 3.2; // výška stromu v poloměrech koruny (rezerva pro ořez výřezem)
 
 /** Budovy, které kreslí 3D vrstva (2D je při s3dOn vynechá). */
 const IN_3D = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.market.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b);
@@ -246,6 +250,32 @@ function addTree(m, x, y, r) {
   m.prism([[x - t, y - t], [x + t, y - t], [x + t, y + t], [x - t, y + t]], 0, r * 1.2, col('#4a3a28'), col('#4a3a28'));
   m.blob([x, -y, r * 1.6], r, col('#4f8a3c'));
   m.blob([x - r * 0.25, -y + r * 0.1, r * 2.05], r * 0.55, col('#6aa84f'));
+}
+
+/**
+ * Jednotkové stromy lesa (poloměr koruny 1, pata v počátku), sdílené všemi instancemi: tři listnáče v odstínech
+ * TREE_LEAF (koruna se světlejším vrškem) a dva smrky v odstínech TREE_PINE (tři patra šestibokých jehlanů).
+ */
+function treeGeometries() {
+  const trunk = (m, w, h, color) => m.prism([[0, -w], [w, 0], [0, w], [-w, 0]], 0, h, col(color), col(color));
+  const hexR = (r) => Array.from({ length: 6 }, (_, k) => [(CORNERS[k][0] * r) / S, (CORNERS[k][1] * r) / S]);
+  const leaf = TREE_LEAF.map((c, v) => {
+    const m = new Mesher();
+    trunk(m, 0.17, 1.3, '#6b4a2a');
+    m.blob([0, 0, 1.75], 1, col(mixHex(c, '#000000', 0.1)));
+    m.blob([0.4 * (v - 1), 0.25, 1.45], 0.6, col(c));
+    m.blob([-0.3, 0.2, 2.25], 0.58, col(mixHex(c, '#ffffff', 0.18)));
+    return m.geometry();
+  });
+  const pine = TREE_PINE.map((c) => {
+    const m = new Mesher();
+    trunk(m, 0.14, 0.7, '#5a3b22');
+    [[1, 0.45, 1.35], [0.8, 1.25, 1.25], [0.56, 2, 1.2]].forEach(([r, base, h], k) => {
+      m.pyramid(hexR(r), base, h, col(mixHex(c, '#ffffff', k * 0.07)));
+    });
+    return m.geometry();
+  });
+  return [...leaf, ...pine];
 }
 
 // trh: místní souřadnice vůči středu hexu (před zmenšením kvůli hradbě); obdélníkové díly jsou otočené o 45°,
@@ -937,21 +967,33 @@ export class Scene3D {
     this.fp = undefined;
     this.sig = null;
     this.shown = false;
+    this.treeGeo = null;
+    this.chunks = [];
+    this.forestTerrain = null;
+    this.forestN = 0;
+  }
+
+  /** Jestli mapa pod 3D vrstvou má být bez nakreslených stromků (GLRenderer podle toho volí texturu terénu). */
+  flatForest() {
+    return this.forestN > 0 && this.host.cam.z >= WALL_3D_ZOOM;
   }
 
   /** Vykreslí snímek; vrací true, když 3D vrstva kreslí hradby a pevnosti (2D je pak vynechá). */
   render(now) {
     const h = this.host, G = h.G;
     this.syncSize();
-    if (!G) return false;
-    if (h.fortPaths !== this.fp || G.buildVer !== this.buildVer) { this.fp = h.fortPaths; this.buildVer = G.buildVer; this.rebuild(); }
-    const on = h.cam.z >= WALL_3D_ZOOM && !!this.solid;
+    if (!G?.terrain) return false;
+    const fresh = G.terrain !== this.forestTerrain;
+    if (fresh) { this.buildForest(); this.sig = null; }
+    if (fresh || h.fortPaths !== this.fp || G.buildVer !== this.buildVer) { this.fp = h.fortPaths; this.buildVer = G.buildVer; this.rebuild(); }
+    const on = h.cam.z >= WALL_3D_ZOOM && (!!this.solid || this.forestN > 0);
     if (!on) {
       if (this.shown) { this.gl.clear(); this.shown = false; }
       return false;
     }
     this.shown = true;
     this.updateCamera();
+    this.cullForest();
     this.updateFlags(now);
     this.gl.render(this.scene, this.camera);
     return true;
@@ -1007,6 +1049,7 @@ export class Scene3D {
     const sig = this.signature();
     if (sig === this.sig) return;
     this.sig = sig;
+    this.placeForest();
     for (const o of [this.solid, this.lines]) if (o) { this.scene.remove(o); o.geometry.dispose(); }
     this.solid = this.lines = null;
     this.flags = [];
@@ -1045,6 +1088,104 @@ export class Scene3D {
     this.lines = new THREE.LineSegments(m.lineGeometry(), this.lineMat);
     this.lines.frustumCulled = false;
     this.scene.add(this.solid, this.lines);
+  }
+
+  /**
+   * Les: stromky všech lesních hexů (rozmístění z forestTrees jako ve 2D) jako instance pár sdílených modelů,
+   * po blocích FOREST_CHUNK × FOREST_CHUNK hexů. Staví se jednou pro mapu; co v bloku stojí, určuje placeForest.
+   */
+  buildForest() {
+    const h = this.host, G = h.G;
+    for (const c of this.chunks) for (const mesh of c.meshes) if (mesh) { this.scene.remove(mesh); mesh.dispose(); }
+    this.treeGeo ??= treeGeometries();
+    this.forestTerrain = G.terrain;
+    this.chunks = [];
+    this.forestN = 0;
+    const kinds = this.treeGeo.length, nLeaf = TREE_LEAF.length, cw = Math.ceil(G.w / FOREST_CHUNK), byKey = new Map();
+    for (let i = 0; i < G.terrain.length; i++) {
+      if (G.terrain[i] !== T.FOREST) continue;
+      const key = Math.floor(i / G.w / FOREST_CHUNK) * cw + Math.floor((i % G.w) / FOREST_CHUNK);
+      let c = byKey.get(key);
+      if (!c) {
+        c = { trees: [], x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, meshes: [], key: null };
+        byKey.set(key, c);
+        this.chunks.push(c);
+      }
+      const [cx, cy] = h.center(i);
+      h.forestTrees(i, cx, cy).forEach((t, k) => {
+        const kind = t.pine ? nLeaf + Math.floor(t.v * TREE_PINE.length) : Math.floor(t.v * nLeaf);
+        const r = (t.pine ? PINE_R : LEAF_R) * t.sc;
+        c.trees.push({ i, cx, cy, x: t.x, y: t.y, kind, r, rot: hash(i * 31 + k) * Math.PI * 2 });
+        c.x0 = Math.min(c.x0, t.x - r); c.x1 = Math.max(c.x1, t.x + r);
+        c.y0 = Math.min(c.y0, t.y - r * TREE_TOP); c.y1 = Math.max(c.y1, t.y + r);
+      });
+    }
+    for (const c of this.chunks) {
+      const n = new Array(kinds).fill(0);
+      for (const t of c.trees) n[t.kind]++;
+      c.meshes = n.map((cnt, k) => {
+        if (!cnt) return null;
+        const mesh = new THREE.InstancedMesh(this.treeGeo[k], this.solidMat, cnt);
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.frustumCulled = false; // ořez dělá cullForest po celých blocích
+        mesh.count = 0;
+        this.scene.add(mesh);
+        return mesh;
+      });
+      this.forestN += c.trees.length;
+    }
+  }
+
+  /**
+   * Které stromy stojí: ne na hexech budov a míst kreslených ve 3D (město, palác, trh, důl…), a na hexu s hradbou
+   * pásma základen se strom odsune od zdi dovnitř, případně vynechá. Instance se nahrají jen u bloků, kde se něco změnilo.
+   */
+  placeForest() {
+    if (!this.chunks.length) return;
+    const h = this.host, G = h.G;
+    const blocked = new Set();
+    for (const { i, b } of G.buildingList) if (IN_3D(b)) for (const j of buildingFootprint(i, G.nb, G.building, G.terrain, G.site)) blocked.add(j);
+    for (const { i, s } of G.siteList) if (SITE_3D(s)) blocked.add(i);
+    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 0, 1), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (const c of this.chunks) {
+      const placed = [];
+      let key = 2166136261, wallsOf = -1, walls = null;
+      for (const t of c.trees) {
+        if (blocked.has(t.i)) continue;
+        if (t.i !== wallsOf) { wallsOf = t.i; walls = h.wallNormals(t.i); }
+        let { x, y } = t, shift = 0;
+        for (const [nx, ny] of walls) {
+          const over = (x - t.cx) * nx + (y - t.cy) * ny + t.r - WALL_LIMIT;
+          if (over > 0) { x -= nx * over; y -= ny * over; shift += over; }
+        }
+        if (shift > t.r * 1.6) continue; // až moc daleko od svého místa: radši vynechat
+        placed.push(t, x, y);
+        key = Math.imul(key ^ t.i, 16777619);
+        key = Math.imul(key ^ Math.round(x * 8 + y * 8192), 16777619);
+      }
+      if (key === c.key) continue;
+      c.key = key;
+      const n = c.meshes.map(() => 0);
+      for (let k = 0; k < placed.length; k += 3) {
+        const t = placed[k];
+        M.compose(p.set(placed[k + 1], -placed[k + 2], 0), q.setFromAxisAngle(up, t.rot), sc.setScalar(t.r));
+        c.meshes[t.kind].setMatrixAt(n[t.kind]++, M);
+      }
+      c.meshes.forEach((mesh, k) => {
+        if (!mesh) return;
+        mesh.count = n[k];
+        mesh.instanceMatrix.needsUpdate = true;
+      });
+    }
+  }
+
+  /** Bloky lesa mimo výřez (s rezervou na stíny) se skryjí, takže se nekreslí ani do stínové mapy. */
+  cullForest() {
+    const h = this.host, { x, y, z } = h.cam, x1 = x + h.vw / z, y1 = y + h.vh / z, pad = 40;
+    for (const c of this.chunks) {
+      const v = c.x1 > x - pad && c.x0 < x1 + pad && c.y1 > y - pad && c.y0 < y1 + pad;
+      for (const mesh of c.meshes) if (mesh) mesh.visible = v && mesh.count > 0;
+    }
   }
 
   /** Prapory se přestavují každý snímek: látka vlaje doprava a trochu i do hloubky; se sníženými efekty stojí. */

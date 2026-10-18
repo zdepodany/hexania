@@ -8,7 +8,7 @@ import { Renderer, S, rgb, FLASH_MS, FRONT_MIN_MS, FRONT_COLORS, FRONT_ALPHA, FR
 
 const BG = [0x13 / 255, 0x2f / 255, 0x4a / 255];
 // příznaky v kanálu G textury hexů
-const UNITS = { uTerrain: 0, uHex: 1, uFront: 2, uFlash: 3, uPal: 4 }; // texturové jednotky
+const UNITS = { uTerrain: 0, uHex: 1, uFront: 2, uFlash: 3, uPal: 4, uTerrainFlat: 5 }; // texturové jednotky
 const F_CUT = 1, F_SIEGE = 2, F_PREVIEW = 4, F_AREA = 8, F_NEAR_FRONT = 16;
 
 const VERT = `#version 300 es
@@ -29,6 +29,8 @@ precision highp int;
 precision highp usampler2D;
 
 uniform sampler2D uTerrain;
+uniform sampler2D uTerrainFlat; // terén s lesy bez stromků (stromy kreslí 3D vrstva)
+uniform int uFlat;
 uniform usampler2D uHex;   // r = vlastník + 1, g = příznaky, b = úroveň krytí základnami
 uniform usampler2D uFront; // rgb = 6 × 3 bity: třída hrany ve směru d (0 = žádná, jinak index barvy + 1)
 uniform sampler2D uFlash;  // r = čas záblesku v sekundách
@@ -109,7 +111,7 @@ float segDist(vec2 p, vec2 a, vec2 b) {
 void main() {
   vec2 p = uCam + vec2(gl_FragCoord.x, uCanvasH - gl_FragCoord.y) * uPx;
   vec3 col = BG;
-  if (p.x >= 0.0 && p.y >= 0.0 && p.x <= uWorld.x && p.y <= uWorld.y) col = texture(uTerrain, p / uWorld).rgb;
+  if (p.x >= 0.0 && p.y >= 0.0 && p.x <= uWorld.x && p.y <= uWorld.y) col = (uFlat == 1 ? texture(uTerrainFlat, p / uWorld) : texture(uTerrain, p / uWorld)).rgb;
   ivec2 h = toHex(p);
   if (!valid(h)) { outColor = vec4(col, 1.0); return; }
 
@@ -253,8 +255,8 @@ export class GLRenderer extends Renderer {
       const t = gl.createTexture();
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t);
-      const filter = name === 'uTerrain' ? gl.LINEAR : gl.NEAREST;
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, name === 'uTerrain' ? gl.LINEAR_MIPMAP_LINEAR : filter);
+      const terrain = name.startsWith('uTerrain'), filter = terrain ? gl.LINEAR : gl.NEAREST;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, terrain ? gl.LINEAR_MIPMAP_LINEAR : filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -282,6 +284,7 @@ export class GLRenderer extends Renderer {
     this.flashData = new Float32Array(N).fill(-1e9);
     this.marked = { preview: null, area: null, areaKey: -2 };
     this.palN = -1;
+    this.flatDirty = true;
     super.setMap(G); // nakreslí terén do 2D plátna; to se nahraje jako textura a uvolní
     this.ownerLayer = null;
     if (this.gl) this.uploadMap();
@@ -304,6 +307,22 @@ export class GLRenderer extends Renderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.terrainLayer);
     gl.generateMipmap(gl.TEXTURE_2D);
     this.releaseTerrain();
+    this.flatDirty = true;
+  }
+
+  /**
+   * Terén bez stromků v lesech pro přiblížení, kde stromy kreslí 3D vrstva. Vzniká až při prvním přiblížení,
+   * ať klasická verze a hráči, kteří nepřibližují, nemají v paměti druhou velkou texturu.
+   */
+  uploadFlatTerrain() {
+    const gl = this.gl;
+    this.terrainLayer = this.makeLayer();
+    this.drawTerrain(true);
+    this.bind('uTerrainFlat');
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, this.terrainLayer);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    this.releaseTerrain();
+    this.flatDirty = false;
   }
 
   /** Všechny textury znovu (nová mapa nebo obnovený kontext). */
@@ -322,6 +341,7 @@ export class GLRenderer extends Renderer {
     alloc('uFront', gl.RGBA8UI, gl.RGBA_INTEGER, gl.UNSIGNED_BYTE, this.frontData);
     alloc('uFlash', gl.R32F, gl.RED, gl.FLOAT, this.flashData);
     this.palN = -1;
+    this.flatDirty = true;
     this.hexDirty = this.frontDataDirty = this.flashDirty = false;
   }
 
@@ -492,6 +512,9 @@ export class GLRenderer extends Renderer {
     gl.uniform1f(u.uBlink, 0.5 + 0.5 * this.wave(now, 180));
     const front = this.frontOn && me?.alive && G.phase === 'play';
     gl.uniform1i(u.uFrontMode, front ? (this.frontMode === 'lines' ? 2 : 1) : 0);
+    const flat = !!this.s3d?.flatForest();
+    if (flat && this.flatDirty) this.uploadFlatTerrain();
+    gl.uniform1i(u.uFlat, flat ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 }

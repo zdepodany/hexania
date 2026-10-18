@@ -114,8 +114,9 @@ function chaikin(pts) {
 // Ozdoby terénu (stromky, hory, kopce) jako malá předkreslená plátna ve stylu scén budov:
 // obrys, světlo zleva shora, stín doprava. Rozměry jsou v poloměrech hexu, `base` = poměr
 // výšky plátna, kde objekt stojí na zemi.
-const TREE_LEAF = ['#4f8a3c', '#5b9a43', '#447c35'];
-const TREE_PINE = ['#2f6b3a', '#38774a'];
+export const TREE_LEAF = ['#4f8a3c', '#5b9a43', '#447c35'];
+export const TREE_PINE = ['#2f6b3a', '#38774a'];
+export const FOREST_FLOOR = '#4c7d3a'; // lesní půda pod stromy ve 3D (terén bez nakreslených stromků)
 let decorCache = null;
 function decorSprites(res) {
   if (decorCache?.res === res) return decorCache;
@@ -447,19 +448,44 @@ export class Renderer {
    * Stromky jsou předkreslené (decorSprites), takže i velká mapa se kreslí rychle.
    */
   drawForest(ctx, i, x, y, trees) {
+    for (const t of this.forestTrees(i, x, y)) {
+      const kind = t.pine ? trees.pine : trees.leaf;
+      this.stamp(ctx, kind[Math.floor(t.v * kind.length)], t.x, t.y, t.sc);
+    }
+  }
+
+  /**
+   * Stromky lesního hexu i se středem (x, y): pata stromu, smrk/listnáč, varianta 0..1 a měřítko.
+   * Stejné rozmístění používá 3D vrstva, takže stromy po přiblížení stojí tam, kde byly nakreslené.
+   */
+  forestTrees(i, x, y) {
     const high = this.countNb(i, T.MOUNTAIN) + this.countNb(i, T.HILLS);
     const pineChance = 0.15 + high * 0.14;
     const slots = hash(i + 101) < 0.5
       ? [[-0.36, -0.22], [0.3, -0.26], [-0.02, 0.06], [-0.4, 0.38], [0.36, 0.4]]
       : [[-0.1, -0.32], [0.42, -0.06], [-0.46, 0.04], [0.06, 0.3], [-0.24, 0.52], [0.4, 0.48]];
     const n = slots.length - (hash(i + 211) < 0.35 ? 1 : 0);
+    const out = [];
     for (let k = 0; k < n; k++) {
       const h = (m) => hash(i * 17 + k * 5 + m);
-      const tx = x + (slots[k][0] + (h(1) - 0.5) * 0.14) * S;
-      const ty = y + (slots[k][1] + (h(2) - 0.5) * 0.12) * S;
-      const kind = h(3) < pineChance ? trees.pine : trees.leaf;
-      const spr = kind[Math.floor(h(4) * kind.length)];
-      this.stamp(ctx, spr, tx, ty, 1.02 + h(5) * 0.3);
+      out.push({
+        x: x + (slots[k][0] + (h(1) - 0.5) * 0.14) * S,
+        y: y + (slots[k][1] + (h(2) - 0.5) * 0.12) * S,
+        pine: h(3) < pineChance, v: h(4), sc: 1.02 + h(5) * 0.3,
+      });
+    }
+    return out;
+  }
+
+  /** Lesní půda pod 3D stromy: pár skvrn mechu a podrostu uvnitř hexu (nic nepřesahuje do sousedů). */
+  drawForestFloor(ctx, i, x, y) {
+    for (let k = 0; k < 7; k++) {
+      const h = (m) => hash(i * 23 + k * 7 + m);
+      const a = h(1) * Math.PI * 2, r = Math.sqrt(h(2)) * S * 0.6;
+      ctx.fillStyle = h(3) < 0.5 ? shade(FOREST_FLOOR, 0.82) : shade(FOREST_FLOOR, 1.14);
+      ctx.beginPath();
+      ctx.ellipse(x + Math.cos(a) * r, y + Math.sin(a) * r, S * (0.1 + h(4) * 0.08), S * (0.06 + h(5) * 0.05), 0, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
 
@@ -604,7 +630,8 @@ export class Renderer {
     return mouths;
   }
 
-  drawTerrain() {
+  /** Terén do this.terrainLayer. `flat`: lesy bez stromků, jen lesní půda (stromy pak kreslí 3D vrstva). */
+  drawTerrain(flat = false) {
     const G = this.G;
     const { w, h, terrain, nb } = G;
     const N = w * h;
@@ -659,6 +686,7 @@ export class Renderer {
         color = mix('#4a90bf', '#1b4468', k);
       }
       else if (t === T.RIVER) color = shade('#95c862', 0.97 + j * 0.06); // úrodná niva
+      else if (t === T.FOREST && flat) color = shade(FOREST_FLOOR, 0.93 + j * 0.12);
       else color = shade(TERRAIN[t].color, 0.93 + j * 0.12);
       ctx.fillStyle = color;
       ctx.beginPath();
@@ -685,7 +713,8 @@ export class Renderer {
       const t = terrain[i];
       const [x, y] = this.center(i);
       if (t === T.FOREST) {
-        this.drawForest(ctx, i, x, y, trees);
+        if (flat) this.drawForestFloor(ctx, i, x, y);
+        else this.drawForest(ctx, i, x, y, trees);
       } else if (t === T.MOUNTAIN) {
         this.drawMountain(ctx, i, x, y, trees);
       } else if (t === T.HILLS) {
