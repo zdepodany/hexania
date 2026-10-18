@@ -20,11 +20,11 @@ export const BUILDINGS = {
   city: { id: 1, name: 'Město', icon: '🏘️', baseCost: 240, grow: 0.8, desc: 'Zabírá 3 hexy (dva nahoře, jeden pod nimi), všechny musí být tvoje. +6 produkce/s, +1 zlato/s a +300 k maximu vojáků. Když o některý z hexů přijdeš, město zanikne.' },
   fort: { id: 2, name: 'Vojenská základna', acc: 'vojenskou základnu', icon: '🏰', baseCost: 130, grow: 0.45, desc: '+3 vojáci/s. Tvé hexy do vzdálenosti 2 se brání 2× lépe; překrývající se základny se sčítají (každá další +50 %, max 3×). Na pobřeží navíc 2× zdraží vylodění.' },
   port: { id: 3, name: 'Přístav', icon: '⚓', baseCost: 140, grow: 0.65, desc: '+4 produkce/s a +1 zlato/s (obchod). Na pobřeží, umožní posílat lodě s vojáky přes moře.' },
-  factory: { id: 4, name: 'Továrna', acc: 'továrnu', icon: '🏭', baseCost: 240, grow: 0.85, desc: '+1,5 zlata/s a +1,5 vojáka/s navíc, nezávisle na rozdělení produkce.' },
+  market: { id: 4, name: 'Trh', icon: '⚖️', baseCost: 240, grow: 0.85, desc: '+2 zlata/s navíc, nezávisle na rozdělení produkce. Smí stát hned vedle jiné budovy.' },
   // Nestaví se: vzniká na startu hráče a zůstává na místě i po dobytí (nejde prodat)
   capital: { id: 7, name: 'Hlavní město', icon: '👑', baseCost: 0, grow: 0, fixed: true, desc: 'Zabírá start a 6 hexů kolem něj. Nejde prodat a do vzdálenosti 1 kolem něj se nedá nic postavit. Dá se obehnat hradbami.' },
 };
-export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'factory', null, 'city', 'capital', 'capital'];
+export const BUILDING_BY_ID = [null, 'city', 'fort', 'port', 'market', null, 'city', 'capital', 'capital'];
 // Město s hradbami má vlastní id (6), počítá se ale jako město; hradby kryjí jeho 3 hexy jako vojenská základna.
 export const CITY_WALLED_ID = 6;
 export const isCityId = (b) => b === 1 || b === CITY_WALLED_ID;
@@ -43,7 +43,7 @@ export const SITE_BY_ID = [null, 'mine', 'shrine', 'pass'];
 // Povahy botů: server podle nich řídí chování, klient je jen zobrazuje.
 export const PERSONALITIES = {
   aggressor: { name: 'Agresor', icon: '⚔️', desc: 'Útočí brzy a často, málo staví, aliance skoro nepřijímá a rád zradí.' },
-  builder: { name: 'Budovatel', icon: '🏗️', desc: 'Šetří, staví města, továrny a základny a útočí, až když má převahu.' },
+  builder: { name: 'Budovatel', icon: '🏗️', desc: 'Šetří, staví města, trhy a základny a útočí, až když má převahu.' },
   diplomat: { name: 'Diplomat', icon: '🕊️', desc: 'Sám nabízí aliance, ochotně je přijímá a spojence nezradí.' },
 };
 
@@ -124,9 +124,8 @@ export const R = {
   MINE_GOLD: 1.2, // zlata za sekundu z každého zásobovaného dolu
   SHRINE_MAX: 0.15, // +15 % k maximu vojáků za každou svatyni
 
-  // Továrna
-  FACTORY_GOLD: 1.5, // zlata za sekundu z každé zásobované továrny
-  FACTORY_TROOPS: 1.5, // vojáků za sekundu z každé zásobované továrny
+  // Trh
+  MARKET_GOLD: 2, // zlata za sekundu z každého zásobovaného trhu
 
   // Střet útoku s protiútokem: přeživší útok se na chvíli zpomalí
   CLASH_SLOW_MIN: 0.05, // menší ztráta (podíl síly útoku) nezpomalí nic – proti spamu drobných protiútoků
@@ -326,14 +325,14 @@ export function production(incomeSum, cities, ports = 0) {
   return R.BASE_PROD + Math.pow(Math.max(0, incomeSum), R.PROD_EXP) * R.PROD_PER_INCOME + cities * R.CITY_PROD + ports * R.PORT_PROD;
 }
 
-/** Přírůstek vojáků za sekundu: podíl produkce na armádu + zásobované továrny a základny + úrok. */
-export function troopRate(armyProd, factories, bases, troops) {
-  return armyProd + factories * R.FACTORY_TROOPS + bases * R.FORT_TROOPS + troops * R.INTEREST;
+/** Přírůstek vojáků za sekundu: podíl produkce na armádu + zásobované základny + úrok. */
+export function troopRate(armyProd, bases, troops) {
+  return armyProd + bases * R.FORT_TROOPS + troops * R.INTEREST;
 }
 
-/** Zlato za sekundu: podíl produkce na ekonomiku + zásobované doly, továrny, města a přístavy. */
-export function goldRate(ecoProd, mines, factories, cities, ports) {
-  return ecoProd * R.GOLD_RATE + mines * R.MINE_GOLD + factories * R.FACTORY_GOLD + cities * R.CITY_GOLD + ports * R.PORT_GOLD;
+/** Zlato za sekundu: podíl produkce na ekonomiku + zásobované doly, trhy, města a přístavy. */
+export function goldRate(ecoProd, mines, markets, cities, ports) {
+  return ecoProd * R.GOLD_RATE + mines * R.MINE_GOLD + markets * R.MARKET_GOLD + cities * R.CITY_GOLD + ports * R.PORT_GOLD;
 }
 
 export function maxTroops(land, cities, shrines = 0) {
@@ -545,8 +544,8 @@ export function buildingFootprint(a, nb, building, terrain, site) {
   return [a];
 }
 
-/** Vojenská základna a továrna smějí stát hned vedle jakékoli budovy (pravidlo odstupu se jich netýká). */
-const touchOk = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id;
+/** Vojenská základna a trh smějí stát hned vedle jakékoli budovy (pravidlo odstupu se jich netýká). */
+const touchOk = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.market.id;
 
 /** Vrátí text chyby, nebo null, pokud se dá stavět. */
 export function buildError(type, i, pid, owner, building, terrain, nb, gold, count, site) {
@@ -557,7 +556,7 @@ export function buildError(type, i, pid, owner, building, terrain, nb, gold, cou
   if (nearCapital(i, nb, building)) return 'Hned vedle hlavního města se stavět nedá.';
   if (building[i] || cityPartOf(i, nb, building) >= 0) return 'Tady už budova stojí.';
   if (site && site[i]) return `Tady je ${SITES[SITE_BY_ID[site[i]]].name.toLowerCase()}, stavět se tu nedá.`;
-  const free = type === 'fort' || type === 'factory';
+  const free = type === 'fort' || type === 'market';
   let coast = false;
   for (let d = 0; d < 6; d++) {
     const n = nb[i * 6 + d];

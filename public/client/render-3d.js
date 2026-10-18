@@ -1,4 +1,4 @@
-// Pokus: pevnosti, města, továrny, přístavy, hradby pásem základen a prapory ve skutečném 3D přes three.js.
+// Pokus: pevnosti, města, trhy, přístavy, hradby pásem základen a prapory ve skutečném 3D přes three.js.
 // Kamera zůstává stejná jako ve 2D: šikmá (oblique) projekce, kde světový bod (x, y, výška z) leží na obrazovce
 // v (x, y − z), takže modely sedí přesně tam, kde je kreslilo „nalhané 3D“. Navíc je tu opravdové světlo a stíny.
 // Souřadnice three.js: X = x, Y = −y (sever nahoru, pravotočivá soustava), Z = výška.
@@ -21,7 +21,7 @@ const SHADOW_MAP = [4096, 2048];
 const FLAG_N = 5; // dílků látky praporu
 
 /** Budovy, které kreslí 3D vrstva (2D je při s3dOn vynechá). */
-const IN_3D = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b);
+const IN_3D = (b) => b === BUILDINGS.fort.id || b === BUILDINGS.market.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b);
 const col = (hex) => new THREE.Color(hex);
 // nízkopolygonová koruna stromu (jednotkový dvacetistěn, trojúhelníky za sebou)
 const ICO = new THREE.IcosahedronGeometry(1, 0).getAttribute('position').array;
@@ -224,125 +224,194 @@ function addTree(m, x, y, r) {
   m.blob([x - r * 0.25, -y + r * 0.1, r * 2.05], r * 0.55, col('#6aa84f'));
 }
 
-// továrna: místní souřadnice vůči středu hexu (před zmenšením kvůli hradbě)
-const FACTORY_HALL = { x: -0.5, y: 1.5, w: 13, d: 7.6, h: 4.5, saw: 2.2, n: 3 }; // hala otočená o 45°, u = podél pilové střechy
-const FACTORY_STACK = { x: -6.5, y: -5, r: 1.1, h: 11 }; // komín
-const FACTORY_TANKS = [{ x: 4.5, y: -5, r: 2, h: 4 }, { x: 8, y: -1.5, r: 1.4, h: 3 }];
-const FACTORY_CRATES = [{ x: -7, y: 3, b: 1.3, z: 0 }, { x: -8.3, y: 1.8, b: 1.1, z: 0 }, { x: -7, y: 3, b: 1, z: 1.3 }];
-const BRICK = '#b5583c';
+// trh: místní souřadnice vůči středu hexu (před zmenšením kvůli hradbě); obdélníkové díly jsou otočené o 45°,
+// u = podél delší strany (k divákovi doprava), v = napříč (k divákovi doleva)
+const MARKET_HALL = { x: 2, y: -4.6, w: 8, d: 4.4, plinth: 0.5, h: 3.4, up: 2.6, jetty: 0.35, roof: 3 }; // kupecký dům na arkádách
+const MARKET_STALLS = [{ x: -3.6, y: 5, w: 4, d: 2 }, { x: 3.7, y: 5.6, w: 3.6, d: 2 }]; // stánky s plachtou
+const MARKET_WELL = { x: -1.6, y: 1.4, r: 1.3, h: 1.1, roof: 3 };
+const MARKET_BARRELS = [{ x: -6.6, y: 1.6 }, { x: -7.7, y: 2.6 }, { x: -6.2, y: 3 }];
+const MARKET_CRATES = [{ x: 7.6, y: 1.2, b: 1.3, z: 0 }, { x: 8.8, y: 2.4, b: 1.1, z: 0 }, { x: 7.6, y: 1.2, b: 1, z: 1.3 }];
+const MARKET_TREE = { x: -6.8, y: -2.4, r: 1.7 };
+const MARKET_GOODS = ['#e5484d', '#e8c24a', '#6aa84f', '#f3a33a', '#b06ab3']; // ovoce, sýry, zelí, dýně, látky
+const PLASTER = '#f4ecd8', TIMBER = '#4a3a28';
+
+/** Body (místní x, y, poloměr), které musí zůstat před hradbou pásma základen. */
+function marketPoints() {
+  const c = Math.SQRT1_2, pts = [];
+  const rect = (o, L, D, r) => { for (const [u, v] of [[-L, -D], [L, -D], [L, D], [-L, D]]) pts.push([o.x + (u - v) * c, o.y + (u + v) * c, r]); };
+  const H = MARKET_HALL;
+  rect(H, H.w / 2 + 0.4, H.d / 2 + 0.4, 0.4);
+  for (const st of MARKET_STALLS) rect(st, st.w / 2 + 0.3, st.d / 2 + 1.1, 0.3);
+  pts.push([MARKET_WELL.x, MARKET_WELL.y, MARKET_WELL.r + 0.3], [MARKET_TREE.x, MARKET_TREE.y, MARKET_TREE.r * 1.1]);
+  for (const b of MARKET_BARRELS) pts.push([b.x, b.y, 0.7]);
+  for (const b of MARKET_CRATES) pts.push([b.x, b.y, b.b * 0.75]);
+  return pts;
+}
+const MARKET_PTS = marketPoints();
 
 /**
- * Zmenšení továrny na hexu se zdí pásma základen, ať hala, komín ani nádrže nezasahují do hradby
- * (obdoba cityLayoutFit; plochá zem pod hradbu zajít smí).
+ * Zmenšení modelu na hexu se zdí pásma základen, ať nic nezasahuje do hradby (obdoba cityLayoutFit;
+ * plochá zem pod hradbu zajít smí). `pts` = místní body [x, y, poloměr] vůči středu hexu.
  */
-function factoryScale(host, i) {
+function wallScale(host, i, pts) {
   const walls = host.wallNormals(i);
   if (!walls.length) return 1;
-  const H = FACTORY_HALL, c = Math.SQRT1_2, L = H.w / 2, D = H.d / 2;
-  const pts = [[-L, -D], [L, -D], [L, D], [-L, D]].map(([u, v]) => [H.x + (u - v) * c, H.y + (u + v) * c, 0.4]);
-  for (const t of [FACTORY_STACK, ...FACTORY_TANKS]) pts.push([t.x, t.y, t.r]);
-  for (const t of FACTORY_CRATES) pts.push([t.x, t.y, t.b * 0.75]);
   let k = 1;
   for (const [nx, ny] of walls) for (const [px, py, r] of pts) k = Math.min(k, WALL_LIMIT / (px * nx + py * ny + r));
   return Math.max(0.55, k);
 }
 
 /**
- * Továrna: cihlová hala se šedovou (pilovou) střechou v barvě vlastníka a prosklenými zuby, pruhovaný komín,
- * nádrže, koleje, cesta k vratům a bedny (podle scény factory ve 2D). Vrací vrchol komínu kvůli kouři.
+ * Místní soustava kvádru otočeného o 45° se středem (ox, oy) v místních souřadnicích trhu: G2 → herní,
+ * W → three.js, dir → směr pro `out`, long/short → obdélník těsně před dlouhou (v = ±D) nebo krátkou (u = ±L) stěnou.
  */
-function addFactory(m, host, i, x, y, color) {
-  const owner = col(color), k = factoryScale(host, i);
+function frame45(P, ox, oy, L, D) {
+  const c = Math.SQRT1_2, e = 0.06;
+  const G2 = (u, v) => P(ox + (u - v) * c, oy + (u + v) * c);
+  const W = (u, v, z) => { const [gx, gy] = G2(u, v); return [gx, -gy, z]; };
+  const dir = (u, v, z = 0) => { const a = W(0, 0, 0), b = W(u, v, z); return [b[0] - a[0], b[1] - a[1], z]; };
+  return {
+    G2, W, dir,
+    rect: (l, d) => [G2(-l, -d), G2(l, -d), G2(l, d), G2(-l, d)],
+    long: (m, s, u0, u1, z0, z1, color) => m.poly([W(u0, s * (D + e), z0), W(u1, s * (D + e), z0), W(u1, s * (D + e), z1), W(u0, s * (D + e), z1)], color, dir(0, s)),
+    short: (m, s, v0, v1, z0, z1, color) => m.poly([W(s * (L + e), v0, z0), W(s * (L + e), v1, z0), W(s * (L + e), v1, z1), W(s * (L + e), v0, z1)], color, dir(s, 0)),
+  };
+}
+
+/**
+ * Kupecký dům: kamenný sokl, otevřená arkáda na dřevěných sloupech s pytli zboží, hrázděné patro s přesahem,
+ * sedlová střecha do barvy vlastníka a prapor na štítu.
+ */
+function addMarketHall(m, P, k, owner, color, flags, i) {
+  const H = MARKET_HALL, L = H.w / 2, D = H.d / 2, z0 = H.plinth * k, z1 = H.h * k, j = H.jetty;
+  const z2 = z1 + H.up * k, hr = H.roof * k;
+  const F = frame45(P, H.x, H.y, L + j, D + j);
+  const wood = col(TIMBER), plaster = col(PLASTER), win = col('#3a3440');
+  m.prism(F.rect(L + 0.4, D + 0.4), 0, z0, col(MERLON_TOP), col(STONE_SIDE));
+  // sloupy arkády a zboží pod ní
+  const q = 0.32;
+  for (const u of [-L + q, -L / 3, L / 3, L - q]) for (const v of [-D + q, D - q]) {
+    m.prism([F.G2(u - q, v - q), F.G2(u + q, v - q), F.G2(u + q, v + q), F.G2(u - q, v + q)], z0, z1 - z0, wood, wood);
+  }
+  const [s0, s1, s2] = [F.G2(-L * 0.55, 0), F.G2(-L * 0.2, 0.4), F.G2(L * 0.6, -0.3)];
+  m.blob([s0[0], -s0[1], z0 + 0.6 * k], 0.75 * k, col('#d6c9a2'));
+  m.blob([s1[0], -s1[1], z0 + 0.55 * k], 0.65 * k, col('#cdbf98'));
+  m.blob([s2[0], -s2[1], z0 + 0.6 * k], 0.75 * k, col('#d6c9a2'));
+  // hrázděné patro s přesahem nad arkádou
+  const LL = L + j, DD = D + j, b = 0.32 * k;
+  m.prism(F.rect(LL, DD), z1, z2 - z1, plaster, plaster);
+  for (const s of [1, -1]) {
+    F.long(m, s, -LL, LL, z1, z1 + b, wood);
+    F.long(m, s, -LL, LL, z2 - b, z2, wood);
+    F.short(m, s, -DD, DD, z1, z1 + b, wood);
+    F.short(m, s, -DD, DD, z2 - b, z2, wood);
+    for (const u of [-LL, -LL / 3, LL / 3, LL]) F.long(m, s, u - 0.16, u + 0.16, z1, z2, wood);
+    for (const v of [-DD, DD]) F.short(m, s, v - 0.16, v + 0.16, z1, z2, wood);
+    // okna ve středním poli mezi trámy, ve štítové stěně jedno; krajní pole mají šikmé vzpěry
+    const wz = z1 + b + 0.45 * k, wh = 0.95 * k;
+    for (const u of [-0.75, 0.75]) F.long(m, s, u - 0.42, u + 0.42, wz, wz + wh, win);
+    F.short(m, s, -0.45, 0.45, wz, wz + wh, win);
+    const t = 0.13, ua = -LL + 0.2, ub = -LL / 3 - 0.2, zl = z1 + b, zh = z2 - b, e = 0.08;
+    for (const [a0, a1] of [[ua, ub], [-ua, -ub]]) {
+      m.poly([F.W(a0, s * (DD + e), zl), F.W(a0 + (a1 > a0 ? t * 2 : -t * 2), s * (DD + e), zl), F.W(a1, s * (DD + e), zh), F.W(a1 + (a1 > a0 ? -t * 2 : t * 2), s * (DD + e), zh)], wood, F.dir(0, s));
+    }
+  }
+  // sedlová střecha s přesahem a štíty
+  const roof = col(mixHex(CITY_ROOF, color, CITY_ROOF_MIX)), eu = LL + 0.4, ev = DD + 0.45;
+  for (const s of [-1, 1]) {
+    const pts = [F.W(-eu, s * ev, z2), F.W(eu, s * ev, z2), F.W(eu, 0, z2 + hr), F.W(-eu, 0, z2 + hr)];
+    m.poly(pts, roof, F.dir(0, s * hr, ev));
+    m.edge(pts[0], pts[1]); m.edge(pts[2], pts[3]); m.edge(pts[0], pts[3]); m.edge(pts[1], pts[2]);
+    m.tri(F.W(s * LL, -DD, z2), F.W(s * LL, DD, z2), F.W(s * LL, 0, z2 + hr), plaster, F.dir(s, 0));
+    F.short(m, s, -0.14, 0.14, z2, z2 + hr * 0.8, wood); // sloupek ve štítu
+  }
+  const [fx, fy] = F.G2(eu - 0.3, 0);
+  flags.push({ x: fx, y: fy, z: z2 + hr * 0.9, color: owner, ph: hash(i) * 6, k: 0.55 * k });
+}
+
+/** Stánek: dřevěný pult se zbožím, čtyři sloupky a šikmá pruhovaná plachta (barva vlastníka a režné plátno). */
+function addStall(m, P, k, st, color, seed) {
+  const L = st.w / 2, D = st.d / 2, F = frame45(P, st.x, st.y, L, D);
+  const wood = col(TIMBER), owner = col(color), cloth = col(PLASTER), q = 0.18;
+  // pult vysunutý před přední (dlouhou, k divákovi) stranu, ať zboží na něm není schované pod plachtou
+  const ch = 1.1 * k, c0 = 0.2, c1 = D + 1.1;
+  m.prism([F.G2(-L, c0), F.G2(L, c0), F.G2(L, c1), F.G2(-L, c1)], 0, ch, col('#6b4426'), col('#6b4426'));
+  const n = Math.max(3, Math.round(st.w / 1.2));
+  for (let g = 0; g < n; g++) {
+    const [gx, gy] = F.G2(-L + (g + 0.5) * (2 * L / n), D + 0.6);
+    const r = 0.42 * k;
+    m.blob([gx, -gy, ch + r * 0.75], r, col(MARKET_GOODS[(seed + g) % MARKET_GOODS.length]));
+  }
+  // sloupky: přední nižší, zadní vyšší, ať plachta spadá k zákazníkům
+  const zf = 2.7 * k, zb = 3.4 * k;
+  for (const [u, v, h] of [[-L, -D, zb], [L, -D, zb], [-L, D, zf], [L, D, zf]]) {
+    m.prism([F.G2(u - q, v - q), F.G2(u + q, v - q), F.G2(u + q, v + q), F.G2(u - q, v + q)], 0, h, wood, wood);
+  }
+  // plachta s pruhy napříč a lemem vpředu
+  const ou = 0.25, vb = -D - 0.2, vf = D + 0.15, stripes = 5;
+  const zf2 = zf - (zb - zf) * (0.15 / (2 * D)), up = F.dir(0, (zb - zf) / (vf - vb), 1);
+  for (let g = 0; g < stripes; g++) {
+    const u0 = -L - ou + (g / stripes) * 2 * (L + ou), u1 = -L - ou + ((g + 1) / stripes) * 2 * (L + ou), c = g % 2 ? cloth : owner;
+    m.poly([F.W(u0, vb, zb + 0.05), F.W(u1, vb, zb + 0.05), F.W(u1, vf, zf2), F.W(u0, vf, zf2)], c, up);
+    m.poly([F.W(u0, vf, zf2 - 0.55 * k), F.W(u1, vf, zf2 - 0.55 * k), F.W(u1, vf, zf2), F.W(u0, vf, zf2)], c, F.dir(0, 1));
+  }
+  const A = F.W(-L - ou, vb, zb + 0.05), B = F.W(L + ou, vb, zb + 0.05), C = F.W(L + ou, vf, zf2), E = F.W(-L - ou, vf, zf2);
+  m.edge(A, B); m.edge(B, C); m.edge(C, E); m.edge(E, A);
+  m.edge(F.W(-L - ou, vf, zf2 - 0.55 * k), F.W(L + ou, vf, zf2 - 0.55 * k));
+}
+
+/**
+ * Trh: dlážděné náměstí s kupeckým domem na arkádách, stánky s pruhovanými plachtami v barvě vlastníka,
+ * studna se stříškou, sudy, bedny a strom (podle scény market ve 2D).
+ */
+function addMarket(m, host, i, x, y, color, flags) {
+  const owner = col(color), k = wallScale(host, i, MARKET_PTS);
   const P = (px, py) => [x + px * k, y + py * k]; // místní → herní souřadnice
   const hex = (r) => Array.from({ length: 6 }, (_, n) => [x + (CORNERS[n][0] * r) / S, y + (CORNERS[n][1] * r) / S]);
   const ngon = (cx, cy, r, n) => Array.from({ length: n }, (_, j) => {
     const a = (2 * Math.PI * (j + 0.5)) / n;
     return P(cx + r * Math.cos(a), cy + r * Math.sin(a));
   });
-  // lem v barvě vlastníka, udusaná zem a betonový dvůr
+  // lem v barvě vlastníka, udusaná zem, dlažba náměstí a cesta od jihu
   const ringIn = hex(KEEP_RO + 0.5), ringOut = hex(KEEP_RO + 1.9);
   for (let n = 0; n < 6; n++) {
     const q = (n + 1) % 6;
     m.flat([ringIn[n], ringOut[n], ringOut[q], ringIn[q]], 0.02, owner);
   }
   m.flat(hex(KEEP_RO + 0.5), 0.03, col('#b6a77f'));
-  m.flat(hex(KEEP_RO - 1.4), 0.04, col('#cdbf98'));
-  // pás po zemi z bodu a do b (místní souřadnice), poloviční šířka w
-  const strip = (a, b, w, z, color) => {
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (-(b[1] - a[1]) / len) * w, ny = ((b[0] - a[0]) / len) * w;
-    m.flat([P(a[0] + nx, a[1] + ny), P(b[0] + nx, b[1] + ny), P(b[0] - nx, b[1] - ny), P(a[0] - nx, a[1] - ny)], z, color);
-  };
+  m.flat(hex(KEEP_RO - 1.4), 0.05, col('#cdbf98'));
+  m.flat(ngon(MARKET_WELL.x, MARKET_WELL.y, 3.2, 8), 0.07, col('#d6c9a2'));
+  m.flat([P(-1, 11), P(1, 11), P(1, 2), P(-1, 2)], 0.06, col('#d6c9a2'));
 
-  // hala: místní osa u vede podél pilové střechy, v napříč; dlouhá stěna v = +D míří k divákovi doleva, u = +L doprava
-  const H = FACTORY_HALL, c = Math.SQRT1_2, L = H.w / 2, D = H.d / 2, HH = H.h * k, th = H.saw * k;
-  const G2 = (u, v) => P(H.x + (u - v) * c, H.y + (u + v) * c);
-  const W = (u, v, z) => { const [gx, gy] = G2(u, v); return [gx, -gy, z]; };
-  const dir = (u, v, z = 0) => { const a = W(0, 0, 0), b = W(u, v, z); return [b[0] - a[0], b[1] - a[1], z]; };
-  // cesta od vrat a koleje podél pravé stěny s pražci
-  const gate = [H.x - D * c, H.y + D * c];
-  strip(gate, [gate[0] - 4.4, gate[1] + 4.4], 1.2, 0.05, col('#c2ae82'));
-  const r0 = [4.5, 8.5], r1 = [9.5, 3.5];
-  for (let s = 0; s <= 1; s += 1 / 6) {
-    const p = lerp(r0, r1, s);
-    strip([p[0] - 1, p[1] - 1], [p[0] + 1, p[1] + 1], 0.25, 0.06, col('#4a3a28'));
-  }
-  for (const o of [-0.7, 0.7]) strip([r0[0] + o * c, r0[1] + o * c], [r1[0] + o * c, r1[1] + o * c], 0.14, 0.08, col('#6d6458'));
+  addMarketHall(m, P, k, owner, color, flags, i);
 
-  const brick = col(BRICK);
-  m.prism([G2(-L, -D), G2(L, -D), G2(L, D), G2(-L, D)], 0, HH, brick, brick);
-  const e = 0.06;
-  const onLong = (s, t0, t1, z0, z1, color) => {
-    const a = (t) => -L + 2 * L * t;
-    m.poly([W(a(t0), s * (D + e), z0), W(a(t1), s * (D + e), z0), W(a(t1), s * (D + e), z1), W(a(t0), s * (D + e), z1)], color, dir(0, s));
-  };
-  const onShort = (s, t0, t1, z0, z1, color) => {
-    const b = (t) => -D + 2 * D * t;
-    m.poly([W(s * (L + e), b(t0), z0), W(s * (L + e), b(t1), z0), W(s * (L + e), b(t1), z1), W(s * (L + e), b(t0), z1)], color, dir(s, 0));
-  };
-  const win = col('#3a3440'), wz = 1.5 * k, wh = 1.1 * k;
-  for (const s of [1, -1]) {
-    for (const t of [0.1, 0.22, 0.78, 0.9]) onLong(s, t - 0.04, t + 0.04, wz, wz + wh, win);
-    for (const t of [0.3, 0.7]) onShort(s, t - 0.07, t + 0.07, wz, wz + wh, win);
-    onLong(s, 0, 1, HH - 0.8 * k, HH - 0.3 * k, owner); // pruh v barvě vlastníka pod střechou
-    onShort(s, 0, 1, HH - 0.8 * k, HH - 0.3 * k, owner);
+  // studna: kamenná obruba, voda, dva sloupky a stříška v barvě vlastníka
+  const Wl = MARKET_WELL;
+  m.prism(ngon(Wl.x, Wl.y, Wl.r, 8), 0, Wl.h * k, col(WALL_TOP), col(STONE_SIDE));
+  m.flat(ngon(Wl.x, Wl.y, Wl.r * 0.7, 8), Wl.h * k + 0.04, col('#4f7fa0'));
+  const wood = col(TIMBER), q = 0.18;
+  for (const s of [-1, 1]) {
+    const px = Wl.x + s * Wl.r * 0.85;
+    m.prism([P(px - q, Wl.y - q), P(px + q, Wl.y - q), P(px + q, Wl.y + q), P(px - q, Wl.y + q)], Wl.h * k, (Wl.roof - Wl.h) * k, wood, wood);
   }
-  // vrata s lamelami
-  const gw = 1.5 / H.w;
-  onLong(1, 0.5 - gw, 0.5 + gw, 0, 3 * k, col('#5d6672'));
-  for (let z = 0.5; z < 3; z += 0.5) m.edge(W(-1.5, D + e * 2, z * k), W(1.5, D + e * 2, z * k));
-  // pilová střecha: šikmá pole v barvě vlastníka míří k divákovi (ať je vidět, čí továrna je),
-  // prosklené svislé strany zubů vzadu a cihlové štíty
-  const roof = col(mixHex('#5d6672', color, 0.75)), glass = col('#9cc6e8'), tw = H.w / H.n;
-  for (let j = 0; j < H.n; j++) {
-    const u0 = -L + j * tw, u1 = u0 + tw;
-    const pr = [W(u0, -D, HH + th), W(u1, -D, HH), W(u1, D, HH), W(u0, D, HH + th)];
-    m.poly(pr, roof, dir(th, 0, tw));
-    const gl = [W(u0, -D, HH), W(u0, D, HH), W(u0, D, HH + th), W(u0, -D, HH + th)];
-    m.poly(gl, glass, dir(-1, 0));
-    for (const v of [-D / 2, 0, D / 2]) m.edge(W(u0 - e, v, HH), W(u0 - e, v, HH + th));
-    for (const s of [-1, 1]) m.tri(W(u0, s * D, HH), W(u1, s * D, HH), W(u0, s * D, HH + th), brick, dir(0, s));
-    for (const [a, b] of [[pr[0], pr[1]], [pr[1], pr[2]], [pr[2], pr[3]], [pr[3], pr[0]], [gl[0], gl[1]]]) m.edge(a, b);
-  }
+  m.prism([P(Wl.x - Wl.r * 0.85, Wl.y - 0.1), P(Wl.x + Wl.r * 0.85, Wl.y - 0.1), P(Wl.x + Wl.r * 0.85, Wl.y + 0.1), P(Wl.x - Wl.r * 0.85, Wl.y + 0.1)], (Wl.roof - 0.9) * k, 0.2 * k, wood, wood); // rumpál
+  const rr = Wl.r * 1.35;
+  m.pyramid([P(Wl.x, Wl.y - rr), P(Wl.x + rr, Wl.y), P(Wl.x, Wl.y + rr), P(Wl.x - rr, Wl.y)], Wl.roof * k, 1.4 * k, owner);
 
-  // komín s bílými pruhy a tmavým ústím
-  const st = FACTORY_STACK, sh = st.h * k;
-  m.prism(ngon(st.x, st.y, st.r, 8), 0, sh, brick, brick);
-  for (const z of [0.55, 0.78]) m.prism(ngon(st.x, st.y, st.r + 0.1, 8), sh * z, 0.5 * k, col('#e9e4da'), col('#e9e4da'));
-  m.flat(ngon(st.x, st.y, st.r * 0.7, 8), sh + 0.04, col('#2b2d31'));
-  // nádrže s kopulí
-  const steel = col('#b8c0ca');
-  for (const t of FACTORY_TANKS) {
-    m.prism(ngon(t.x, t.y, t.r, 10), 0, t.h * k, steel, steel);
-    m.pyramid(ngon(t.x, t.y, t.r, 10), t.h * k, t.r * 0.45 * k, steel);
+  // stánky (seřazené odzadu dopředu), sudy, bedny a strom
+  MARKET_STALLS.forEach((st, n) => addStall(m, P, k, st, color, Math.floor(hash(i) * 5) + n * 2));
+  for (const b of MARKET_BARRELS) {
+    m.prism(ngon(b.x, b.y, 0.6, 8), 0, 1.2 * k, col('#6b4426'), col('#6b4426'));
+    for (const z of [0.25, 0.8]) m.prism(ngon(b.x, b.y, 0.66, 8), z * k, 0.14 * k, wood, wood);
+    m.flat(ngon(b.x, b.y, 0.5, 8), 1.2 * k + 0.03, wood);
   }
-  // bedny (čtverce otočené o 45°)
-  const wood = col('#6b4426');
-  for (const b of FACTORY_CRATES) {
-    const q = b.b / 2;
-    m.prism([P(b.x, b.y - q * 1.41), P(b.x + q * 1.41, b.y), P(b.x, b.y + q * 1.41), P(b.x - q * 1.41, b.y)], b.z * k, b.b * k, wood, wood);
+  const crate = col('#6b4426');
+  for (const b of MARKET_CRATES) {
+    const h = b.b / 2 * 1.41;
+    m.prism([P(b.x, b.y - h), P(b.x + h, b.y), P(b.x, b.y + h), P(b.x - h, b.y)], b.z * k, b.b * k, crate, crate);
   }
-  const [sx, sy] = P(st.x, st.y);
-  return { i, x: sx, y: sy - sh, s: 1.5 * k };
+  const [tx, ty] = P(MARKET_TREE.x, MARKET_TREE.y);
+  addTree(m, tx, ty, MARKET_TREE.r * k);
 }
 
 // přístav: místní souřadnice u (podél pobřeží) a v (k moři) vůči středu hexu; APO = vzdálenost hrany od středu
@@ -375,7 +444,7 @@ function seaDir(G, i) {
 /**
  * Přístav: kamenné nábřeží podél vody, dřevěné molo do moře s praporkem, sklad se střechou do barvy vlastníka,
  * jeřáb s ramenem nad zakotvenou lodí, bedny a sudy (podle scény port ve 2D). Celý se natáčí k moři; když hex kryje
- * hradba pásma základen, souše se zmenší (jako továrna) a nábřeží u hradby na straně moře odpadne.
+ * hradba pásma základen, souše se zmenší (jako trh) a nábřeží u hradby na straně moře odpadne.
  */
 function addPort(m, host, i, x, y, color, flags) {
   const owner = col(color), [nx, ny] = seaDir(host.G, i), tx = -ny, ty = nx;
@@ -390,7 +459,7 @@ function addPort(m, host, i, x, y, color, flags) {
   // čtverec otočený o 45° ve světě (roh míří k divákovi) se středem v místním bodě
   const diamond = (cu, cv, b) => { const [cx, cy] = P(cu, cv), q = b * Math.SQRT1_2; return [[cx, cy - q], [cx + q, cy], [cx, cy + q], [cx - q, cy]]; };
 
-  // zmenšení souše kvůli hradbě (obdoba factoryScale); hradba na straně moře ruší nábřeží
+  // zmenšení souše kvůli hradbě (obdoba wallScale); hradba na straně moře ruší nábřeží
   const walls = host.wallNormals(i);
   const seaWall = walls.some(([wx, wy]) => wx * nx + wy * ny > 0.99);
   let k = 1;
@@ -594,7 +663,6 @@ export class Scene3D {
     this.flagMesh.frustumCulled = false;
     this.scene.add(this.flagMesh);
     this.flags = [];
-    this.smoke = []; // vrcholy komínů továren { i, x, y, s }; kouř kreslí 2D vrstva
     this.fp = undefined;
     this.sig = null;
     this.shown = false;
@@ -670,7 +738,6 @@ export class Scene3D {
     for (const o of [this.solid, this.lines]) if (o) { this.scene.remove(o); o.geometry.dispose(); }
     this.solid = this.lines = null;
     this.flags = [];
-    this.smoke = [];
     if (!this.ground) {
       // průhledná zem, na kterou dopadají stíny
       this.ground = new THREE.Mesh(new THREE.PlaneGeometry(h.worldW, h.worldH), new THREE.ShadowMaterial({ opacity: 0.3 }));
@@ -690,7 +757,7 @@ export class Scene3D {
       if (!IN_3D(b)) continue;
       const o = G.owner[i], [x, y] = h.center(i), c = o >= 0 ? G.players[o].color : '#888888';
       if (b === BUILDINGS.fort.id) addFort(m, i, x, y, col(c), this.flags);
-      else if (b === BUILDINGS.factory.id) this.smoke.push(addFactory(m, h, i, x, y, c));
+      else if (b === BUILDINGS.market.id) addMarket(m, h, i, x, y, c, this.flags);
       else if (b === BUILDINGS.port.id) addPort(m, h, i, x, y, c, this.flags);
       else addCity(m, h, i, c, this.flags);
     }

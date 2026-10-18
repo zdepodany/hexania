@@ -15,27 +15,27 @@ const LEVELS = {
 };
 
 // Povahy upravují úroveň obtížnosti: attackAt/send/boldness/build jsou násobitele, split je rozdělení produkce
-// (normální / při plné armádě), accept = šance přijmout alianci, factories/forts = kolik budov na jedno město,
+// (normální / při plné armádě), accept = šance přijmout alianci, markets/forts = kolik budov na jedno město,
 // propose = šance za přemýšlení nabídnout alianci sousedovi, betray = šance za přemýšlení zradit slabého spojence,
 // pactAccept / pactPropose = ochota k paktu o neútočení, pactBreak = šance vypovědět pakt slabšímu sousedovi.
 const PERSONALITY = {
   aggressor: {
     attackAt: 0.9, send: 1.1, boldness: 1.35, build: 0.85, accept: 0.12, bigger: 1.8,
     split: { army: 70, eco: 22, def: 8 }, splitFull: { army: 40, eco: 52, def: 8 },
-    factories: 0.7, forts: 0.5, propose: 0, betray: 0.02, pactAccept: 0.7, pactPropose: 0.04, pactBreak: 0.04,
+    markets: 0.7, forts: 0.5, propose: 0, betray: 0.02, pactAccept: 0.7, pactPropose: 0.04, pactBreak: 0.04,
   },
   builder: {
     attackAt: 1.2, send: 0.9, boldness: 0.75, build: 1.4, accept: 0.4, bigger: 1.3,
     split: { army: 55, eco: 33, def: 12 }, splitFull: { army: 25, eco: 62, def: 13 },
-    factories: 1.5, forts: 1, propose: 0.01, betray: 0.004, pactAccept: 0.85, pactPropose: 0.04, pactBreak: 0.005,
+    markets: 1.5, forts: 1, propose: 0.01, betray: 0.004, pactAccept: 0.85, pactPropose: 0.04, pactBreak: 0.005,
   },
   diplomat: {
     attackAt: 1, send: 1, boldness: 0.9, build: 0.9, accept: 0.7, bigger: 1.1,
     split: { army: 62, eco: 26, def: 12 }, splitFull: { army: 35, eco: 52, def: 13 },
-    factories: 1, forts: 1, propose: 0.03, betray: 0, pactAccept: 0.65, pactPropose: 0.015, pactBreak: 0,
+    markets: 1, forts: 1, propose: 0.03, betray: 0, pactAccept: 0.65, pactPropose: 0.015, pactBreak: 0,
   },
 };
-const DEFAULT_PERSONALITY = { ...PERSONALITY.builder, attackAt: 1, send: 1, boldness: 1, build: 1, accept: 0.35, bigger: 1.4, split: { army: 65, eco: 25, def: 10 }, splitFull: { army: 35, eco: 55, def: 10 }, factories: 1, propose: 0, betray: 0.01, pactAccept: 0.6, pactPropose: 0, pactBreak: 0.01 };
+const DEFAULT_PERSONALITY = { ...PERSONALITY.builder, attackAt: 1, send: 1, boldness: 1, build: 1, accept: 0.35, bigger: 1.4, split: { army: 65, eco: 25, def: 10 }, splitFull: { army: 35, eco: 55, def: 10 }, markets: 1, propose: 0, betray: 0.01, pactAccept: 0.6, pactPropose: 0, pactBreak: 0.01 };
 const persOf = (p) => PERSONALITY[p.personality] || DEFAULT_PERSONALITY;
 
 const aliveCount = (g) => g.players.reduce((n, q) => n + (q.alive ? 1 : 0), 0);
@@ -217,8 +217,8 @@ export function botThink(g, p) {
       tryBuild(g, p, 'fort', border);
     } else if (p.counts.port > 0 && p.counts.port <= p.counts.city / 2 && coast.length && p.gold >= buildCost('port', p.counts.port)) {
       tryBuild(g, p, 'port', coast);
-    } else if (p.counts.city >= 1 && p.counts.factory < p.counts.city * pe.factories && p.gold >= buildCost('factory', p.counts.factory)) {
-      tryBuild(g, p, 'factory', interior.length ? interior : border);
+    } else if (p.counts.city >= 1 && p.counts.market < p.counts.city * pe.markets && p.gold >= buildCost('market', p.counts.market)) {
+      tryBuild(g, p, 'market', interior.length ? interior : border);
     } else if (p.gold >= buildCost('city', p.counts.city)) {
       tryBuild(g, p, 'city', interior.length ? interior : border);
     } else if (p.counts.fort < p.counts.city * pe.forts && p.gold >= buildCost('fort', p.counts.fort)) {

@@ -63,11 +63,14 @@
       <path d="M4.8 13.2a7.2 7.2 0 0 0 14.4 0"/>
       <path d="M3 15l1.8-1.8 1.8 1.8M17.4 15l1.8-1.8L21 15"/>
     </symbol>
-    <symbol id="b-factory" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M3 20.5V11.5l4.3 2.8v-2.8l4.3 2.8v-2.8l4.4 2.8V6h3.5v14.5Z" fill="currentColor" fill-opacity=".2"/>
+    <symbol id="b-market" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3 9.5 5.2 4.5h13.6L21 9.5Z" fill="currentColor" fill-opacity=".2"/>
+      <path d="M9.6 4.5 8.8 9.5M14.4 4.5l.8 5"/>
+      <path d="M3 9.5a2 2 0 0 0 4 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2 2 0 0 0 4 0" fill="var(--ic-acc)"/>
+      <path d="M5 12v8.5M19 12v8.5"/>
+      <path d="M4 15h16v2.6H4Z" fill="currentColor" fill-opacity=".35"/>
+      <g fill="var(--ic-acc)" stroke="none"><circle cx="8" cy="13.6" r="1.3"/><circle cx="11.2" cy="13.6" r="1.3"/><circle cx="15.8" cy="13.6" r="1.3"/></g>
       <path d="M2 20.5h20"/>
-      <g fill="var(--ic-acc)" stroke="none"><rect x="5" y="16.5" width="2" height="2" rx=".3"/><rect x="9.3" y="16.5" width="2" height="2" rx=".3"/><rect x="13.6" y="16.5" width="2" height="2" rx=".3"/></g>
-      <g fill="currentColor" fill-opacity=".5" stroke="none"><circle cx="16.4" cy="3.2" r="1.5"/><circle cx="13.6" cy="2.6" r="1.05"/><circle cx="11.4" cy="2.9" r=".7"/></g>
     </symbol>
     <!-- Zdroje a statistiky (horní lišta, tooltipy). --ic-acc = barva detailů -->
     <symbol id="r-troops" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -495,7 +498,7 @@
         <button class="mode" data-mode="city"><svg class="mode-icon" aria-hidden="true"><use href="#b-city"/></svg><span>Město</span><small data-cost="city"></small><i class="cnt" data-count="city"></i><kbd>+</kbd></button>
         <button class="mode" data-mode="fort"><svg class="mode-icon" aria-hidden="true"><use href="#b-fort"/></svg><span>Základna</span><small data-cost="fort"></small><i class="cnt" data-count="fort"></i><kbd>ě</kbd></button>
         <button class="mode" data-mode="port"><svg class="mode-icon" aria-hidden="true"><use href="#b-port"/></svg><span>Přístav</span><small data-cost="port"></small><i class="cnt" data-count="port"></i><kbd>š</kbd></button>
-        <button class="mode" data-mode="factory"><svg class="mode-icon" aria-hidden="true"><use href="#b-factory"/></svg><span>Továrna</span><small data-cost="factory"></small><i class="cnt" data-count="factory"></i><kbd>č</kbd></button>
+        <button class="mode" data-mode="market"><svg class="mode-icon" aria-hidden="true"><use href="#b-market"/></svg><span>Trh</span><small data-cost="market"></small><i class="cnt" data-count="market"></i><kbd>č</kbd></button>
       </div>
       <div class="strength">
         <div class="strength-head">
@@ -738,7 +741,7 @@
           <table class="keys">
             <tr><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / šipky</td><td>posun mapy (se <kbd>Shift</kbd> rychleji); jde i tažení myší</td></tr>
             <tr><td>kolečko</td><td>zoom</td></tr>
-            <tr><td><kbd>E</kbd> <kbd>+</kbd> <kbd>ě</kbd> <kbd>š</kbd> <kbd>č</kbd></td><td>útok (zap/vyp), město, vojenská základna, přístav, továrna</td></tr>
+            <tr><td><kbd>E</kbd> <kbd>+</kbd> <kbd>ě</kbd> <kbd>š</kbd> <kbd>č</kbd></td><td>útok (zap/vyp), město, vojenská základna, přístav, trh</td></tr>
             <tr><td><kbd>Shift</kbd>+<kbd>1</kbd>–<kbd>0</kbd></td><td>síla útoku (5–0 i bez Shiftu)</td></tr>
             <tr><td><kbd>F</kbd></td><td>zaměřit na sebe</td></tr>
             <tr><td><kbd>Tab</kbd> (držet)</td><td>seznam hráčů – klik na hráče ho vybere</td></tr>

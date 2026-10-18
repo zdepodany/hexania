@@ -2165,7 +2165,7 @@ export class Renderer {
       if (!vis(x, y)) continue;
       const o = G.owner[i];
       const color = o >= 0 ? G.players[o].color : '#888888';
-      if ((b === BUILDINGS.fort.id || b === BUILDINGS.factory.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b)) && this.s3dOn) continue;
+      if ((b === BUILDINGS.fort.id || b === BUILDINGS.market.id || b === BUILDINGS.port.id || isCityId(b) || isCapitalId(b)) && this.s3dOn) continue;
       // hlavní město (7 hexů s palácem) se kreslí ve 3D při každém přiblížení, jen při úplném oddálení ne
       if (isCapitalId(b)) { if (S * this.cam.z * this.dpr >= 6) this.drawCity3D(ctx, i, x, y, color, now); continue; }
       if (b === BUILDINGS.fort.id && this.cam.z >= WALL_3D_ZOOM) { this.drawFort3D(ctx, i, x, y, color, now); continue; }
@@ -2184,9 +2184,6 @@ export class Renderer {
       ctx.stroke();
       this.icon(ctx, BUILDINGS[BUILDING_BY_ID[b]].icon, x, y, S * 0.95);
     }
-    // kouř z komínů továren ve 3D (vrchol komínu je na obrazovce o svou výšku výš)
-    if (this.s3dOn && this.fx) for (const s of this.s3d.smoke) if (vis(s.x, s.y)) this.drawSmoke(ctx, s.i, s.x, s.y, s.s, true, now);
-
     // vybraný přístav, ze kterého poplují lodě, nebo hex s otevřenými akcemi
     for (const sel of [G.port, G.selHex]) {
       if (sel == null || sel < 0) continue;
@@ -2513,7 +2510,7 @@ export class Renderer {
     return true;
   }
 
-  /** Tři obláčky kouře stoupající z bodu (x, y); `s` = velikost, `dark` = tmavý tovární kouř. */
+  /** Tři obláčky kouře stoupající z bodu (x, y); `s` = velikost, `dark` = tmavší kouř. */
   drawSmoke(ctx, i, x, y, s, dark, now) {
     for (let m = 0; m < 3; m++) {
       const t = (now / 2400 + m / 3 + hash(i + 7)) % 1;

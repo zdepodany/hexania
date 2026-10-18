@@ -28,10 +28,11 @@ const SVG = {
     + `<path d='M16 8.6v16.4M10.5 12.2h11' stroke='#141821' stroke-width='4.6' stroke-linecap='round'/><path d='M16 8.6v16.4M10.5 12.2h11' stroke='#7f93a8' stroke-width='2.6' stroke-linecap='round'/>`
     + `<path d='M6 16.5q0 8.3 10 8.5 10-.2 10-8.5' fill='none' stroke='#141821' stroke-width='4.6' stroke-linecap='round'/><path d='M6 16.5q0 8.3 10 8.5 10-.2 10-8.5' fill='none' stroke='#7f93a8' stroke-width='2.6' stroke-linecap='round'/>`
     + `<path d='M3.6 18.6L6 15.2l2.6 3.2zM28.4 18.6L26 15.2l-2.6 3.2z' fill='#7f93a8' ${O}/>`,
-  factory: `<circle cx='24.5' cy='4.6' r='2.6' fill='#d5dbe3' ${O}/><circle cx='20.6' cy='3.4' r='1.8' fill='#d5dbe3' ${O}/><circle cx='28' cy='7.4' r='1.6' fill='#d5dbe3' ${O}/>`
-    + `<path d='M22 28V8.5h5V28z' fill='#8a8f99' ${O}/><path d='M22 11h5' stroke='#c94a35' stroke-width='1.6'/>`
-    + `<path d='M3 28V15.5l5.5-4v4l5.5-4v4l5.5-4V28z' fill='#c4613f' ${O}/><path d='M19.5 28V14H23v14' fill='#c4613f' ${O}/>`
-    + `<rect x='5.2' y='19.5' width='3.4' height='3.4' rx='.4' fill='#ffd36b' stroke='#141821' stroke-width='1.1'/><rect x='10.7' y='19.5' width='3.4' height='3.4' rx='.4' fill='#ffd36b' stroke='#141821' stroke-width='1.1'/><rect x='16.2' y='19.5' width='3.4' height='3.4' rx='.4' fill='#ffd36b' stroke='#141821' stroke-width='1.1'/>`
+  market: `<path d='M6.5 14v14M25.5 14v14' stroke='#141821' stroke-width='3.8' stroke-linecap='round'/><path d='M6.5 14v14M25.5 14v14' stroke='#8a5a32' stroke-width='2' stroke-linecap='round'/>`
+    + `<rect x='3.5' y='20' width='25' height='5' rx='.6' fill='#c58a4a' ${O}/><path d='M7 22.5h18' stroke='#8a5a32' stroke-width='1.1'/>`
+    + `<circle cx='9' cy='17.8' r='2.3' fill='#e5484d' ${O}/><circle cx='13.6' cy='17.8' r='2.3' fill='#f3a33a' ${O}/><circle cx='20.6' cy='17.6' r='2.6' fill='#9cc354' ${O}/>`
+    + `<path d='M3 13 7 4.5h18L29 13z' fill='#f4ecd8' ${O}/><path d='M7 4.5h4.5L9.5 13H3zM16 4.5h4.5l2 8.5H16z' fill='#d9443a'/><path d='M3 13 7 4.5h18L29 13z' fill='none' ${O}/>`
+    + `<path d='M3 13q1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0 1.6 3 3.25 0' fill='#d9443a' ${O}/>`
     + `<path d='M2 28.2h28' stroke='#141821' stroke-width='1.8' stroke-linecap='round'/>`,
   pass: `<path d='M1.5 28L10 7l6.5 13L22 10l8.5 18z' fill='#8f8781' ${O}/>`
     + `<path d='M6.8 15L10 7l3.4 7-1.8-1-1.6 1.6-1.4-1.4z' fill='#f4f6f9' ${O}/><path d='M19.4 15L22 10l2.8 5.4-1.6-.8-1.3 1.2-1.2-1.2z' fill='#f4f6f9' ${O}/>`
@@ -52,7 +53,7 @@ const SVG = {
     + `<rect x='5.5' y='13.5' width='21' height='16' rx='3' fill='#f3c26b' ${O}/><circle cx='16' cy='20' r='2.4' fill='#141821'/><path d='M16 21v4' stroke='#141821' stroke-width='2.4' stroke-linecap='round'/>`,
 };
 const KEYS = {
-  city: BUILDINGS.city.icon, fort: BUILDINGS.fort.icon, port: BUILDINGS.port.icon, factory: BUILDINGS.factory.icon,
+  city: BUILDINGS.city.icon, fort: BUILDINGS.fort.icon, port: BUILDINGS.port.icon, market: BUILDINGS.market.icon,
   mine: SITES.mine.icon, shrine: SITES.shrine.icon, pass: SITES.pass.icon, crown: '👑',
   // jen pro texty na mapě (Renderer.iconText)
   swords: '⚔', slow: '🐌', clash: '💥', lock: '🔒',

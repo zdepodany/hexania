@@ -31,7 +31,7 @@ Oblasti jsou čistě funkcí `owner[]`, takže si je klient spočítá sám a se
 ### 2. Ekonomika
 
 - Celková produkce se počítá **stejně jako teď** ze součtu příjmů a budov zásobovaných hexů. Konkávnost `PROD_EXP` zůstává na úrovni říše.
-- Vojáci z produkce se **rozdělí mezi zásobované oblasti podle jejich podílu na příjmu**. Továrny a základny přidávají vojáky oblasti, ve které stojí.
+- Vojáci z produkce se **rozdělí mezi zásobované oblasti podle jejich podílu na příjmu**. Základny přidávají vojáky oblasti, ve které stojí.
 - `BASE_PROD` jde do oblasti s hlavním městem (při ztrátě hlavního města do provizorního centra z `pickCapital`). Úrok dostává každá oblast ze své posádky.
 - Odříznuté oblasti (kapsy bez zásobování) dál nedostávají nic, jako teď.
 - ~~Maximum vojáků po oblastech~~ – zrušeno při implementaci, maximum platí pro celou říši (viz „Změny při implementaci“).

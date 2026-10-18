@@ -1,7 +1,7 @@
 import { rgb } from './render.js';
 
 // Budovy na mapě jako malé scény na šestiúhelníkovém podstavci (město, základna,
-// přístav, továrna). Všechno se vejde dovnitř hexu, hranice hexu zůstává čistá.
+// přístav, trh). Všechno se vejde dovnitř hexu, hranice hexu zůstává čistá.
 // Scéna se kreslí jednou do plátna pro čtveřici typ + varianta + barva vlastníka + velikost
 // a dál se jen kopíruje (Renderer.drawScene); kouř a blikající světla kreslí renderer živě
 // podle `sceneFx`. Souřadnice jsou v poloměrech hexu, počátek ve středu hexu; světlo zleva shora.
@@ -496,73 +496,86 @@ function drawPort(g, color, lw) {
   poly(g, [[bx - 0.02, by - 0.36], [bx - 0.02, by - 0.1], [bx - 0.15, by - 0.1]]);
 }
 
-// ------------------------------------------------------------------ továrna
+// ------------------------------------------------------------------ trh
 
-const FACTORY_CHIMNEY = { x: -0.4, y: -0.12, r: 0.065, h: 0.6 };
+const CREAM = '#f4ecd8';
+const GOODS = ['#e5484d', '#f3a33a', '#9cc354', '#e8c24a', '#b06ab3'];
 
-function drawFactory(g, color, lw) {
-  pedestal(g, color, '#b4ad9f', lw, () => {
-    road(g, '#cfc8b8', 0.14, () => { g.moveTo(0.1, 1); g.lineTo(0.06, 0.35); });
-    // koleje vpravo
-    g.strokeStyle = '#6d6458';
-    g.lineWidth = 0.018;
-    g.beginPath(); g.moveTo(0.4, 1); g.lineTo(0.9, 0.2); g.moveTo(0.5, 1); g.lineTo(1, 0.25); g.stroke();
-  });
-  // komín (pruhovaný) a nádrže vzadu
-  const ch = FACTORY_CHIMNEY;
-  cylinder(g, ch.x, ch.y, ch.r, ch.h, '#b5583c', lw);
-  g.fillStyle = '#e9e4da';
+/** Stánek: pult se zbožím, čtyři sloupky a pruhovaná plachta v barvě vlastníka; (x, y) = střed přední hrany pultu */
+function stall(g, x, y, w, color, lw, seed) {
+  const d = 0.16, [dx, dy] = depth(d), L = x - w / 2, R = x + w / 2, H = 0.3;
+  castShadow(g, R, y, dx, dy, w * 0.35);
   g.strokeStyle = OUT;
-  g.lineWidth = lw * 0.7;
-  for (const yy of [0.12, 0.32]) { g.beginPath(); g.rect(ch.x - ch.r, ch.y - ch.h + yy, ch.r * 2, 0.04); g.fill(); g.stroke(); }
-  g.fillStyle = '#2b2d31';
-  g.beginPath(); g.ellipse(ch.x, ch.y - ch.h, ch.r * 0.6, ch.r * 0.25, 0, 0, Math.PI * 2); g.fill();
-  cylinder(g, 0.4, -0.22, 0.1, 0.2, '#b8c0ca', lw);
-  cylinder(g, 0.58, -0.08, 0.08, 0.16, '#b8c0ca', lw);
-
-  // hala se šedovou (pilovou) střechou
-  const brick = '#b5583c';
-  const hall = { x: -0.04, y: 0.36, w: 0.72, h: 0.24, d: 0.3 };
-  const [dx, dy] = depth(hall.d);
-  const L = hall.x - hall.w / 2, R = hall.x + hall.w / 2, T = hall.y - hall.h;
-  castShadow(g, R, hall.y, dx, dy, 0.18);
-  g.strokeStyle = OUT;
-  g.lineWidth = lw;
-  g.lineJoin = 'round';
-  g.fillStyle = shade(brick, 0.75);
-  poly(g, [[R, hall.y], [R + dx, hall.y + dy], [R + dx, T + dy], [R, T]]);
-  const n = 3, tw = hall.w / n, th = 0.11;
-  const roof = mix('#5d6672', color, 0.45);
-  for (let k = 0; k < n; k++) {
-    const x0 = L + k * tw, x1 = x0 + tw;
-    // šikmá plocha střechy a prosklená svislá strana zubu
-    g.fillStyle = roof;
-    poly(g, [[x0, T], [x1, T - th], [x1 + dx, T - th + dy], [x0 + dx, T + dy]]);
-    g.fillStyle = '#9cc6e8';
-    poly(g, [[x1, T], [x1, T - th], [x1 + dx, T - th + dy], [x1 + dx, T + dy]]);
-    g.fillStyle = brick;
-    poly(g, [[x0, T], [x1, T], [x1, T - th]]);
+  g.lineCap = 'round';
+  // zadní sloupky
+  g.lineWidth = Math.max(lw * 1.6, 0.022);
+  g.beginPath(); g.moveTo(L + dx, y + dy); g.lineTo(L + dx, y + dy - H - 0.06); g.moveTo(R + dx, y + dy); g.lineTo(R + dx, y + dy - H - 0.06); g.stroke();
+  const c = box(g, { x, y, w, h: 0.1, d }, '#a8703c', lw);
+  // zboží na pultu
+  g.lineWidth = lw * 0.6;
+  for (let k = 0; k < 4; k++) {
+    g.fillStyle = GOODS[(seed + k) % GOODS.length];
+    g.beginPath(); g.arc(L + w * (0.16 + k * 0.22) + dx * 0.4, c.T + dy * 0.4 - 0.022, 0.03, 0, Math.PI * 2); g.fill(); g.stroke();
   }
-  g.fillStyle = brick;
-  poly(g, [[L, hall.y], [R, hall.y], [R, T], [L, T]]);
-  // okna a vrata
-  g.fillStyle = '#ffd36b';
-  g.lineWidth = lw * 0.7;
-  for (const x of [L + 0.05, L + 0.15, R - 0.2, R - 0.1]) { g.beginPath(); g.rect(x, T + 0.05, 0.06, 0.07); g.fill(); g.stroke(); }
-  g.fillStyle = '#5d6672';
-  g.beginPath(); g.rect(hall.x - 0.07, hall.y - 0.15, 0.14, 0.15); g.fill(); g.stroke();
-  g.strokeStyle = shade('#5d6672', 0.7);
-  g.beginPath();
-  for (let yy = hall.y - 0.12; yy < hall.y; yy += 0.03) { g.moveTo(hall.x - 0.07, yy); g.lineTo(hall.x + 0.07, yy); }
-  g.stroke();
-  // pruh v barvě vlastníka pod střechou
-  g.fillStyle = color;
+  // přední sloupky
+  g.lineWidth = Math.max(lw * 1.6, 0.022);
+  g.beginPath(); g.moveTo(L, y); g.lineTo(L, y - H); g.moveTo(R, y); g.lineTo(R, y - H); g.stroke();
+  // plachta: šikmá, vzadu výš, pruhy střídavě v barvě vlastníka a krémové
+  const e = 0.03, n = 4, f0 = [L - e, y - H], f1 = [R + e, y - H], b0 = [L - e + dx, y - H - 0.08 + dy], b1 = [R + e + dx, y - H - 0.08 + dy];
+  g.lineWidth = lw * 0.8;
+  for (let k = 0; k < n; k++) {
+    const t0 = k / n, t1 = (k + 1) / n, at = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    g.fillStyle = k % 2 ? CREAM : color;
+    poly(g, [at(f0, f1, t0), at(f0, f1, t1), at(b0, b1, t1), at(b0, b1, t0)]);
+  }
+  // lem se zoubky
+  const sw = (f1[0] - f0[0]) / (n * 2);
+  for (let k = 0; k < n * 2; k++) {
+    g.fillStyle = Math.floor(k / 2) % 2 ? CREAM : color;
+    g.beginPath(); g.moveTo(f0[0] + k * sw, f0[1]); g.arc(f0[0] + (k + 0.5) * sw, f0[1], sw / 2, Math.PI, 0, true); g.closePath(); g.fill(); g.stroke();
+  }
+}
+
+/** Studna se stříškou v barvě vlastníka */
+function well(g, x, y, color, lw) {
+  cylinder(g, x, y, 0.09, 0.07, '#c9c2b8', lw);
+  g.fillStyle = '#3d5f7a';
+  g.beginPath(); g.ellipse(x, y - 0.07, 0.06, 0.025, 0, 0, Math.PI * 2); g.fill();
   g.strokeStyle = OUT;
-  g.lineWidth = lw * 0.7;
-  g.beginPath(); g.rect(L, T + 0.005, hall.w, 0.025); g.fill(); g.stroke();
-  crate(g, 0.44, 0.5, 0.08, lw);
-  crate(g, 0.54, 0.54, 0.065, lw);
-  crate(g, -0.52, 0.5, 0.07, lw);
+  g.lineWidth = Math.max(lw * 1.4, 0.02);
+  g.beginPath(); g.moveTo(x - 0.075, y - 0.07); g.lineTo(x - 0.075, y - 0.22); g.moveTo(x + 0.075, y - 0.07); g.lineTo(x + 0.075, y - 0.22); g.stroke();
+  g.lineWidth = lw;
+  g.fillStyle = mix('#b9492f', color, 0.5);
+  poly(g, [[x - 0.12, y - 0.2], [x + 0.12, y - 0.2], [x, y - 0.3]]);
+}
+
+function barrel(g, x, y, lw) {
+  cylinder(g, x, y, 0.045, 0.085, '#8a5a32', lw);
+  g.strokeStyle = '#3a2a1c';
+  g.lineWidth = lw * 0.6;
+  g.beginPath(); g.moveTo(x - 0.045, y - 0.03); g.lineTo(x + 0.045, y - 0.03); g.moveTo(x - 0.045, y - 0.06); g.lineTo(x + 0.045, y - 0.06); g.stroke();
+}
+
+function drawMarket(g, color, lw) {
+  pedestal(g, color, '#d6c9a2', lw, () => {
+    road(g, '#cdbf98', 0.16, () => { g.moveTo(0.02, 1); g.lineTo(0.0, 0.35); });
+    // dlážděné náměstí
+    g.fillStyle = '#cdbf98';
+    g.beginPath(); g.ellipse(0, 0.16, 0.62, 0.42, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = shade('#cdbf98', 0.85);
+    g.lineWidth = 0.012;
+    g.beginPath(); g.ellipse(0, 0.16, 0.44, 0.28, 0, 0, Math.PI * 2); g.stroke();
+  });
+  // kupecký dům vzadu
+  house(g, { x: -0.3, y: -0.12, w: 0.36, h: 0.22, r: 0.16, d: 0.24, wall: '#f4ecd8', tone: 1 }, mix('#b9492f', color, 0.5), lw);
+  stall(g, 0.32, -0.08, 0.34, color, lw, 0);
+  well(g, 0.02, 0.22, color, lw);
+  barrel(g, -0.52, 0.32, lw);
+  barrel(g, -0.44, 0.36, lw);
+  stall(g, -0.3, 0.6, 0.34, color, lw, 2);
+  stall(g, 0.3, 0.58, 0.32, color, lw, 3);
+  crate(g, 0.58, 0.28, 0.08, lw);
+  crate(g, 0.5, 0.33, 0.065, lw);
 }
 
 // ------------------------------------------------------------------ zlatý důl (zajímavé místo)
@@ -933,10 +946,7 @@ const SCENES = {
   city: { n: CITY_VARIANTS, draw: (g, v, c, lw) => drawCity(g, v, c, lw), fx: (v) => CITY[v].fx },
   fort: { n: 1, draw: (g, v, c, lw) => drawFort(g, c, lw), fx: () => NO_FX },
   port: { n: 1, draw: (g, v, c, lw) => drawPort(g, c, lw), fx: () => NO_FX },
-  factory: {
-    n: 1, draw: (g, v, c, lw) => drawFactory(g, c, lw),
-    fx: () => ({ smoke: [{ x: FACTORY_CHIMNEY.x, y: FACTORY_CHIMNEY.y - FACTORY_CHIMNEY.h - 0.02, s: 1.5, dark: true }], lights: [] }),
-  },
+  market: { n: 1, draw: (g, v, c, lw) => drawMarket(g, c, lw), fx: () => NO_FX },
   shrine: { n: 1, draw: (g, v, c, lw) => drawShrine(g, c, lw), fx: () => NO_FX },
   pass: { n: 1, draw: (g, v, c, lw) => drawPass(g, c, lw), fx: () => NO_FX },
   mine: {

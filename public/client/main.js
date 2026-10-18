@@ -517,7 +517,7 @@ function onInit(m) {
   G.pid = m.you;
   G.settings = m.settings;
   G.canPause = m.canPause;
-  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, factory: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, fa: 0, ba: 0, ci: 0, po: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
+  G.players = m.players.map((p) => ({ ...p, alive: true, tr: 0, mx: 0, g: 0, l: 0, d: 0, pr: 0, c: { city: 0, fort: 0, port: 0, market: 0 }, st: { mine: 0, shrine: 0, pass: 0 }, mn: 0, mk: 0, ba: 0, ci: 0, po: 0, al: [], rq: [], tc: {}, pa: {}, pq: [], bt: 0, tu: 0, sp: -1, cap: -1, cl: 0 }));
   G.result = m.result;
   G.selected = -1;
   G.selHex = -1;
@@ -700,8 +700,8 @@ function rates(p) {
   const spd = G.phase === 'play' ? SPEEDS[G.settings.speed] || 1 : 0;
   const full = G.phase === 'play' && p.tr >= p.mx;
   return {
-    army: full ? 0 : troopRate(p.pr * s.army / tot, p.fa, p.ba, p.tr) * spd,
-    gold: goldRate(p.pr * s.eco / tot, p.mn, p.fa, p.ci, p.po) * spd,
+    army: full ? 0 : troopRate(p.pr * s.army / tot, p.ba, p.tr) * spd,
+    gold: goldRate(p.pr * s.eco / tot, p.mn, p.mk, p.ci, p.po) * spd,
     def: Math.round(defTarget(s.def / tot) * 100), // cílový bonus obrany v %
     full,
   };
@@ -801,7 +801,7 @@ function updateHud() {
 }
 
 // Tooltip nad tlačítky akcí: popis, cena a počet postavených budov.
-const MODE_KEYS = { attack: 'E', city: '+', fort: 'ě', port: 'š', factory: 'č' };
+const MODE_KEYS = { attack: 'E', city: '+', fort: 'ě', port: 'š', market: 'č' };
 function modeTipHtml(mode) {
   const key = `<span class="tt-key">${MODE_KEYS[mode]}</span>`;
   if (mode === 'attack') {
@@ -1052,7 +1052,7 @@ function renderSide() {
       </div>
       <div class="diplo-blds">
         <span title="Města">${bIcon('city')} <b>${q.c.city}</b></span><span title="Vojenské základny">${bIcon('fort')} <b>${q.c.fort}</b></span>
-        <span title="Přístavy">${bIcon('port')} <b>${q.c.port}</b></span><span title="Továrny">${bIcon('factory')} <b>${q.c.factory}</b></span>
+        <span title="Přístavy">${bIcon('port')} <b>${q.c.port}</b></span><span title="Trhy">${bIcon('market')} <b>${q.c.market}</b></span>
         ${sites ? `<span class="sites">${sites}</span>` : ''}
       </div>`);
   }
@@ -1790,7 +1790,7 @@ addEventListener('keydown', (e) => {
   if (k === 'enter') { e.preventDefault(); chat.focus(); return; }
   // Zkratky podle fyzické klávesy (e.code), aby fungovaly na každém rozložení.
   // Řada čísel: 1–4 = stavby, se Shiftem (a 5–0 vždy) = síla útoku.
-  const BUILD_KEYS = { Digit1: 'city', Digit2: 'fort', Digit3: 'port', Digit4: 'factory' };
+  const BUILD_KEYS = { Digit1: 'city', Digit2: 'fort', Digit3: 'port', Digit4: 'market' };
   if (!e.ctrlKey && !e.metaKey && !e.altKey) {
     const dm = /^Digit([0-9])$/.exec(e.code);
     if (dm && BUILD_KEYS[e.code] && !e.shiftKey) return setMode(BUILD_KEYS[e.code]);

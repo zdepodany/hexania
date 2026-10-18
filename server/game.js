@@ -62,7 +62,7 @@ export class Game {
     this.cut = new Uint8Array(this.N); // 1 = hex odříznutý od hlavního města svého vlastníka
     // Oblasti (souvislé kusy území hráče), každá má vlastní posádku. Mezi přepočty (rebuildRegions) je setOwner udržuje přibližně.
     this.region = new Int32Array(this.N).fill(-1); // id oblasti hexu = nejmenší index hexu oblasti (-1 = nikoho)
-    this.regs = new Map(); // id -> { id, o, size, troops, inc, city, port, factory, fort } (příjem a budovy jen zásobované)
+    this.regs = new Map(); // id -> { id, o, size, troops, inc, city, port, fort } (příjem a budovy jen zásobované)
     this.regionsDirty = true;
     this.pockets = []; // odříznuté kapsy: { o, hexes, to, end } (to/end jen u obklíčených)
     this.supplyDirty = true;
@@ -118,8 +118,8 @@ export class Game {
       gold: R.START_GOLD, def: 0, prod: 0, max: R.BASE_MAX,
       split: bot ? { army: 65, eco: 25, def: 10 } : { army: 70, eco: 20, def: 10 },
       land: 0, incomeSum: 0,
-      cutIncome: 0, cutCounts: { city: 0, fort: 0, port: 0, factory: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
-      counts: { city: 0, fort: 0, port: 0, factory: 0 },
+      cutIncome: 0, cutCounts: { city: 0, fort: 0, port: 0, market: 0, mine: 0 }, // příjem, budovy a doly v odříznutých kapsách
+      counts: { city: 0, fort: 0, port: 0, market: 0 },
       sites: { mine: 0, shrine: 0, pass: 0 },
       allies: new Set(), reqs: new Set(), truce: new Map(),
       pacts: new Map(), pactReqs: new Set(), // pakt: hráč -> konec platnosti (Infinity = nevypovězen)
@@ -270,7 +270,7 @@ export class Game {
     const queue = new Int32Array(N);
     const mainPort = new Uint8Array(players.length);
     for (const p of players) {
-      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.fort = 0; p.cutCounts.port = 0; p.cutCounts.factory = 0; p.cutCounts.mine = 0;
+      p.cutIncome = 0; p.cutCounts.city = 0; p.cutCounts.fort = 0; p.cutCounts.port = 0; p.cutCounts.market = 0; p.cutCounts.mine = 0;
       if (!p.alive || p.capital < 0) continue;
       const c = owner[p.capital] === p.id ? p.capital : this.pickCapital(p); // dobyté hlavní město → provizorní centrum
       p.seat = c;
@@ -332,7 +332,7 @@ export class Game {
         p.cutIncome += TERRAIN[terrain[i]].income;
         if (isCityId(building[i])) p.cutCounts.city++;
         else if (building[i] === BUILDINGS.port.id) p.cutCounts.port++;
-        else if (building[i] === BUILDINGS.factory.id) p.cutCounts.factory++;
+        else if (building[i] === BUILDINGS.market.id) p.cutCounts.market++;
         else if (building[i] === BUILDINGS.fort.id) p.cutCounts.fort++;
         if (this.site[i] === SITES.mine.id) p.cutCounts.mine++;
       }
@@ -388,8 +388,8 @@ export class Game {
   /** Doly spojené s hlavním městem (odříznuté kapsy se přepočítávají se zpožděním, proto max). */
   activeMines(p) { return Math.max(0, p.sites.mine - p.cutCounts.mine); }
 
-  /** Továrny spojené s hlavním městem. */
-  activeFactories(p) { return Math.max(0, p.counts.factory - p.cutCounts.factory); }
+  /** Trhy spojené s hlavním městem. */
+  activeMarkets(p) { return Math.max(0, p.counts.market - p.cutCounts.market); }
 
   /** Vojenské základny spojené s hlavním městem. */
   activeBases(p) { return Math.max(0, p.counts.fort - p.cutCounts.fort); }
@@ -413,7 +413,7 @@ export class Game {
       if (id < 0) continue;
       let r = regs.get(id);
       if (!r) {
-        r = { id, o: owner[i], size: 0, troops: 0, inc: 0, city: 0, port: 0, factory: 0, fort: 0 };
+        r = { id, o: owner[i], size: 0, troops: 0, inc: 0, city: 0, port: 0, fort: 0 };
         regs.set(id, r);
         players[r.o].regs.push(r);
       }
@@ -425,7 +425,6 @@ export class Game {
       r.inc += TERRAIN[terrain[i]].income;
       if (isCityId(b)) r.city++;
       else if (b === BUILDINGS.port.id) r.port++;
-      else if (b === BUILDINGS.factory.id) r.factory++;
       else if (b === BUILDINGS.fort.id) r.fort++;
     }
     this.region = region;
@@ -620,11 +619,11 @@ export class Game {
       const s = p.split;
       const tot = s.army + s.eco + s.def || 1;
       p.max = maxTroops(p.land, p.counts.city, p.sites.shrine);
-      const fac = this.activeFactories(p) * penalty;
+      const markets = this.activeMarkets(p) * penalty;
       const cities = (p.counts.city - p.cutCounts.city) * penalty;
       const ports = (p.counts.port - p.cutCounts.port) * penalty;
-      // Vojáci po oblastech: produkce z příjmu se dělí podle podílu oblastí na zásobovaném příjmu, města, přístavy,
-      // továrny a základny přidávají své oblasti, základ produkce oblasti s hlavním městem. Maximum platí pro celou
+      // Vojáci po oblastech: produkce z příjmu se dělí podle podílu oblastí na zásobovaném příjmu, města, přístavy
+      // a základny přidávají své oblasti, základ produkce oblasti s hlavním městem. Maximum platí pro celou
       // říši jako dřív (oblasti samy omezené nejsou), takže hráč s jedinou oblastí má přesně stejná čísla jako s jedním poolem.
       const seat = this.seatRegion(p);
       let inc = 0;
@@ -636,7 +635,7 @@ export class Game {
         let sum = 0;
         for (const r of p.regs) {
           const prod = penalty * ((inc > 0 ? incProd * r.inc / inc : 0) + r.city * R.CITY_PROD + r.port * R.PORT_PROD + (r === seat ? R.BASE_PROD : 0));
-          const g = troopRate(prod * s.army / tot, r.factory * penalty, r.fort * penalty, r.troops) * dt;
+          const g = troopRate(prod * s.army / tot, r.fort * penalty, r.troops) * dt;
           gain.push(g); sum += g;
         }
         const k = sum > p.max - total ? (p.max - total) / sum : 1; // přírůstek nepřekročí maximum říše
@@ -647,7 +646,7 @@ export class Game {
         for (const r of p.regs) this.addTroops(r, r.troops * (k - 1));
       }
       if (p.allwin) this.fillRegions(p);
-      p.gold += goldRate(P * s.eco / tot, this.activeMines(p), fac, cities, ports) * dt;
+      p.gold += goldRate(P * s.eco / tot, this.activeMines(p), markets, cities, ports) * dt;
       const target = defTarget(s.def / tot);
       const step = R.DEF_RAMP * dt;
       p.def = p.def < target ? Math.min(target, p.def + step) : Math.max(target, p.def - step);
@@ -1319,7 +1318,7 @@ export class Game {
       cl: this.capLost(p) ? 1 : 0,
       tr: Math.floor(p.troops), rg: p.regs.flatMap((r) => [r.id, Math.floor(r.troops)]), mx: Math.floor(maxTroops(p.land, p.counts.city, p.sites.shrine)), g: Math.floor(p.gold),
       l: p.land, d: Math.round(p.def * 100), pr: Math.round(p.prod * 10) / 10,
-      s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), fa: this.activeFactories(p) * penalty, ba: this.activeBases(p) * penalty, ci: (p.counts.city - p.cutCounts.city) * penalty, po: (p.counts.port - p.cutCounts.port) * penalty,
+      s: p.split, c: p.counts, st: p.sites, mn: this.activeMines(p), mk: this.activeMarkets(p) * penalty, ba: this.activeBases(p) * penalty, ci: (p.counts.city - p.cutCounts.city) * penalty, po: (p.counts.port - p.cutCounts.port) * penalty,
       al: [...p.allies], rq: [...p.reqs], tc: truce, pa: pacts, pq: [...p.pactReqs], oc,
       bt: p.betrayals, tu: p.traitorUntil > this.time ? Math.ceil(p.traitorUntil - this.time) : 0,
     };
