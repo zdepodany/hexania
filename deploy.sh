@@ -1,30 +1,34 @@
 #!/usr/bin/env bash
-# Nasadí poslední verzi z GitHubu na produkční server. Spouštěj z Macu: ./deploy.sh
+# Nasadí poslední commit na produkční server (kontejner v /opt/services). Spouštěj z Macu: ./deploy.sh
 set -euo pipefail
 
-SERVER="root@SERVER_IP"
-APP_DIR="/home/hexania/app"
+SERVER="zdenek@SERVER_IP"
+APP_DIR="/opt/services/hexania"
 
-# Server stahuje kód z GitHubu, takže všechno musí být nejdřív pushnuté.
+# Na server jde obsah commitu HEAD, takže všechno musí být nejdřív commitnuté a pushnuté.
 if [ -n "$(git status --porcelain)" ]; then
   echo "Máš necommitnuté změny. Commitni a pushni je, jinak se na server nedostanou."
   exit 1
 fi
 git fetch -q origin
 if [ -n "$(git log origin/main..HEAD --oneline)" ]; then
-  echo "Máš necommitnuté/nepushnuté commity. Spusť nejdřív: git push"
+  echo "Máš nepushnuté commity. Spusť nejdřív: git push"
   exit 1
 fi
 
 read -r -p "Restart ukončí všechny běžící zápasy. Pokračovat? [a/N] " odp
 [ "$odp" = "a" ] || { echo "Zrušeno."; exit 0; }
 
-ssh "$SERVER" "
+git archive HEAD | ssh "$SERVER" "
   set -e
-  sudo -u hexania git -C $APP_DIR pull --ff-only
-  sudo -u hexania bash -c 'cd $APP_DIR && npm install --omit=dev --no-audit --no-fund'
-  systemctl restart hexania
-  sleep 2
-  systemctl is-active hexania
+  rm -rf $APP_DIR.new && mkdir $APP_DIR.new
+  tar xf - -C $APP_DIR.new
+  rm -rf $APP_DIR.old && mv $APP_DIR $APP_DIR.old && mv $APP_DIR.new $APP_DIR
+  cd /opt/services
+  docker compose build hexania
+  docker compose up -d hexania
+  sleep 3
+  docker compose ps hexania --format '{{.Status}}'
+  rm -rf $APP_DIR.old
 "
 echo "Hotovo. Zkontroluj https://hexania.zdenekpodany.cz"
