@@ -1,98 +1,101 @@
 # Hexania
 
-**▶ Hrát: [hexania.zdenekpodany.cz](https://hexania.zdenekpodany.cz/)**
+**▶ Play: [hexania.zdenekpodany.cz](https://hexania.zdenekpodany.cz/)**
 
-Multiplayerová strategická hra o území v prohlížeči. Hráči a boti se rozšiřují po hexové mapě,
-útočí na sousedy, staví budovy a uzavírají spojenectví. Inspirací je Territorial.io, ale Hexania
-je pomalejší (zápas trvá 15–25 minut) a má víc strategie: terén, budovy, zásobování, obléhání,
-námořní výsadky a diplomacii.
+A multiplayer territory strategy game in the browser. Players and bots expand across a hex map,
+attack their neighbours, build buildings and form alliances. It is inspired by Territorial.io, but
+Hexania is slower (a match takes 15–25 minutes) and has more strategy: terrain, buildings, supply
+lines, sieges, naval landings and diplomacy.
 
-Stačí otevřít odkaz, založit místnost a poslat kód kamarádům, nebo hrát sám proti botům.
-Nic se neinstaluje a není potřeba registrace.
+Just open the link, create a room and send the code to your friends, or play solo against bots.
+Nothing to install, no registration needed. The game's UI is in Czech.
 
-## Co hra umí
+## Features
 
-- **Multiplayer v reálném čase** přes WebSockety: místnosti se 4písmenným kódem, lobby, chat,
-  znovupřipojení do běžícího zápasu, zobrazení pingu hráčů.
-- **Boti s osobnostmi** (agresor, stavitel, diplomat…) na čtyřech úrovních obtížnosti. Používají
-  stejné herní akce jako lidé.
-- **Procedurální mapy** (kontinenty, pangea, ostrovy) a mapa světa vygenerovaná ze skutečných
-  geografických dat (Natural Earth, Millerova projekce).
-- **Herní mechaniky:** terén ovlivňuje cenu dobytí, oddělené oblasti mají vlastní posádky,
-  odříznuté území ztrácí zásobování a po čase se vzdá, útočné osy a kleště, lodě s výsadkem
-  a pobřežní obranou, města, přístavy, tržiště, pevnosti, dobytí hlavního města, spojenectví,
-  pakty o neútočení a zrada.
-- **Tři vykreslovací režimy:** 2D Canvas jako záloha, výchozí WebGL2 shader pro celou mapu
-  v jednom průchodu a experimentální 3D modely budov a lesů v three.js.
+- **Real-time multiplayer** over WebSockets: rooms with 4-letter codes, lobby, chat,
+  reconnecting to a running match, player ping display.
+- **Bots with personalities** (aggressor, builder, diplomat…) on four difficulty levels. They use
+  the same game actions as humans.
+- **Procedural maps** (continents, pangea, islands) and a world map generated from real
+  geographic data (Natural Earth, Miller projection).
+- **Game mechanics:** terrain affects conquest cost, separate regions have their own garrisons,
+  cut-off territory loses supply and surrenders after a while, attack axes and pincers, boats with
+  landings and coastal defense, cities, ports, markets, forts, capturing the capital, alliances,
+  non-aggression pacts and betrayal.
+- **Three rendering modes:** 2D Canvas as a fallback, a default WebGL2 shader that draws the whole
+  map in a single pass, and experimental 3D models of buildings and forests in three.js.
 
-## Technologie
+## Tech stack
 
-| Oblast | Řešení |
+| Area | Solution |
 | --- | --- |
-| Server | Node.js (ES moduly), Express, `ws` |
-| Klient | čistý JavaScript bez frameworku a bez build kroku, Canvas 2D, WebGL2 (vlastní shadery), three.js |
-| Síť | WebSockety, autoritativní server, delta stavu každý tick |
-| Provoz | Docker, self-hosted na vlastním VPS u Hetzneru, HTTPS na vlastní doméně |
+| Server | Node.js (ES modules), Express, `ws` |
+| Client | plain JavaScript, no framework and no build step, Canvas 2D, WebGL2 (custom shaders), three.js |
+| Network | WebSockets, authoritative server, state delta every tick |
+| Hosting | Docker, self-hosted on a Hetzner VPS, HTTPS on a custom domain |
 
-### Architektura
+### Architecture
 
-- **Autoritativní server.** Veškerý stav hry drží a simuluje server (4 ticky za sekundu).
-  Klient posílá jen záměry (útok, stavba, diplomacie) a vykresluje to, co server rozešle.
-  Po každém ticku jde všem jedna zpráva se změnami vlastnictví hexů od minulého ticku
-  a kompaktním stavem hráčů, útoků a lodí. Celý stav se posílá jen při startu a znovupřipojení.
-- **Sdílená pravidla.** Všechny herní konstanty a vzorce jsou v jednom modulu
-  (`shared/rules.js`), který importuje server i klient. Tooltipy a náhledy útoku v prohlížeči
-  proto počítají přesně stejná čísla jako server a změna balancu se do UI promítne sama.
-- **Výkon.** Největší mapa má přes 22 000 hexů, stav je v typovaných polích (`Int16Array`,
-  `Int32Array`) a sousedství je předpočítané. Fronta útoku, regiony a zásobování se počítají
-  inkrementálně a s cache, aby tick zůstal krátký i s mnoha boty.
-- **Vykreslování.** Terén se kreslí jednou do offscreen textury. WebGL2 renderer drží stav
-  každého hexu v malých datových texturách (vlastník, fronty, záblesky) a celou mapu kreslí
-  jedním fullscreen shaderem. 3D vrstva v three.js používá low-poly modely sloučené do jedné
-  geometrie a instancované stromy s ořezem mimo výřez.
-- **Testování balancu.** Headless simulace celých zápasů jen s boty měří délku hry, vývoj
-  území a nejdelší tick (`npm test`, `scripts/simulate.js`). Další skripty porovnávají útočné
-  taktiky a statistiky generovaných map.
+- **Authoritative server.** The server holds and simulates the whole game state (4 ticks per second).
+  The client only sends intents (attack, build, diplomacy) and renders what the server broadcasts.
+  After each tick everyone gets one message with the hex ownership changes since the last tick
+  and the compact state of players, attacks and boats. The full state is sent only on start and
+  on reconnect.
+- **Shared rules.** All game constants and formulas live in one module (`shared/rules.js`),
+  imported by both the server and the client. Tooltips and attack previews in the browser
+  therefore compute exactly the same numbers as the server, and a balance change shows up in
+  the UI automatically.
+- **Performance.** The largest map has over 22,000 hexes; state is kept in typed arrays
+  (`Int16Array`, `Int32Array`) and neighbours are precomputed. Attack fronts, regions and supply
+  are computed incrementally and cached, so a tick stays short even with many bots.
+- **Rendering.** Terrain is drawn once to an offscreen texture. The WebGL2 renderer keeps the state
+  of each hex in small data textures (owner, fronts, flashes) and draws the whole map with one
+  full-screen shader. The three.js 3D layer uses low-poly models merged into a single geometry and
+  instanced trees culled outside the viewport.
+- **Balance testing.** Headless simulations of whole bot-only matches measure game length,
+  territory over time and the longest tick (`npm test`, `scripts/simulate.js`). Other scripts
+  compare attack tactics and statistics of generated maps.
 
-## Provoz
+## Deployment
 
-Hra běží jako Docker kontejner na vlastním (self-hosted) virtuálním serveru u Hetzneru,
-vedle dalších služeb v jednom `docker compose` stacku, za reverzní proxy s automatickým
-HTTPS certifikátem. Hra nemá databázi: zápasy žijí v paměti jediného Node procesu.
+The game runs as a Docker container on a self-hosted Hetzner virtual server, alongside other
+services in one `docker compose` stack, behind a reverse proxy with automatic HTTPS certificates.
+There is no database: matches live in the memory of a single Node process.
 
-Nasazení obstarává skript `deploy.sh`: ověří, že je vše commitnuté a pushnuté, pošle obsah
-commitu na server, sestaví nový image a restartuje kontejner. Adresu serveru čte z lokálního
-souboru `.deploy.env` (není v repozitáři) nebo z proměnné prostředí `DEPLOY_SERVER`.
+Deployment is handled by `deploy.sh`: it checks that everything is committed and pushed, sends
+the commit's contents to the server, builds a new image and restarts the container. It reads the
+server address from a local `.deploy.env` file (not in the repository) or from the `DEPLOY_SERVER`
+environment variable.
 
-## Spuštění lokálně
+## Running locally
 
 ```bash
 npm install
 npm start          # http://localhost:3000
-npm run dev        # totéž s automatickým restartem po změně kódu
-npm test           # headless simulace zápasu jen s boty (tempo, výkon)
+npm run dev        # same with automatic restart on code changes
+npm test           # headless bot-only match simulation (pacing, performance)
 ```
 
-Další skripty:
+More scripts:
 
 ```bash
-node scripts/simulate.js 8 large hard   # [boti] [velikost mapy] [obtížnost] [typ mapy]
-node scripts/axis-duel.js 7 3000 40     # porovnání útočných os: plošný útok, osa, kleště
-node scripts/mapstats.js islands medium 20  # statistiky ostrovů na generovaných mapách
+node scripts/simulate.js 8 large hard   # [bots] [map size] [difficulty] [map type]
+node scripts/axis-duel.js 7 3000 40     # attack axes compared: broad attack, axis, pincer
+node scripts/mapstats.js islands medium 20  # island statistics of generated maps
 ```
 
-Pro rychlé hraní přes internet bez nasazení stačí `npx cloudflared tunnel --url http://localhost:3000`.
+For quick play over the internet without deploying, run `npx cloudflared tunnel --url http://localhost:3000`.
 
-## Struktura
+## Structure
 
-| Soubor | Účel |
+| File | Purpose |
 | --- | --- |
-| `shared/rules.js` | všechny herní konstanty a vzorce (sdílí je server i klient) |
-| `shared/hex.js` | hexová geometrie |
-| `server/game.js` | autoritativní simulace: ekonomika, regiony, útoky, lodě, zásobování, diplomacie |
-| `server/bot.js` | AI botů |
-| `server/map.js` | procedurální generátor map a mapa světa |
-| `server/index.js` | HTTP a WebSocket server, místnosti, znovupřipojení, ping |
-| `public/client/main.js` | stav klienta, menu, lobby, HUD, ovládání |
-| `public/client/render*.js` | vykreslování: Canvas 2D, WebGL2, three.js |
-| `scripts/` | simulace a analytické skripty |
+| `shared/rules.js` | all game constants and formulas (shared by server and client) |
+| `shared/hex.js` | hex geometry |
+| `server/game.js` | authoritative simulation: economy, regions, attacks, boats, supply, diplomacy |
+| `server/bot.js` | bot AI |
+| `server/map.js` | procedural map generator and world map |
+| `server/index.js` | HTTP and WebSocket server, rooms, reconnecting, ping |
+| `public/client/main.js` | client state, menu, lobby, HUD, input |
+| `public/client/render*.js` | rendering: Canvas 2D, WebGL2, three.js |
+| `scripts/` | simulation and analysis scripts |
