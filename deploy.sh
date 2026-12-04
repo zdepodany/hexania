@@ -2,8 +2,13 @@
 # Nasadí poslední commit na produkční server (kontejner v /opt/services). Spouštěj z Macu: ./deploy.sh
 set -euo pipefail
 
-SERVER="zdenek@SERVER_IP"
-APP_DIR="/opt/services/hexania"
+# Adresa serveru není v repozitáři. Nastav ji v souboru .deploy.env (je v .gitignore), např.:
+#   DEPLOY_SERVER="uzivatel@1.2.3.4"
+#   DEPLOY_DIR="/opt/services/hexania"
+# nebo ji předej proměnnou prostředí: DEPLOY_SERVER=... ./deploy.sh
+[ -f .deploy.env ] && . ./.deploy.env
+SERVER="${DEPLOY_SERVER:?Chybí DEPLOY_SERVER (nastav ho v .deploy.env)}"
+APP_DIR="${DEPLOY_DIR:-/opt/services/hexania}"
 
 # Na server jde obsah commitu HEAD, takže všechno musí být nejdřív commitnuté a pushnuté.
 if [ -n "$(git status --porcelain)" ]; then
